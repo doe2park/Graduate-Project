@@ -1497,11 +1497,11 @@ function(EMap,MapView,Graphic,GraphicsLayer,Locate,BasemapToggle,Point){
         if(bv!=null) typicalSeries.push({x: xT(tN + (ti+1)*fStep), y: bv});
       }
       if(typicalSeries.length>=3){
-        var tpts = typicalSeries.map(function(p){
+        var typPts = typicalSeries.map(function(p){   // own name: 'tpts' is the popup's timed series, used again below
           var ay = MT + plotH - ((p.y-yMin)/yRange)*plotH;
           return p.x.toFixed(1)+','+Math.max(MT,Math.min(MT+plotH,ay)).toFixed(1);
         }).join(' ');
-        typicalLine = '<polyline points="'+tpts+'" fill="none" stroke="#94a3b8" stroke-width="0.9" stroke-dasharray="2 2.5" opacity="0.65"/>';
+        typicalLine = '<polyline points="'+typPts+'" fill="none" stroke="#94a3b8" stroke-width="0.9" stroke-dasharray="2 2.5" opacity="0.65"/>';
       }
 
       h += '<div class="pe-sec"><span>Power Trace'+(nF?' + Forecast':'')+'</span><span>'+nP+' readings · '+escHtml(spanTxt||'')+(nF?' · '+nF+' proj':'')+'</span></div>';
