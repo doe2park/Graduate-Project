@@ -789,14 +789,16 @@ const D=[
    xr:'https://doe2park.github.io/Graduate-Project/grimes-bim-viewer.html'},
   {id:'cory',n:'Cory Hall',a:'Electrical Engineering (EECS)',lat:37.87530,lng:-122.25725,c:'Engineering',nrg:1,yr:1950,floors:5},
   {id:'soda',n:'Soda Hall',a:'Computer Science (EECS)',lat:37.87583,lng:-122.25862,c:'Engineering',nrg:1,yr:1994,floors:7},
-  {id:'davis',n:'Davis Hall',a:'Civil & Environmental Eng.',lat:37.87454,lng:-122.25830,c:'Engineering',nrg:1,yr:1968,floors:7},
+  {id:'davis',n:'Davis Hall',a:'Civil & Environmental Eng.',lat:37.87454,lng:-122.25830,c:'Engineering',nrg:1,yr:1968,floors:7,
+   xr:'plan-models/index.html?b=davis',xrLabel:'Open 3D plan model'},
   {id:'etch',n:'Etcheverry Hall',a:'Mechanical / Nuclear Eng.',lat:37.87595,lng:-122.25935,c:'Engineering',nrg:1,yr:1964,floors:6},
   {id:'hmm',n:'Hearst Memorial Mining',a:'Materials Science & Eng.',lat:37.87460,lng:-122.25720,c:'Engineering',nrg:1,yr:1907,floors:3},
   {id:'hesse',n:'Hesse Hall',a:'Mechanical Eng. Lab',lat:37.87415,lng:-122.25925,c:'Engineering',yr:1942,floors:2},
   {id:'obrien',n:"O'Brien Hall",a:'Environmental Eng. Lab',lat:37.87470,lng:-122.25900,c:'Engineering',yr:1960,floors:2},
   {id:'jacobs',n:'Jacobs Hall',a:'CITRIS / Design',lat:37.876039,lng:-122.258809,c:'Engineering',yr:2015,floors:3},
   {id:'sutardja',n:'Sutardja Dai Hall',a:'CITRIS / Nanofab',lat:37.87498,lng:-122.25850,c:'Engineering',yr:2009,floors:4},
-  {id:'mclaughlin',n:'McLaughlin Hall',a:'Engineering',lat:37.873829,lng:-122.259051,c:'Engineering',yr:1951,floors:4},
+  {id:'mclaughlin',n:'McLaughlin Hall',a:'Engineering',lat:37.873829,lng:-122.259051,c:'Engineering',yr:1951,floors:4,
+   xr:'plan-models/index.html?b=mclaughlin',xrLabel:'Open 3D plan model'},
   {id:'blum',n:'Blum Hall',a:'Global Poverty & Practice',lat:37.8748,lng:-122.25914,c:'Engineering',yr:2012,floors:3},
   {id:'stanley',n:'Stanley Hall',a:'Bioengineering / QB3',lat:37.87430,lng:-122.25622,c:'Science',yr:2007,floors:6},
   {id:'tan',n:'Tan Hall',a:'Chemistry / ChemE',lat:37.87332,lng:-122.25640,c:'Science',nrg:1,yr:1997,floors:4},
@@ -1771,7 +1773,7 @@ function(EMap,MapView,Graphic,GraphicsLayer,Locate,BasemapToggle,Point){
     // ── ACTIONS — monospace rectangular buttons ──
     h += '<div class="pe-actions">';
     if(b.xr){
-      h += '<a class="pe-btn pe-btn-xr" href="'+b.xr+'" target="_blank">▸ Open 3D BIM Viewer</a>';
+      h += '<a class="pe-btn pe-btn-xr" href="'+b.xr+'" target="_blank">▸ '+escHtml(b.xrLabel||'Open 3D BIM Viewer')+'</a>';
     }
     if(kw!=null){
       h += '<a class="pe-btn pe-btn-primary" href="campus-energy-dashboard.html">▸ Full Analytics</a>';
@@ -1930,7 +1932,7 @@ function(EMap,MapView,Graphic,GraphicsLayer,Locate,BasemapToggle,Point){
 
     var actions='';
     if(b.xr){
-      actions='<a class="pp-btn pp-btn-primary" href="'+b.xr+'" target="_blank">🏗 Step inside (3D)</a>';
+      actions='<a class="pp-btn pp-btn-primary" href="'+b.xr+'" target="_blank">🏗 '+escHtml(b.xrLabel||'Step inside (3D)')+'</a>';
     }
     var bUrl=getBerkeleyUrl(b.id);
     actions+='<a class="pp-btn" href="'+bUrl+'" target="_blank">🏛 More about this building</a>';
@@ -2596,7 +2598,7 @@ function bInfo(b){
   var trendP=timedSeries(chatHistory&&chatHistory[b.id],Date.now()).slice(-96), trend=trendP.length>1?trendP.map(function(p){return p.kw}):null;
   var sparkHtml=trend?('<div class="tb-line" style="font-size:10px;color:#64748b;letter-spacing:.4px;text-transform:uppercase;font-weight:600;margin-top:6px">Trend '+escHtml(spanLabel(trendP)||'')+'</div>'+sparkSVG(trend,{color:(l&&l.anomaly)?'#f87171':'#FDB515'})):'';
   var actions=tAct('View on map','zoom',b.id);
-  if(b.xr)actions+=' <a class="tb-act sec" href="'+b.xr+'" target="_blank" rel="noopener">Open 3D viewer</a>';
+  if(b.xr)actions+=' <a class="tb-act sec" href="'+b.xr+'" target="_blank" rel="noopener">'+escHtml(b.xrLabel||'Open 3D viewer')+'</a>';
   actions+=' <a class="tb-act sec" href="'+bUrl+'" target="_blank" rel="noopener" style="background:rgba(148,163,184,.08);border-color:rgba(148,163,184,.2);color:#94a3b8">berkeley.edu</a>';
   var meta='Source: BMO · '+feedStamp();
   var body=rows.map(function(r){return '<div class="tb-row"><span class="tb-lbl">'+r.lbl+'</span><span class="tb-val">'+r.val+'</span></div>';}).join('');

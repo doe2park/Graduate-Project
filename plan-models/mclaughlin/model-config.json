@@ -1,0 +1,76 @@
+{
+  "heightsSource": "storey elevations from 1930 section drawing (Bluebook AE 020057, sheet 11): basement 300'-8\" (last digit hard to read), ground 311'-6\", first 326'-6\", second 341'-6\", third 356'-6\", fan room 372'-6\"; mapping of plan labels B/L1..L5 to basement/ground/first/second/third/fan room is inferred; wall, slab, door and glazing heights assumed",
+  "storeyElevationsM": {
+    "B": -3.302,
+    "L1": 0.0,
+    "L2": 4.572,
+    "L3": 9.144,
+    "L4": 13.716,
+    "L5": 18.593
+  },
+  "storeyElevationsSourceFt": {
+    "B": "300'-8\"",
+    "L1": "311'-6\"",
+    "L2": "326'-6\"",
+    "L3": "341'-6\"",
+    "L4": "356'-6\"",
+    "L5": "372'-6\""
+  },
+  "floorToFloorM": 4.572,
+  "wallHeightM": 3.0,
+  "slabThicknessM": 0.2,
+  "doorHeightM": 2.1,
+  "doorPanelThicknessM": 0.05,
+  "glazingSillM": 0.9,
+  "glazingHeadM": 2.4,
+  "basementBelowL1": true,
+  "note": "Storey elevations (storeyElevationsM, relative to L1 = 0) come from the 1930 section drawing; floorToFloorM is only the fallback for floors not listed and for the top-storey stair marker. Wall, slab, door and glazing heights are not in any drawing we have and stay assumed. Edit this file and rerun plan_to_model.py.",
+  "exterior": {
+    "enabled": true,
+    "facadeColor": [
+      0.74,
+      0.71,
+      0.64,
+      1.0
+    ],
+    "glassColor": [
+      0.05,
+      0.06,
+      0.08,
+      1.0
+    ],
+    "roofType": "hip",
+    "roofColor": [
+      0.55,
+      0.2,
+      0.13,
+      1.0
+    ],
+    "flatRoofColor": [
+      0.34,
+      0.34,
+      0.36,
+      1.0
+    ],
+    "roofEaveM": 18.36,
+    "roofRidgeM": 20.65,
+    "roofOverhangM": 0.3,
+    "parapetHeightM": 0.0,
+    "windowSillM": 0.9,
+    "windowHeadM": null,
+    "windowHeadFromTopM": 0.7,
+    "skinThicknessM": 0.4,
+    "penthouseHeightM": 3.5,
+    "mainRoofFloor": "L4",
+    "appearanceSource": "Approximated from public ground photos and satellite imagery and the plan outline; not measured.",
+    "roofHeightsSource": "Eave 18.36 m and ridge 20.65 m above L1 are from the 1930 section drawing (Bluebook AE 020057, sheet 11); roof plan shape is assumed.",
+    "note": "Exterior shell added 4 Dec 2026. Windows only where the plan has exterior glazing lines; penthouse height assumed.",
+    "photoMatch": {
+      "enabled": true,
+      "groundM": -1.5,
+      "tileRingWidthM": 5.5,
+      "wellDropM": 0.4,
+      "recessM": 0.2
+    }
+  }
+}

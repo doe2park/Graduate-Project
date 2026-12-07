@@ -1,0 +1,68 @@
+{
+  "heightsSource": "assumed; floor-to-floor is an estimate from stair tread lines in the space plans (14 tread lines per storey on L2-L7, about 16 risers at 7-7.75 in, so 2.8-3.2 m; 3.05 m used), not from a section drawing; wall, slab, door and glazing heights assumed",
+  "floorToFloorM": 3.05,
+  "wallHeightM": 2.85,
+  "slabThicknessM": 0.2,
+  "doorHeightM": 2.1,
+  "doorPanelThicknessM": 0.05,
+  "glazingSillM": 0.9,
+  "glazingHeadM": 2.4,
+  "basementBelowL1": true,
+  "previousAssumption": {
+    "floorToFloorM": 4.0,
+    "wallHeightM": 3.0
+  },
+  "note": "Estimate set 4 Dec 2026, uncertain by 10 % or more (the same stair count on McLaughlin implies 6.0-7.5 in risers). L1 high bay may span two storeys; not modelled. Replace with real elevations when a section drawing is available: add storeyElevationsM per floor label (see the McLaughlin config) or edit floorToFloorM, then rerun plan_to_model.py --building davis.",
+  "exterior": {
+    "enabled": true,
+    "facadeColor": [
+      0.6,
+      0.6,
+      0.58,
+      1.0
+    ],
+    "glassColor": [
+      0.07,
+      0.08,
+      0.1,
+      1.0
+    ],
+    "roofType": "flat",
+    "flatRoofColor": [
+      0.3,
+      0.3,
+      0.32,
+      1.0
+    ],
+    "parapetHeightM": 1.0,
+    "windowSillM": 1.9,
+    "windowHeadM": 2.6,
+    "skinThicknessM": 0.4,
+    "mainRoofFloor": "L7",
+    "appearanceSource": "Approximated from public ground photos and satellite imagery and the plan outline; not measured.",
+    "roofHeightsSource": null,
+    "note": "Exterior shell added 4 Dec 2026. Windows only where the plan has exterior glazing lines; roof/parapet heights assumed.",
+    "inferredRibbonWindows": {
+      "enabled": true,
+      "floors": [
+        "L3",
+        "L4",
+        "L5",
+        "L6",
+        "L7"
+      ],
+      "minFacadeLengthM": 40,
+      "bayLengthM": 6.0,
+      "gapM": 1.2,
+      "endMarginM": 2.0
+    },
+    "photoMatch": {
+      "enabled": true,
+      "podiumFloors": [],
+      "stripWidthM": 9.0,
+      "stripRiseM": 1.7,
+      "recessM": 0.2,
+      "longFaceMinM": 40
+    }
+  }
+}
