@@ -13,7 +13,9 @@
         "route.json"
       ],
       "lat": 37.87454,
-      "lon": -122.2583
+      "lon": -122.2583,
+      "context": "context.json",
+      "terrain": "terrain.json"
     },
     {
       "id": "mclaughlin",
@@ -26,7 +28,71 @@
         "route.json"
       ],
       "lat": 37.873829,
-      "lon": -122.259051
+      "lon": -122.259051,
+      "context": "context.json",
+      "terrain": "terrain.json"
+    },
+    {
+      "id": "soda",
+      "name": "Soda Hall",
+      "base": "soda/",
+      "glb": "soda-plan-model.glb",
+      "sidecar": "soda-plan-model.elements.json",
+      "config": "model-config.json",
+      "routes": [
+        "route.json"
+      ],
+      "lat": 37.875594,
+      "lon": -122.258787,
+      "context": "context.json",
+      "terrain": "terrain.json"
+    },
+    {
+      "id": "hesse",
+      "name": "Hesse Hall",
+      "base": "hesse/",
+      "glb": "hesse-plan-model.glb",
+      "sidecar": "hesse-plan-model.elements.json",
+      "config": "model-config.json",
+      "routes": [
+        "route.json"
+      ],
+      "lat": 37.87423,
+      "lon": -122.25942,
+      "context": "context.json",
+      "terrain": "terrain.json"
+    },
+    {
+      "id": "obrien",
+      "name": "O'Brien Hall",
+      "base": "obrien/",
+      "glb": "obrien-plan-model.glb",
+      "sidecar": "obrien-plan-model.elements.json",
+      "config": "model-config.json",
+      "routes": [
+        "route.json"
+      ],
+      "lat": 37.874282,
+      "lon": -122.259062,
+      "context": "context.json",
+      "terrain": "terrain.json"
+    },
+    {
+      "id": "grimes",
+      "name": "Grimes Engineering Center",
+      "external": true,
+      "kind": "BIM twin (Revit model with MEP)",
+      "note": "The real BIM twin of the building; it opens in its own viewer.",
+      "viewerUrl": "../grimes-bim-viewer.html",
+      "_viewerUrlDoc": "Relative to this buildings.json.",
+      "base": "grimes/",
+      "shell": "grimes-exterior.glb",
+      "context": "context.json",
+      "terrain": "terrain.json",
+      "placementNote": "placement approximate (fitted to the OpenStreetMap outline, height estimated)",
+      "lat": 37.8741,
+      "lon": -122.25815
     }
-  ]
+  ],
+  "_tilesKeyDoc": "Optional per building: \"tilesKey\" is reserved for Google Photorealistic 3D Tiles. Not active. Without it the viewer uses Esri World Imagery tiles and OpenStreetMap data from <building>/context.json and ground.json."
 }

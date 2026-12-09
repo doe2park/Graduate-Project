@@ -64,13 +64,629 @@
     "mainRoofFloor": "L4",
     "appearanceSource": "Approximated from public ground photos and satellite imagery and the plan outline; not measured.",
     "roofHeightsSource": "Eave 18.36 m and ridge 20.65 m above L1 are from the 1930 section drawing (Bluebook AE 020057, sheet 11); roof plan shape is assumed.",
-    "note": "Exterior shell added 4 Dec 2026. Windows only where the plan has exterior glazing lines; penthouse height assumed.",
+    "note": "Exterior shell added 4 Dec 2026. Windows only where the plan has exterior glazing lines; penthouse height assumed. Building-specific design shell (exterior.design) added 7 Dec 2026; it replaces the generic and photo-match shells.",
     "photoMatch": {
       "enabled": true,
       "groundM": -1.5,
       "tileRingWidthM": 5.5,
       "wellDropM": 0.4,
       "recessM": 0.2
+    },
+    "design": {
+      "style": "mclaughlin",
+      "axisDeg": 16.5,
+      "groundM": -1.5,
+      "wallOffsetM": 0.4,
+      "eastGradeM": 3.32,
+      "heightsNote": "Vertical positions scaled from the 1930 elevations (L1 = 311'6\"); not measured.",
+      "z": {
+        "base": [
+          -1.5,
+          3.16
+        ],
+        "dentil": [
+          3.25,
+          3.75
+        ],
+        "belt": [
+          3.9,
+          4.55
+        ],
+        "baseWin": [
+          0.85,
+          2.9
+        ],
+        "tall": [
+          5.65,
+          12.55
+        ],
+        "floor3": 9.144,
+        "entablature": [
+          12.95,
+          13.45,
+          13.75,
+          14.1
+        ],
+        "attic": [
+          14.75,
+          16.85
+        ],
+        "atticWinW": 2.0,
+        "cornice": [
+          17.3,
+          17.8,
+          18.05
+        ],
+        "eastWin": [
+          5.1,
+          12.55
+        ],
+        "door": 7.9,
+        "capital": [
+          11.8,
+          12.55
+        ],
+        "eastEntablature": [
+          12.55,
+          13.55,
+          13.8,
+          14.07
+        ]
+      },
+      "faces": {
+        "north": {
+          "note": "left = east; NE fluted corner pilaster, giant order of 7 bays, NW fluted corner pilaster (1930 north elevation); the plain lower wall further east is a separate face",
+          "items": [
+            [
+              "F",
+              1.6
+            ],
+            [
+              "P",
+              1.5
+            ],
+            [
+              "W",
+              2.92
+            ],
+            [
+              "P",
+              1.5
+            ],
+            [
+              "W",
+              2.92
+            ],
+            [
+              "P",
+              1.5
+            ],
+            [
+              "W",
+              2.92
+            ],
+            [
+              "P",
+              1.5
+            ],
+            [
+              "W",
+              2.92
+            ],
+            [
+              "P",
+              1.5
+            ],
+            [
+              "W",
+              2.92
+            ],
+            [
+              "P",
+              1.5
+            ],
+            [
+              "W",
+              2.92
+            ],
+            [
+              "P",
+              1.5
+            ],
+            [
+              "W",
+              2.92
+            ],
+            [
+              "X",
+              0.3
+            ],
+            [
+              "F",
+              1.95
+            ]
+          ]
+        },
+        "south": {
+          "note": "left = west; corner pilaster and 6 bays up to the pavilion (1930 south elevation)",
+          "items": [
+            [
+              "F",
+              1.8
+            ],
+            [
+              "X",
+              0.4
+            ],
+            [
+              "P",
+              1.5
+            ],
+            [
+              "W",
+              2.92
+            ],
+            [
+              "P",
+              1.5
+            ],
+            [
+              "W",
+              2.92
+            ],
+            [
+              "P",
+              1.5
+            ],
+            [
+              "W",
+              2.92
+            ],
+            [
+              "P",
+              1.5
+            ],
+            [
+              "W",
+              2.92
+            ],
+            [
+              "P",
+              1.5
+            ],
+            [
+              "W",
+              2.92
+            ],
+            [
+              "P",
+              1.5
+            ],
+            [
+              "W",
+              2.92
+            ],
+            [
+              "P",
+              1.5
+            ],
+            [
+              "X",
+              0.3
+            ]
+          ]
+        },
+        "pavilionSouth": {
+          "note": "left = west; 1930 south elevation, pavilion",
+          "items": [
+            [
+              "F",
+              1.55
+            ],
+            [
+              "X",
+              0.95
+            ],
+            [
+              "W",
+              1.45
+            ],
+            [
+              "X",
+              0.11
+            ],
+            [
+              "P",
+              1.32
+            ],
+            [
+              "X",
+              0.12
+            ],
+            [
+              "Wp",
+              2.87
+            ],
+            [
+              "X",
+              0.11
+            ],
+            [
+              "P",
+              1.32
+            ],
+            [
+              "X",
+              0.12
+            ],
+            [
+              "W",
+              1.43
+            ],
+            [
+              "X",
+              0.98
+            ],
+            [
+              "F",
+              1.57
+            ]
+          ]
+        },
+        "west": {
+          "note": "left = south; 1930 west elevation",
+          "items": [
+            [
+              "F",
+              1.77
+            ],
+            [
+              "X",
+              0.71
+            ],
+            [
+              "P",
+              1.18
+            ],
+            [
+              "X",
+              0.24
+            ],
+            [
+              "W",
+              2.95
+            ],
+            [
+              "X",
+              0.15
+            ],
+            [
+              "P",
+              1.3
+            ],
+            [
+              "X",
+              0.3
+            ],
+            [
+              "W",
+              2.95
+            ],
+            [
+              "X",
+              0.1
+            ],
+            [
+              "P",
+              1.3
+            ],
+            [
+              "X",
+              0.15
+            ],
+            [
+              "W",
+              2.95
+            ],
+            [
+              "X",
+              0.25
+            ],
+            [
+              "P",
+              1.2
+            ],
+            [
+              "X",
+              0.8
+            ],
+            [
+              "F",
+              1.75
+            ]
+          ]
+        },
+        "eastWing": {
+          "note": "left = south; east face of the north wing behind the pavilion (1930 east elevation)",
+          "items": [
+            [
+              "X",
+              0.48
+            ],
+            [
+              "P",
+              1.43
+            ],
+            [
+              "X",
+              0.24
+            ],
+            [
+              "W",
+              2.87
+            ],
+            [
+              "X",
+              0.24
+            ],
+            [
+              "P",
+              1.31
+            ],
+            [
+              "X",
+              0.6
+            ]
+          ]
+        }
+      },
+      "east": {
+        "note": "pavilion east front, left = south; 1930 east elevation + plan column outlines",
+        "items": [
+          [
+            "F",
+            1.67
+          ],
+          [
+            "X",
+            0.83
+          ],
+          [
+            "W",
+            1.68
+          ],
+          [
+            "X",
+            1.8
+          ],
+          [
+            "C",
+            2.39
+          ],
+          [
+            "X",
+            1.55
+          ],
+          [
+            "W",
+            1.68
+          ],
+          [
+            "X",
+            0.82
+          ],
+          [
+            "F",
+            1.67
+          ]
+        ],
+        "atticItems": [
+          [
+            "X",
+            2.5
+          ],
+          [
+            "A",
+            1.68
+          ],
+          [
+            "X",
+            1.44
+          ],
+          [
+            "Ap",
+            2.87
+          ],
+          [
+            "X",
+            1.43
+          ],
+          [
+            "A",
+            1.68
+          ],
+          [
+            "X",
+            2.5
+          ]
+        ],
+        "columnOffsetM": 2.15,
+        "columnRadiusM": 0.6,
+        "columnFrontM": 0.38,
+        "entablatureS": [
+          0.32,
+          0.7
+        ],
+        "stepsWidthM": 5.2,
+        "risers": 8,
+        "stepsRunM": 3.55,
+        "terrace": {
+          "sideM": 3.0,
+          "depthM": 26.0,
+          "extraNorthM": 3.0,
+          "note": "plaza in front of the east front at the drawing's entrance base level; extent inferred"
+        }
+      },
+      "pylonUV": [
+        32.0,
+        -21.8,
+        46.5,
+        -7.1
+      ],
+      "pylon": {
+        "wallTopM": 23.8,
+        "parapetTopM": 24.7,
+        "pierTopM": 25.35,
+        "medallionFaces": [
+          "E",
+          "S"
+        ],
+        "pediment": {
+          "insetM": 1.67,
+          "baseM": 20.85,
+          "apexM": 23.2
+        }
+      },
+      "roof": {
+        "overhangM": 0.5,
+        "tileRingWidthM": 5.5,
+        "wellDropM": 0.4,
+        "equipment": [
+          [
+            8,
+            3,
+            2,
+            1.5
+          ],
+          [
+            18,
+            2.5,
+            2.5,
+            1.2
+          ],
+          [
+            26,
+            2,
+            3,
+            1.8
+          ]
+        ]
+      },
+      "palette": {
+        "granite": [
+          212,
+          207,
+          197
+        ],
+        "graniteBase": [
+          200,
+          195,
+          185
+        ],
+        "trim": [
+          220,
+          215,
+          205
+        ],
+        "concrete": [
+          196,
+          195,
+          189
+        ],
+        "concreteSmooth": [
+          202,
+          201,
+          196
+        ],
+        "tile": [
+          168,
+          92,
+          66
+        ],
+        "paving": [
+          178,
+          174,
+          166
+        ],
+        "roofFlat": [
+          150,
+          150,
+          152
+        ],
+        "glass": [
+          38,
+          48,
+          58
+        ],
+        "frame": [
+          40,
+          38,
+          34
+        ],
+        "equipment": [
+          150,
+          150,
+          148
+        ],
+        "louvre": [
+          200,
+          200,
+          196
+        ]
+      },
+      "cameras": {
+        "photo-1": {
+          "label": "eye level from the north-east, east front",
+          "eye": [
+            48,
+            6,
+            5.0
+          ],
+          "target": [
+            23.3,
+            -3.8,
+            9.0
+          ],
+          "fov": 55,
+          "level": true
+        },
+        "photo-2": {
+          "label": "aerial from the north-east",
+          "eye": [
+            73,
+            38,
+            58
+          ],
+          "target": [
+            7,
+            -1.8,
+            10
+          ],
+          "fov": 55
+        },
+        "photo-3": {
+          "label": "eye level from the south-west",
+          "eye": [
+            -45,
+            -55,
+            0.2
+          ],
+          "target": [
+            0,
+            -5,
+            8
+          ],
+          "fov": 55,
+          "level": true
+        }
+      },
+      "sources": [
+        "1930 drawings, George W. Kelham: Bluebook AE 020055 sheet 9 (south and east elevations), AE 020056 sheet 10 (west and north elevations), AE 020057 sheet 11 (sections); local scans, not in the repository",
+        "https://dac.berkeley.edu/mclaughlin-hall (photo)",
+        "Google Street View panoramas near the building (2022-08, 2025-03), viewed in a browser, not stored",
+        "Google Earth 3D (imagery 2024-02-23) and Google Maps satellite view, viewed in a browser, not stored",
+        "notes: work/new-building-kit/reference/mclaughlin-exterior-notes.md"
+      ]
     }
   }
 }

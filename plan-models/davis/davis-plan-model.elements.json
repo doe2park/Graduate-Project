@@ -2,7 +2,7 @@
  "meta": {
   "building": "davis",
   "name": "Davis Hall",
-  "generated": "2026-12-04",
+  "generated": "2026-12-07",
   "drawingDates": {
    "1": "2013-04-04",
    "2": "2013-04-04",
@@ -61,7 +61,7 @@
     "mainRoofFloor": "L7",
     "appearanceSource": "Approximated from public ground photos and satellite imagery and the plan outline; not measured.",
     "roofHeightsSource": null,
-    "note": "Exterior shell added 4 Dec 2026. Windows only where the plan has exterior glazing lines; roof/parapet heights assumed.",
+    "note": "Exterior shell added 4 Dec 2026. Windows only where the plan has exterior glazing lines; roof/parapet heights assumed. Building-specific design shell (exterior.design) added 7 Dec 2026; it replaces the generic and photo-match shells.",
     "inferredRibbonWindows": {
      "enabled": true,
      "floors": [
@@ -83,6 +83,297 @@
      "stripRiseM": 1.7,
      "recessM": 0.2,
      "longFaceMinM": 40
+    },
+    "design": {
+     "style": "davis",
+     "axisDeg": 16.0,
+     "groundM": -0.25,
+     "wallOffsetM": 0.4,
+     "heightsNote": "Storey heights assumed (3.05 m); opening heights estimated from photos.",
+     "towerFloors": [
+      "L3",
+      "L4",
+      "L5",
+      "L6",
+      "L7"
+     ],
+     "podiumFloors": [
+      "L1",
+      "L2"
+     ],
+     "stripInnerV": [
+      19.1,
+      28.3
+     ],
+     "piers": {
+      "firstU": 9.6,
+      "pitchM": 7.3,
+      "count": 8,
+      "widthM": 0.9,
+      "projM": 0.25,
+      "note": "rhythm from the L6 south glazing (two 6.5 m ribbons with a 0.8 m gap) and the north window pairs"
+     },
+     "south": {
+      "rows": [
+       {
+        "floor": "L3",
+        "kind": "door",
+        "bays": [
+         3,
+         5
+        ],
+        "widthM": 1.8,
+        "headM": 2.4,
+        "canopyM": 1.2
+       },
+       {
+        "floor": "L4",
+        "kind": "arch",
+        "bays": [
+         2,
+         3,
+         4,
+         5,
+         6
+        ],
+        "widthM": 5.4,
+        "sillM": 0.6,
+        "springM": 3.25,
+        "recessM": 0.6
+       },
+       {
+        "floor": "L6",
+        "kind": "ribbon",
+        "bays": [
+         2,
+         3,
+         4,
+         5,
+         6
+        ],
+        "sillM": 1.1,
+        "headM": 2.3,
+        "marginM": 0.35
+       },
+       {
+        "floor": "L7",
+        "kind": "ribbon",
+        "bays": [
+         0,
+         1,
+         2,
+         3,
+         4,
+         5,
+         6,
+         7,
+         8
+        ],
+        "sillM": 0.9,
+        "headM": 2.55,
+        "marginM": 0.3
+       }
+      ]
+     },
+     "north": {
+      "planWindows": {
+       "floors": [
+        "L3",
+        "L4",
+        "L5",
+        "L6",
+        "L7"
+       ],
+       "sillM": 0.9,
+       "headM": 2.4
+      }
+     },
+     "entrance": {
+      "dir": "W",
+      "pick": "south",
+      "heightM": 3.2,
+      "depthM": 2.5
+     },
+     "podium": {
+      "baseCourseM": 0.6,
+      "gradeAtDeckFaces": [
+       "S"
+      ],
+      "siteDepthM": 14.0,
+      "note": "west and east podium faces are rubble retaining walls (photos); south: grade at the walkway level (inferred)"
+     },
+     "roof": {
+      "riseM": 3.0,
+      "overhangM": 0.45,
+      "centralDeckAboveEaveM": 0.4,
+      "stairTowerAboveRidgeM": 0.3,
+      "louvreLengthM": 2.5,
+      "penthouseSizeM": [
+       8,
+       6,
+       3
+      ],
+      "penthouseAt": [
+       0.35,
+       0.62
+      ]
+     },
+     "palette": {
+      "granite": [
+       212,
+       207,
+       197
+      ],
+      "graniteBase": [
+       200,
+       195,
+       185
+      ],
+      "trim": [
+       206,
+       205,
+       198
+      ],
+      "concrete": [
+       192,
+       191,
+       185
+      ],
+      "concreteSmooth": [
+       208,
+       207,
+       200
+      ],
+      "tile": [
+       160,
+       92,
+       72
+      ],
+      "paving": [
+       150,
+       148,
+       142
+      ],
+      "roofFlat": [
+       140,
+       142,
+       146
+      ],
+      "glass": [
+       36,
+       44,
+       50
+      ],
+      "frame": [
+       62,
+       52,
+       40
+      ],
+      "equipment": [
+       170,
+       170,
+       168
+      ],
+      "louvre": [
+       205,
+       205,
+       200
+      ]
+     },
+     "cameras": {
+      "photo-1": {
+       "label": "eye level from the south-west, along the south long face",
+       "eye": [
+        -30,
+        -30,
+        7.8
+       ],
+       "target": [
+        5,
+        -15,
+        11
+       ],
+       "fov": 62,
+       "level": true
+      },
+      "photo-2": {
+       "label": "aerial from the south-south-west",
+       "eye": [
+        -10,
+        -87,
+        82
+       ],
+       "target": [
+        0,
+        0,
+        8
+       ],
+       "fov": 50
+      },
+      "photo-3": {
+       "label": "eye level below the west end (entrance stairs)",
+       "eye": [
+        -48,
+        3,
+        1.5
+       ],
+       "target": [
+        -30,
+        1,
+        11
+       ],
+       "fov": 60,
+       "level": true
+      }
+     },
+     "sources": [
+      "https://dac.berkeley.edu/davis-hall (photo)",
+      "Google Street View panoramas near the building (2022-08, 2025-03), viewed in a browser, not stored",
+      "Google Earth 3D (imagery 2024-02-23) and Google Maps satellite view, viewed in a browser, not stored",
+      "notes: work/new-building-kit/reference/davis-exterior-notes.md"
+     ],
+     "textures": {
+      "rubble": {
+       "palette": [
+        [
+         92,
+         82,
+         74
+        ],
+        [
+         80,
+         72,
+         66
+        ],
+        [
+         106,
+         94,
+         82
+        ],
+        [
+         70,
+         66,
+         62
+        ],
+        [
+         88,
+         80,
+         76
+        ],
+        [
+         98,
+         86,
+         72
+        ]
+       ],
+       "mortar": [
+        58,
+        56,
+        53
+       ],
+       "cell": 0.27
+      }
+     }
     }
    }
   },
@@ -99,78 +390,112 @@
    "perFloorFromDxf": "each floor: local = R(theta) * 0.0254 * (dxf - anchorDxf); see floors[].frame"
   },
   "exterior": {
-   "photoMatch": {
-    "axisDegFromEast": 15.98,
-    "orientation": "model +X = survey-grid east, +Y = grid north; long axis of the building is 16.0 deg counter-clockwise from east",
-    "notes": {}
-   },
-   "cameraPresets": {
-    "photo-1": {
-     "label": "eye level from the south-west, along the south long face",
-     "eye": [
-      -34.59,
-      1.45,
-      44.68
-     ],
-     "target": [
-      30.66,
-      7.0,
-      -17.69
-     ],
-     "fov": 62
-    },
-    "photo-2": {
-     "label": "aerial from the south-south-west",
-     "eye": [
-      26.45,
-      82.0,
-      58.41
-     ],
-     "target": [
-      26.49,
-      8.0,
-      -32.24
-     ],
-     "fov": 50
-    }
-   },
-   "groundYM": -0.25,
+   "note": "Exterior shell: building-specific design (exterior_design.py) from the sources in meta.exterior.sources; approximated, not measured, no lettering; every element carries appearanceSource; classes ending in -inferred are not in the plans. Not in the IFC.",
+   "design": "davis",
    "classes": [
     "arcade-inferred",
     "facade",
     "facade-frame",
     "facade-glass",
     "facade-glass-inferred",
+    "facade-trim",
     "roof",
     "roof-equipment",
     "roof-flat",
-    "roof-louvres"
+    "roof-louvres",
+    "site-inferred"
    ],
-   "note": "Exterior shell is approximated from public ground photos and satellite imagery and the plan outline; not measured, sizes estimated, no lettering. Not in the IFC. Inferred ribbon windows (separate class facade-glass-inferred): positions and sizes are inferred from public photos, not from the plans.",
-   "mainRoofFloor": "L7",
-   "penthouseFloors": [],
-   "roofType": "flat",
    "countsAdded": {
     "facade": 7,
     "facade-glass": 4,
-    "roof": 4,
+    "roof": 2,
     "facade-glass-inferred": 5,
+    "facade-trim": 6,
     "facade-frame": 5,
-    "roof-flat": 1,
+    "arcade-inferred": 1,
     "roof-equipment": 1,
+    "roof-flat": 1,
     "roof-louvres": 1,
-    "arcade-inferred": 1
+    "site-inferred": 1
    },
-   "boundaryPerFloor": {
-    "L1": "GSF polygon unioned with closed wall+room outline (IoU 1.00); 1 interior elements sticking out of the outline enclosed; 0 window stretches",
-    "L2": "GSF polygon unioned with closed wall+room outline (IoU 0.99); 1 interior elements sticking out of the outline enclosed; 0 window stretches",
-    "L3": "GSF polygon unioned with closed wall+room outline (IoU 0.94); 5 interior elements sticking out of the outline enclosed; 0 window stretches; 13 inferred bays",
-    "L4": "closed wall+room union (GSF polygon disagreed with it, IoU 0.85); 7 interior elements sticking out of the outline enclosed; 4 window stretches; 6 inferred bays",
-    "L5": "GSF polygon unioned with closed wall+room outline (IoU 0.96); 8 window stretches; 10 inferred bays",
-    "L6": "GSF polygon unioned with closed wall+room outline (IoU 0.95); 2 interior elements sticking out of the outline enclosed; 13 window stretches; 2 inferred bays",
-    "L7": "GSF polygon unioned with closed wall+room outline (IoU 0.99); 37 interior elements sticking out of the outline enclosed; 1 window stretches; 13 inferred bays",
-    "roof": "2 penthouses, 4 louvre blocks"
-   }
+   "photoMatch": {
+    "axisDegFromEast": 16.0,
+    "orientation": "model +X = survey-grid east, +Y = grid north; long axis of the building is 16.0 deg counter-clockwise from east",
+    "notes": {}
+   },
+   "materials": {
+    "ext-wall-granite": "smooth granite ashlar (McLaughlin upper walls)",
+    "ext-wall-granite-rusticated": "rusticated granite base with horizontal channels (McLaughlin L1)",
+    "ext-wall-concrete-ribbed": "fluted board-formed concrete (Davis walls)",
+    "ext-wall-concrete": "smooth concrete (Davis piers, arches, slab edges, copings)",
+    "ext-wall-stone-rubble": "random rubble stone (Davis podium retaining walls)",
+    "ext-trim": "smooth stone / cast stone: cornices, pilasters, columns, sills, steps",
+    "ext-glass": "glazing; dark, low roughness, partly metallic so it reflects the environment map",
+    "ext-frame": "window frames, mullions, doors, railings, canopies (dark metal)",
+    "ext-roof-tile": "clay barrel tile, UVs follow each roof slope",
+    "ext-roof-flat": "flat roof membrane",
+    "ext-roof-equipment": "rooftop penthouses / equipment / dark louvre backing",
+    "ext-louvre": "light metal louvre slats (Davis roof strip ends)",
+    "ext-paving": "paving (terraces, decks)"
+   },
+   "outsideShell": [],
+   "outsideShellNote": "interior elements (plan-derived) that extend outside the exterior shell; hide them while the shell is shown",
+   "cameraPresets": {
+    "photo-1": {
+     "label": "eye level from the south-west, along the south long face",
+     "eye": [
+      5.89,
+      7.8,
+      4.76
+     ],
+     "target": [
+      35.4,
+      11,
+      -19.3
+     ],
+     "fov": 62,
+     "level": true
+    },
+    "photo-2": {
+     "label": "aerial from the south-south-west",
+     "eye": [
+      40.83,
+      82,
+      54.04
+     ],
+     "target": [
+      26.46,
+      8,
+      -32.34
+     ],
+     "fov": 50
+    },
+    "photo-3": {
+     "label": "eye level below the west end (entrance stairs)",
+     "eye": [
+      -20.51,
+      1.5,
+      -22.0
+     ],
+     "target": [
+      -2.65,
+      11,
+      -25.04
+     ],
+     "fov": 60,
+     "level": true
+    }
+   },
+   "groundYM": -0.25,
+   "mainRoofFloor": "L7",
+   "penthouseFloors": [],
+   "roofType": "flat",
+   "sources": [
+    "https://dac.berkeley.edu/davis-hall (photo)",
+    "Google Street View panoramas near the building (2022-08, 2025-03), viewed in a browser, not stored",
+    "Google Earth 3D (imagery 2024-02-23) and Google Maps satellite view, viewed in a browser, not stored",
+    "notes: work/new-building-kit/reference/davis-exterior-notes.md"
+   ]
   }
  },
  "elements": {
@@ -43677,299 +44002,223 @@
    "class": "facade",
    "floor": "L1",
    "storeyElevationM": 0.0,
-   "topElevationM": 3.05,
-   "skinThicknessM": 0.4,
-   "boundarySource": "GSF polygon unioned with closed wall+room outline (IoU 1.00); 1 interior elements sticking out of the outline enclosed",
-   "appearanceSource": "Approximated from public ground photos and satellite imagery and the plan outline; not measured; sizes estimated. Approximated from public ground photos and satellite imagery and the plan outline; not measured.",
-   "windowCount": 0,
-   "windowLengthM": 0.0,
-   "geometry": "thin wall ring outside the plan outline; windows only where the plan has exterior glazing lines, else solid"
+   "appearanceSource": "Approximated from public photos (west entrance, east service yard): random rubble stone walls with concrete coping and base course; walkway / plaza level at the L3 floor INFERRED from photos; not surveyed.",
+   "geometry": "concrete base course"
   },
   "davis:L2:facade": {
    "class": "facade",
    "floor": "L2",
    "storeyElevationM": 3.05,
-   "topElevationM": 6.1,
-   "skinThicknessM": 0.4,
-   "boundarySource": "GSF polygon unioned with closed wall+room outline (IoU 0.99); 1 interior elements sticking out of the outline enclosed",
-   "appearanceSource": "Approximated from public ground photos and satellite imagery and the plan outline; not measured; sizes estimated. Approximated from public ground photos and satellite imagery and the plan outline; not measured.",
-   "windowCount": 0,
-   "windowLengthM": 0.0,
-   "geometry": "thin wall ring outside the plan outline; windows only where the plan has exterior glazing lines, else solid"
+   "appearanceSource": "Approximated from public photos (west entrance, east service yard): random rubble stone walls with concrete coping and base course; walkway / plaza level at the L3 floor INFERRED from photos; not surveyed.",
+   "geometry": "rubble stone retaining wall"
+  },
+  "davis:L2:facade-trim": {
+   "class": "facade-trim",
+   "floor": "L2",
+   "storeyElevationM": 3.05,
+   "appearanceSource": "Approximated from public photos (west entrance, east service yard): random rubble stone walls with concrete coping and base course; walkway / plaza level at the L3 floor INFERRED from photos; not surveyed.",
+   "geometry": "coping"
   },
   "davis:L2:roof-terrace": {
    "class": "roof",
    "floor": "L2",
    "storeyElevationM": 3.05,
-   "topElevationM": 6.2,
-   "appearanceSource": "Approximated from public ground photos and satellite imagery and the plan outline; not measured; sizes estimated. Approximated from public ground photos and satellite imagery and the plan outline; not measured.",
-   "geometry": "flat cap over the part of this floor not covered by the floor above (setback)"
+   "appearanceSource": "Approximated from public photos (west entrance, east service yard): random rubble stone walls with concrete coping and base course; walkway / plaza level at the L3 floor INFERRED from photos; not surveyed.",
+   "geometry": "paved deck on the podium (walkway / plaza at the L3 floor level, inferred)"
   },
   "davis:L3:facade": {
    "class": "facade",
    "floor": "L3",
    "storeyElevationM": 6.1,
-   "topElevationM": 9.15,
-   "skinThicknessM": 0.4,
-   "boundarySource": "GSF polygon unioned with closed wall+room outline (IoU 0.94); 5 interior elements sticking out of the outline enclosed",
-   "appearanceSource": "Approximated from public ground photos and satellite imagery and the plan outline; not measured; sizes estimated. Approximated from public ground photos and satellite imagery and the plan outline; not measured.",
-   "windowCount": 0,
-   "windowLengthM": 0.0,
-   "geometry": "thin wall ring outside the plan outline; windows only where the plan has exterior glazing lines, else solid"
+   "geometry": "slot: slab edge and glazing",
+   "appearanceSource": "Approximated from public photos (ground, Street View, Google Earth 3D, satellite), not measured; sizes estimated: fluted (corduroy) board-formed concrete, smooth projecting piers, arched openings, ribbon windows; pier rhythm from the plan glazing (L6 south ribbons, north window pairs)."
   },
   "davis:L3:facade-frame": {
    "class": "facade-frame",
    "floor": "L3",
    "storeyElevationM": 6.1,
-   "topElevationM": 9.15,
-   "skinThicknessM": 0.4,
-   "boundarySource": "GSF polygon unioned with closed wall+room outline (IoU 0.94); 5 interior elements sticking out of the outline enclosed",
-   "appearanceSource": "Approximated from public ground photos and satellite imagery and the plan outline; not measured; sizes estimated. Approximated from public ground photos and satellite imagery and the plan outline; not measured.",
-   "geometry": "dark window frames (border, transoms, mullions) in the glass recess; thin projecting concrete sills and hoods"
+   "appearanceSource": "Approximated; see meta.exterior."
   },
   "davis:L3:facade-glass-inferred": {
    "class": "facade-glass-inferred",
    "floor": "L3",
    "storeyElevationM": 6.1,
-   "topElevationM": 9.15,
-   "skinThicknessM": 0.4,
-   "boundarySource": "GSF polygon unioned with closed wall+room outline (IoU 0.94); 5 interior elements sticking out of the outline enclosed",
-   "appearanceSource": "Inferred ribbon windows (separate class facade-glass-inferred): positions and sizes are inferred from public photos, not from the plans. Approximated from public ground photos and satellite imagery and the plan outline; not measured; sizes estimated. Approximated from public ground photos and satellite imagery and the plan outline; not measured.",
-   "windowCount": 13,
-   "geometry": "dark glass bays in a ribbon (bay 6.0 m, gap 1.2 m, end margin 2.0 m) on straight facade stretches >= 40 m; not plan glazing"
+   "appearanceSource": "Approximated; see meta.exterior."
   },
-  "davis:L3:roof-terrace": {
-   "class": "roof",
+  "davis:L3:facade-trim": {
+   "class": "facade-trim",
    "floor": "L3",
    "storeyElevationM": 6.1,
-   "topElevationM": 9.25,
-   "appearanceSource": "Approximated from public ground photos and satellite imagery and the plan outline; not measured; sizes estimated. Approximated from public ground photos and satellite imagery and the plan outline; not measured.",
-   "geometry": "flat cap over the part of this floor not covered by the floor above (setback)"
+   "appearanceSource": "INFERRED from public photos (Street View, Google Earth 3D): position, count and size of these openings are estimated, not from the plans.",
+   "geometry": "door with sloped concrete hood (inferred)"
   },
   "davis:L4:facade": {
    "class": "facade",
    "floor": "L4",
    "storeyElevationM": 9.149999999999999,
-   "topElevationM": 12.2,
-   "skinThicknessM": 0.4,
-   "boundarySource": "closed wall+room union (GSF polygon disagreed with it, IoU 0.85); 7 interior elements sticking out of the outline enclosed",
-   "appearanceSource": "Approximated from public ground photos and satellite imagery and the plan outline; not measured; sizes estimated. Approximated from public ground photos and satellite imagery and the plan outline; not measured.",
-   "windowCount": 4,
-   "windowLengthM": 3.2,
-   "geometry": "thin wall ring outside the plan outline; windows only where the plan has exterior glazing lines, else solid"
-  },
-  "davis:L4:facade-glass": {
-   "class": "facade-glass",
-   "floor": "L4",
-   "storeyElevationM": 9.149999999999999,
-   "topElevationM": 12.2,
-   "skinThicknessM": 0.4,
-   "boundarySource": "closed wall+room union (GSF polygon disagreed with it, IoU 0.85); 7 interior elements sticking out of the outline enclosed",
-   "appearanceSource": "Approximated from public ground photos and satellite imagery and the plan outline; not measured; sizes estimated. Approximated from public ground photos and satellite imagery and the plan outline; not measured.",
-   "windowCount": 4,
-   "geometry": "dark glass panels between sill 1.9 m and head above the storey floor, inset in the skin"
+   "geometry": "slot: slab edge and glazing",
+   "appearanceSource": "Approximated from public photos (ground, Street View, Google Earth 3D, satellite), not measured; sizes estimated: fluted (corduroy) board-formed concrete, smooth projecting piers, arched openings, ribbon windows; pier rhythm from the plan glazing (L6 south ribbons, north window pairs)."
   },
   "davis:L4:facade-frame": {
    "class": "facade-frame",
    "floor": "L4",
    "storeyElevationM": 9.149999999999999,
-   "topElevationM": 12.2,
-   "skinThicknessM": 0.4,
-   "boundarySource": "closed wall+room union (GSF polygon disagreed with it, IoU 0.85); 7 interior elements sticking out of the outline enclosed",
-   "appearanceSource": "Approximated from public ground photos and satellite imagery and the plan outline; not measured; sizes estimated. Approximated from public ground photos and satellite imagery and the plan outline; not measured.",
-   "geometry": "dark window frames (border, transoms, mullions) in the glass recess; thin projecting concrete sills and hoods"
+   "appearanceSource": "Approximated; see meta.exterior."
+  },
+  "davis:L4:facade-glass": {
+   "class": "facade-glass",
+   "floor": "L4",
+   "storeyElevationM": 9.149999999999999,
+   "appearanceSource": "Approximated; see meta.exterior."
   },
   "davis:L4:facade-glass-inferred": {
    "class": "facade-glass-inferred",
    "floor": "L4",
    "storeyElevationM": 9.149999999999999,
-   "topElevationM": 12.2,
-   "skinThicknessM": 0.4,
-   "boundarySource": "closed wall+room union (GSF polygon disagreed with it, IoU 0.85); 7 interior elements sticking out of the outline enclosed",
-   "appearanceSource": "Inferred ribbon windows (separate class facade-glass-inferred): positions and sizes are inferred from public photos, not from the plans. Approximated from public ground photos and satellite imagery and the plan outline; not measured; sizes estimated. Approximated from public ground photos and satellite imagery and the plan outline; not measured.",
-   "windowCount": 6,
-   "geometry": "dark glass bays in a ribbon (bay 6.0 m, gap 1.2 m, end margin 2.0 m) on straight facade stretches >= 40 m; not plan glazing"
+   "appearanceSource": "Approximated; see meta.exterior."
+  },
+  "davis:L4:facade-trim": {
+   "class": "facade-trim",
+   "floor": "L4",
+   "storeyElevationM": 9.149999999999999,
+   "appearanceSource": "Approximated; see meta.exterior."
   },
   "davis:L5:facade": {
    "class": "facade",
    "floor": "L5",
    "storeyElevationM": 12.2,
-   "topElevationM": 15.25,
-   "skinThicknessM": 0.4,
-   "boundarySource": "GSF polygon unioned with closed wall+room outline (IoU 0.96)",
-   "appearanceSource": "Approximated from public ground photos and satellite imagery and the plan outline; not measured; sizes estimated. Approximated from public ground photos and satellite imagery and the plan outline; not measured.",
-   "windowCount": 8,
-   "windowLengthM": 5.9,
-   "geometry": "thin wall ring outside the plan outline; windows only where the plan has exterior glazing lines, else solid"
-  },
-  "davis:L5:facade-glass": {
-   "class": "facade-glass",
-   "floor": "L5",
-   "storeyElevationM": 12.2,
-   "topElevationM": 15.25,
-   "skinThicknessM": 0.4,
-   "boundarySource": "GSF polygon unioned with closed wall+room outline (IoU 0.96)",
-   "appearanceSource": "Approximated from public ground photos and satellite imagery and the plan outline; not measured; sizes estimated. Approximated from public ground photos and satellite imagery and the plan outline; not measured.",
-   "windowCount": 8,
-   "geometry": "dark glass panels between sill 1.9 m and head above the storey floor, inset in the skin"
+   "geometry": "slot: slab edge and glazing",
+   "appearanceSource": "Approximated from public photos (ground, Street View, Google Earth 3D, satellite), not measured; sizes estimated: fluted (corduroy) board-formed concrete, smooth projecting piers, arched openings, ribbon windows; pier rhythm from the plan glazing (L6 south ribbons, north window pairs)."
   },
   "davis:L5:facade-frame": {
    "class": "facade-frame",
    "floor": "L5",
    "storeyElevationM": 12.2,
-   "topElevationM": 15.25,
-   "skinThicknessM": 0.4,
-   "boundarySource": "GSF polygon unioned with closed wall+room outline (IoU 0.96)",
-   "appearanceSource": "Approximated from public ground photos and satellite imagery and the plan outline; not measured; sizes estimated. Approximated from public ground photos and satellite imagery and the plan outline; not measured.",
-   "geometry": "dark window frames (border, transoms, mullions) in the glass recess; thin projecting concrete sills and hoods"
+   "appearanceSource": "Approximated; see meta.exterior."
+  },
+  "davis:L5:facade-glass": {
+   "class": "facade-glass",
+   "floor": "L5",
+   "storeyElevationM": 12.2,
+   "appearanceSource": "Approximated; see meta.exterior."
   },
   "davis:L5:facade-glass-inferred": {
    "class": "facade-glass-inferred",
    "floor": "L5",
    "storeyElevationM": 12.2,
-   "topElevationM": 15.25,
-   "skinThicknessM": 0.4,
-   "boundarySource": "GSF polygon unioned with closed wall+room outline (IoU 0.96)",
-   "appearanceSource": "Inferred ribbon windows (separate class facade-glass-inferred): positions and sizes are inferred from public photos, not from the plans. Approximated from public ground photos and satellite imagery and the plan outline; not measured; sizes estimated. Approximated from public ground photos and satellite imagery and the plan outline; not measured.",
-   "windowCount": 10,
-   "geometry": "dark glass bays in a ribbon (bay 6.0 m, gap 1.2 m, end margin 2.0 m) on straight facade stretches >= 40 m; not plan glazing"
+   "appearanceSource": "Approximated; see meta.exterior."
+  },
+  "davis:L5:facade-trim": {
+   "class": "facade-trim",
+   "floor": "L5",
+   "storeyElevationM": 12.2,
+   "appearanceSource": "Approximated; see meta.exterior."
   },
   "davis:L6:facade": {
    "class": "facade",
    "floor": "L6",
    "storeyElevationM": 15.25,
-   "topElevationM": 18.3,
-   "skinThicknessM": 0.4,
-   "boundarySource": "GSF polygon unioned with closed wall+room outline (IoU 0.95); 2 interior elements sticking out of the outline enclosed",
-   "appearanceSource": "Approximated from public ground photos and satellite imagery and the plan outline; not measured; sizes estimated. Approximated from public ground photos and satellite imagery and the plan outline; not measured.",
-   "windowCount": 13,
-   "windowLengthM": 38.54,
-   "geometry": "thin wall ring outside the plan outline; windows only where the plan has exterior glazing lines, else solid"
-  },
-  "davis:L6:facade-glass": {
-   "class": "facade-glass",
-   "floor": "L6",
-   "storeyElevationM": 15.25,
-   "topElevationM": 18.3,
-   "skinThicknessM": 0.4,
-   "boundarySource": "GSF polygon unioned with closed wall+room outline (IoU 0.95); 2 interior elements sticking out of the outline enclosed",
-   "appearanceSource": "Approximated from public ground photos and satellite imagery and the plan outline; not measured; sizes estimated. Approximated from public ground photos and satellite imagery and the plan outline; not measured.",
-   "windowCount": 13,
-   "geometry": "dark glass panels between sill 1.9 m and head above the storey floor, inset in the skin"
+   "geometry": "slot: slab edge and glazing",
+   "appearanceSource": "Approximated from public photos (ground, Street View, Google Earth 3D, satellite), not measured; sizes estimated: fluted (corduroy) board-formed concrete, smooth projecting piers, arched openings, ribbon windows; pier rhythm from the plan glazing (L6 south ribbons, north window pairs)."
   },
   "davis:L6:facade-frame": {
    "class": "facade-frame",
    "floor": "L6",
    "storeyElevationM": 15.25,
-   "topElevationM": 18.3,
-   "skinThicknessM": 0.4,
-   "boundarySource": "GSF polygon unioned with closed wall+room outline (IoU 0.95); 2 interior elements sticking out of the outline enclosed",
-   "appearanceSource": "Approximated from public ground photos and satellite imagery and the plan outline; not measured; sizes estimated. Approximated from public ground photos and satellite imagery and the plan outline; not measured.",
-   "geometry": "dark window frames (border, transoms, mullions) in the glass recess; thin projecting concrete sills and hoods"
+   "appearanceSource": "Approximated; see meta.exterior."
+  },
+  "davis:L6:facade-glass": {
+   "class": "facade-glass",
+   "floor": "L6",
+   "storeyElevationM": 15.25,
+   "appearanceSource": "Approximated; see meta.exterior."
   },
   "davis:L6:facade-glass-inferred": {
    "class": "facade-glass-inferred",
    "floor": "L6",
    "storeyElevationM": 15.25,
-   "topElevationM": 18.3,
-   "skinThicknessM": 0.4,
-   "boundarySource": "GSF polygon unioned with closed wall+room outline (IoU 0.95); 2 interior elements sticking out of the outline enclosed",
-   "appearanceSource": "Inferred ribbon windows (separate class facade-glass-inferred): positions and sizes are inferred from public photos, not from the plans. Approximated from public ground photos and satellite imagery and the plan outline; not measured; sizes estimated. Approximated from public ground photos and satellite imagery and the plan outline; not measured.",
-   "windowCount": 2,
-   "geometry": "dark glass bays in a ribbon (bay 6.0 m, gap 1.2 m, end margin 2.0 m) on straight facade stretches >= 40 m; not plan glazing"
+   "appearanceSource": "Approximated; see meta.exterior."
   },
-  "davis:L6:roof-terrace": {
-   "class": "roof",
+  "davis:L6:facade-trim": {
+   "class": "facade-trim",
    "floor": "L6",
    "storeyElevationM": 15.25,
-   "topElevationM": 18.4,
-   "appearanceSource": "Approximated from public ground photos and satellite imagery and the plan outline; not measured; sizes estimated. Approximated from public ground photos and satellite imagery and the plan outline; not measured.",
-   "geometry": "flat cap over the part of this floor not covered by the floor above (setback)"
+   "appearanceSource": "Approximated; see meta.exterior."
   },
   "davis:L7:facade": {
    "class": "facade",
    "floor": "L7",
    "storeyElevationM": 18.299999999999997,
-   "topElevationM": 21.35,
-   "skinThicknessM": 0.4,
-   "boundarySource": "GSF polygon unioned with closed wall+room outline (IoU 0.99); 37 interior elements sticking out of the outline enclosed",
-   "appearanceSource": "Approximated from public ground photos and satellite imagery and the plan outline; not measured; sizes estimated. Approximated from public ground photos and satellite imagery and the plan outline; not measured.",
-   "windowCount": 1,
-   "windowLengthM": 2.34,
-   "geometry": "thin wall ring outside the plan outline; windows only where the plan has exterior glazing lines, else solid"
-  },
-  "davis:L7:facade-glass": {
-   "class": "facade-glass",
-   "floor": "L7",
-   "storeyElevationM": 18.299999999999997,
-   "topElevationM": 21.35,
-   "skinThicknessM": 0.4,
-   "boundarySource": "GSF polygon unioned with closed wall+room outline (IoU 0.99); 37 interior elements sticking out of the outline enclosed",
-   "appearanceSource": "Approximated from public ground photos and satellite imagery and the plan outline; not measured; sizes estimated. Approximated from public ground photos and satellite imagery and the plan outline; not measured.",
-   "windowCount": 1,
-   "geometry": "dark glass panels between sill 1.9 m and head above the storey floor, inset in the skin"
+   "geometry": "slot: slab edge and glazing",
+   "appearanceSource": "Approximated from public photos (ground, Street View, Google Earth 3D, satellite), not measured; sizes estimated: fluted (corduroy) board-formed concrete, smooth projecting piers, arched openings, ribbon windows; pier rhythm from the plan glazing (L6 south ribbons, north window pairs)."
   },
   "davis:L7:facade-frame": {
    "class": "facade-frame",
    "floor": "L7",
    "storeyElevationM": 18.299999999999997,
-   "topElevationM": 21.35,
-   "skinThicknessM": 0.4,
-   "boundarySource": "GSF polygon unioned with closed wall+room outline (IoU 0.99); 37 interior elements sticking out of the outline enclosed",
-   "appearanceSource": "Approximated from public ground photos and satellite imagery and the plan outline; not measured; sizes estimated. Approximated from public ground photos and satellite imagery and the plan outline; not measured.",
-   "geometry": "dark window frames (border, transoms, mullions) in the glass recess; thin projecting concrete sills and hoods"
+   "appearanceSource": "Approximated; see meta.exterior."
+  },
+  "davis:L7:facade-glass": {
+   "class": "facade-glass",
+   "floor": "L7",
+   "storeyElevationM": 18.299999999999997,
+   "appearanceSource": "Approximated; see meta.exterior."
   },
   "davis:L7:facade-glass-inferred": {
    "class": "facade-glass-inferred",
    "floor": "L7",
    "storeyElevationM": 18.299999999999997,
-   "topElevationM": 21.35,
-   "skinThicknessM": 0.4,
-   "boundarySource": "GSF polygon unioned with closed wall+room outline (IoU 0.99); 37 interior elements sticking out of the outline enclosed",
-   "appearanceSource": "Inferred ribbon windows (separate class facade-glass-inferred): positions and sizes are inferred from public photos, not from the plans. Approximated from public ground photos and satellite imagery and the plan outline; not measured; sizes estimated. Approximated from public ground photos and satellite imagery and the plan outline; not measured.",
-   "windowCount": 13,
-   "geometry": "dark glass bays in a ribbon (bay 6.0 m, gap 1.2 m, end margin 2.0 m) on straight facade stretches >= 40 m; not plan glazing"
+   "appearanceSource": "Approximated; see meta.exterior."
+  },
+  "davis:L7:facade-trim": {
+   "class": "facade-trim",
+   "floor": "L7",
+   "storeyElevationM": 18.299999999999997,
+   "appearanceSource": "Approximated; see meta.exterior."
+  },
+  "davis:arcade-inferred": {
+   "class": "arcade-inferred",
+   "floor": "L4",
+   "storeyElevationM": 9.149999999999999,
+   "appearanceSource": "INFERRED from public photos (Street View, Google Earth 3D): position, count and size of these openings are estimated, not from the plans.",
+   "geometry": "arched openings with smooth archivolt band, recessed bronze-framed glazing, sloped sill ledge"
   },
   "davis:roof": {
    "class": "roof",
    "floor": "L7",
    "storeyElevationM": 18.299999999999997,
+   "appearanceSource": "Approximated from satellite imagery, Google Earth 3D and ground photos: two barrel-tile strips along the long sides rising inward (rise estimated), slatted grilles at their ends, flat central band with penthouses; heights assumed.",
    "roofType": "tile strips",
-   "appearanceSource": "Approximated from public ground photos and satellite imagery and the plan outline; not measured; sizes estimated. Approximated from public ground photos and satellite imagery and the plan outline; not measured. Roof shape from satellite imagery; two clay-tile strips along the long sides, low pitch",
-   "geometry": "two sloped strips 9.0 m wide rising 1.7 m inward"
-  },
-  "davis:roof-flat": {
-   "class": "roof-flat",
-   "floor": "L7",
-   "storeyElevationM": 18.299999999999997,
-   "appearanceSource": "Approximated from public ground photos and satellite imagery and the plan outline; not measured; sizes estimated. Approximated from public ground photos and satellite imagery and the plan outline; not measured. Roof shape from satellite imagery; lower flat central band; parapet on the end walls only",
-   "geometry": "flat deck over the outline plus end-wall parapet"
+   "geometry": "two strips rising 3.0 m inward from the eaves, 0.45 m eave overhang"
   },
   "davis:roof-equipment": {
    "class": "roof-equipment",
    "floor": "L7",
    "storeyElevationM": 18.299999999999997,
-   "appearanceSource": "Approximated from public ground photos and satellite imagery and the plan outline; not measured; sizes estimated. Approximated from public ground photos and satellite imagery and the plan outline; not measured. Two rooftop mechanical penthouses (about 8 x 6 x 3 m, estimated).",
-   "boxCount": 2,
-   "geometry": "grey boxes on the central band"
+   "appearanceSource": "Approximated from satellite imagery, Google Earth 3D and ground photos: two barrel-tile strips along the long sides rising inward (rise estimated), slatted grilles at their ends, flat central band with penthouses; heights assumed.",
+   "geometry": "end stair towers rising above the roof (height estimated)",
+   "boxCount": 2
+  },
+  "davis:roof-flat": {
+   "class": "roof-flat",
+   "floor": "L7",
+   "storeyElevationM": 18.299999999999997,
+   "appearanceSource": "Approximated from satellite imagery, Google Earth 3D and ground photos: two barrel-tile strips along the long sides rising inward (rise estimated), slatted grilles at their ends, flat central band with penthouses; heights assumed.",
+   "geometry": "flat central band between the tile strips"
   },
   "davis:roof-louvres": {
    "class": "roof-louvres",
    "floor": "L7",
    "storeyElevationM": 18.299999999999997,
-   "appearanceSource": "Approximated from public ground photos and satellite imagery and the plan outline; not measured; sizes estimated. Approximated from public ground photos and satellite imagery and the plan outline; not measured. Light slatted louvre blocks at the four ends of the tile strips (about 3 x 8 m, estimated).",
-   "blockCount": 4,
-   "geometry": "boxes with vertical slat fins"
+   "appearanceSource": "Approximated from satellite imagery, Google Earth 3D and ground photos: two barrel-tile strips along the long sides rising inward (rise estimated), slatted grilles at their ends, flat central band with penthouses; heights assumed.",
+   "geometry": "slatted grilles at the four strip ends"
   },
-  "davis:arcade-inferred": {
-   "class": "arcade-inferred",
-   "floor": "L1",
-   "storeyElevationM": 0.0,
-   "appearanceSource": "INFERRED from public ground photos: row of round arches on the south long face of the podium; position, count and sizes are estimated, not from the plans.",
-   "archCount": 5,
-   "spanM": 34.6,
-   "crownM": 6.0,
-   "geometry": "arched wall layer outside the podium (L1/L2 outline) south face, semicircular openings recessed 0.6 m with dark glazing"
+  "davis:site-inferred": {
+   "class": "site-inferred",
+   "floor": "L2",
+   "storeyElevationM": 3.05,
+   "appearanceSource": "INFERRED from public photos: metal railing on the podium edge (simplified).",
+   "geometry": "railing"
   }
  }
 }

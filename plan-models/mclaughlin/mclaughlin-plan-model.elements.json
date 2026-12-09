@@ -2,7 +2,7 @@
  "meta": {
   "building": "mclaughlin",
   "name": "McLaughlin Hall",
-  "generated": "2026-12-04",
+  "generated": "2026-12-07",
   "drawingDates": {
    "B": "2010-09-07",
    "1": "2010-09-07",
@@ -83,13 +83,629 @@
     "mainRoofFloor": "L4",
     "appearanceSource": "Approximated from public ground photos and satellite imagery and the plan outline; not measured.",
     "roofHeightsSource": "Eave 18.36 m and ridge 20.65 m above L1 are from the 1930 section drawing (Bluebook AE 020057, sheet 11); roof plan shape is assumed.",
-    "note": "Exterior shell added 4 Dec 2026. Windows only where the plan has exterior glazing lines; penthouse height assumed.",
+    "note": "Exterior shell added 4 Dec 2026. Windows only where the plan has exterior glazing lines; penthouse height assumed. Building-specific design shell (exterior.design) added 7 Dec 2026; it replaces the generic and photo-match shells.",
     "photoMatch": {
      "enabled": true,
      "groundM": -1.5,
      "tileRingWidthM": 5.5,
      "wellDropM": 0.4,
      "recessM": 0.2
+    },
+    "design": {
+     "style": "mclaughlin",
+     "axisDeg": 16.5,
+     "groundM": -1.5,
+     "wallOffsetM": 0.4,
+     "eastGradeM": 3.32,
+     "heightsNote": "Vertical positions scaled from the 1930 elevations (L1 = 311'6\"); not measured.",
+     "z": {
+      "base": [
+       -1.5,
+       3.16
+      ],
+      "dentil": [
+       3.25,
+       3.75
+      ],
+      "belt": [
+       3.9,
+       4.55
+      ],
+      "baseWin": [
+       0.85,
+       2.9
+      ],
+      "tall": [
+       5.65,
+       12.55
+      ],
+      "floor3": 9.144,
+      "entablature": [
+       12.95,
+       13.45,
+       13.75,
+       14.1
+      ],
+      "attic": [
+       14.75,
+       16.85
+      ],
+      "atticWinW": 2.0,
+      "cornice": [
+       17.3,
+       17.8,
+       18.05
+      ],
+      "eastWin": [
+       5.1,
+       12.55
+      ],
+      "door": 7.9,
+      "capital": [
+       11.8,
+       12.55
+      ],
+      "eastEntablature": [
+       12.55,
+       13.55,
+       13.8,
+       14.07
+      ]
+     },
+     "faces": {
+      "north": {
+       "note": "left = east; NE fluted corner pilaster, giant order of 7 bays, NW fluted corner pilaster (1930 north elevation); the plain lower wall further east is a separate face",
+       "items": [
+        [
+         "F",
+         1.6
+        ],
+        [
+         "P",
+         1.5
+        ],
+        [
+         "W",
+         2.92
+        ],
+        [
+         "P",
+         1.5
+        ],
+        [
+         "W",
+         2.92
+        ],
+        [
+         "P",
+         1.5
+        ],
+        [
+         "W",
+         2.92
+        ],
+        [
+         "P",
+         1.5
+        ],
+        [
+         "W",
+         2.92
+        ],
+        [
+         "P",
+         1.5
+        ],
+        [
+         "W",
+         2.92
+        ],
+        [
+         "P",
+         1.5
+        ],
+        [
+         "W",
+         2.92
+        ],
+        [
+         "P",
+         1.5
+        ],
+        [
+         "W",
+         2.92
+        ],
+        [
+         "X",
+         0.3
+        ],
+        [
+         "F",
+         1.95
+        ]
+       ]
+      },
+      "south": {
+       "note": "left = west; corner pilaster and 6 bays up to the pavilion (1930 south elevation)",
+       "items": [
+        [
+         "F",
+         1.8
+        ],
+        [
+         "X",
+         0.4
+        ],
+        [
+         "P",
+         1.5
+        ],
+        [
+         "W",
+         2.92
+        ],
+        [
+         "P",
+         1.5
+        ],
+        [
+         "W",
+         2.92
+        ],
+        [
+         "P",
+         1.5
+        ],
+        [
+         "W",
+         2.92
+        ],
+        [
+         "P",
+         1.5
+        ],
+        [
+         "W",
+         2.92
+        ],
+        [
+         "P",
+         1.5
+        ],
+        [
+         "W",
+         2.92
+        ],
+        [
+         "P",
+         1.5
+        ],
+        [
+         "W",
+         2.92
+        ],
+        [
+         "P",
+         1.5
+        ],
+        [
+         "X",
+         0.3
+        ]
+       ]
+      },
+      "pavilionSouth": {
+       "note": "left = west; 1930 south elevation, pavilion",
+       "items": [
+        [
+         "F",
+         1.55
+        ],
+        [
+         "X",
+         0.95
+        ],
+        [
+         "W",
+         1.45
+        ],
+        [
+         "X",
+         0.11
+        ],
+        [
+         "P",
+         1.32
+        ],
+        [
+         "X",
+         0.12
+        ],
+        [
+         "Wp",
+         2.87
+        ],
+        [
+         "X",
+         0.11
+        ],
+        [
+         "P",
+         1.32
+        ],
+        [
+         "X",
+         0.12
+        ],
+        [
+         "W",
+         1.43
+        ],
+        [
+         "X",
+         0.98
+        ],
+        [
+         "F",
+         1.57
+        ]
+       ]
+      },
+      "west": {
+       "note": "left = south; 1930 west elevation",
+       "items": [
+        [
+         "F",
+         1.77
+        ],
+        [
+         "X",
+         0.71
+        ],
+        [
+         "P",
+         1.18
+        ],
+        [
+         "X",
+         0.24
+        ],
+        [
+         "W",
+         2.95
+        ],
+        [
+         "X",
+         0.15
+        ],
+        [
+         "P",
+         1.3
+        ],
+        [
+         "X",
+         0.3
+        ],
+        [
+         "W",
+         2.95
+        ],
+        [
+         "X",
+         0.1
+        ],
+        [
+         "P",
+         1.3
+        ],
+        [
+         "X",
+         0.15
+        ],
+        [
+         "W",
+         2.95
+        ],
+        [
+         "X",
+         0.25
+        ],
+        [
+         "P",
+         1.2
+        ],
+        [
+         "X",
+         0.8
+        ],
+        [
+         "F",
+         1.75
+        ]
+       ]
+      },
+      "eastWing": {
+       "note": "left = south; east face of the north wing behind the pavilion (1930 east elevation)",
+       "items": [
+        [
+         "X",
+         0.48
+        ],
+        [
+         "P",
+         1.43
+        ],
+        [
+         "X",
+         0.24
+        ],
+        [
+         "W",
+         2.87
+        ],
+        [
+         "X",
+         0.24
+        ],
+        [
+         "P",
+         1.31
+        ],
+        [
+         "X",
+         0.6
+        ]
+       ]
+      }
+     },
+     "east": {
+      "note": "pavilion east front, left = south; 1930 east elevation + plan column outlines",
+      "items": [
+       [
+        "F",
+        1.67
+       ],
+       [
+        "X",
+        0.83
+       ],
+       [
+        "W",
+        1.68
+       ],
+       [
+        "X",
+        1.8
+       ],
+       [
+        "C",
+        2.39
+       ],
+       [
+        "X",
+        1.55
+       ],
+       [
+        "W",
+        1.68
+       ],
+       [
+        "X",
+        0.82
+       ],
+       [
+        "F",
+        1.67
+       ]
+      ],
+      "atticItems": [
+       [
+        "X",
+        2.5
+       ],
+       [
+        "A",
+        1.68
+       ],
+       [
+        "X",
+        1.44
+       ],
+       [
+        "Ap",
+        2.87
+       ],
+       [
+        "X",
+        1.43
+       ],
+       [
+        "A",
+        1.68
+       ],
+       [
+        "X",
+        2.5
+       ]
+      ],
+      "columnOffsetM": 2.15,
+      "columnRadiusM": 0.6,
+      "columnFrontM": 0.38,
+      "entablatureS": [
+       0.32,
+       0.7
+      ],
+      "stepsWidthM": 5.2,
+      "risers": 8,
+      "stepsRunM": 3.55,
+      "terrace": {
+       "sideM": 3.0,
+       "depthM": 26.0,
+       "extraNorthM": 3.0,
+       "note": "plaza in front of the east front at the drawing's entrance base level; extent inferred"
+      }
+     },
+     "pylonUV": [
+      32.0,
+      -21.8,
+      46.5,
+      -7.1
+     ],
+     "pylon": {
+      "wallTopM": 23.8,
+      "parapetTopM": 24.7,
+      "pierTopM": 25.35,
+      "medallionFaces": [
+       "E",
+       "S"
+      ],
+      "pediment": {
+       "insetM": 1.67,
+       "baseM": 20.85,
+       "apexM": 23.2
+      }
+     },
+     "roof": {
+      "overhangM": 0.5,
+      "tileRingWidthM": 5.5,
+      "wellDropM": 0.4,
+      "equipment": [
+       [
+        8,
+        3,
+        2,
+        1.5
+       ],
+       [
+        18,
+        2.5,
+        2.5,
+        1.2
+       ],
+       [
+        26,
+        2,
+        3,
+        1.8
+       ]
+      ]
+     },
+     "palette": {
+      "granite": [
+       212,
+       207,
+       197
+      ],
+      "graniteBase": [
+       200,
+       195,
+       185
+      ],
+      "trim": [
+       220,
+       215,
+       205
+      ],
+      "concrete": [
+       196,
+       195,
+       189
+      ],
+      "concreteSmooth": [
+       202,
+       201,
+       196
+      ],
+      "tile": [
+       168,
+       92,
+       66
+      ],
+      "paving": [
+       178,
+       174,
+       166
+      ],
+      "roofFlat": [
+       150,
+       150,
+       152
+      ],
+      "glass": [
+       38,
+       48,
+       58
+      ],
+      "frame": [
+       40,
+       38,
+       34
+      ],
+      "equipment": [
+       150,
+       150,
+       148
+      ],
+      "louvre": [
+       200,
+       200,
+       196
+      ]
+     },
+     "cameras": {
+      "photo-1": {
+       "label": "eye level from the north-east, east front",
+       "eye": [
+        48,
+        6,
+        5.0
+       ],
+       "target": [
+        23.3,
+        -3.8,
+        9.0
+       ],
+       "fov": 55,
+       "level": true
+      },
+      "photo-2": {
+       "label": "aerial from the north-east",
+       "eye": [
+        73,
+        38,
+        58
+       ],
+       "target": [
+        7,
+        -1.8,
+        10
+       ],
+       "fov": 55
+      },
+      "photo-3": {
+       "label": "eye level from the south-west",
+       "eye": [
+        -45,
+        -55,
+        0.2
+       ],
+       "target": [
+        0,
+        -5,
+        8
+       ],
+       "fov": 55,
+       "level": true
+      }
+     },
+     "sources": [
+      "1930 drawings, George W. Kelham: Bluebook AE 020055 sheet 9 (south and east elevations), AE 020056 sheet 10 (west and north elevations), AE 020057 sheet 11 (sections); local scans, not in the repository",
+      "https://dac.berkeley.edu/mclaughlin-hall (photo)",
+      "Google Street View panoramas near the building (2022-08, 2025-03), viewed in a browser, not stored",
+      "Google Earth 3D (imagery 2024-02-23) and Google Maps satellite view, viewed in a browser, not stored",
+      "notes: work/new-building-kit/reference/mclaughlin-exterior-notes.md"
+     ]
     }
    }
   },
@@ -106,25 +722,147 @@
    "perFloorFromDxf": "each floor: local = R(theta) * 0.0254 * (dxf - anchorDxf); see floors[].frame"
   },
   "exterior": {
+   "note": "Exterior shell: building-specific design (exterior_design.py) from the sources in meta.exterior.sources; approximated, not measured, no lettering; every element carries appearanceSource; classes ending in -inferred are not in the plans. Not in the IFC.",
+   "design": "mclaughlin",
+   "classes": [
+    "east-front",
+    "facade",
+    "facade-frame",
+    "facade-glass",
+    "facade-glass-inferred",
+    "facade-trim",
+    "roof",
+    "roof-equipment",
+    "roof-flat",
+    "site-inferred"
+   ],
+   "countsAdded": {
+    "facade": 6,
+    "facade-glass": 3,
+    "roof": 1,
+    "facade-frame": 3,
+    "facade-glass-inferred": 3,
+    "facade-trim": 5,
+    "roof-flat": 2,
+    "east-front": 1,
+    "roof-equipment": 1,
+    "site-inferred": 1
+   },
    "photoMatch": {
-    "axisDegFromEast": 16.52,
+    "axisDegFromEast": 16.5,
     "orientation": "model +X = survey-grid east, +Y = grid north; long axis of the building is 16.5 deg counter-clockwise from east",
     "notes": {
-     "east front": "face u=46.5 width 14.0 m; plan centre bay depth removed per floor {'L1': 4.4, 'L2': 4.4, 'L3': 1.4}"
+     "massing": "main block = closed union of L1-L4 outlines cut at the east face u=46.52 (plan centre bay = entrance steps)",
+     "faces": {
+      "west": 21.61,
+      "south": 32.32,
+      "pavilionSouth": 14.44,
+      "east": 15.42,
+      "eastWing": 7.0,
+      "north": 37.48
+     }
     }
    },
+   "materials": {
+    "ext-wall-granite": "smooth granite ashlar (McLaughlin upper walls)",
+    "ext-wall-granite-rusticated": "rusticated granite base with horizontal channels (McLaughlin L1)",
+    "ext-wall-concrete-ribbed": "fluted board-formed concrete (Davis walls)",
+    "ext-wall-concrete": "smooth concrete (Davis piers, arches, slab edges, copings)",
+    "ext-wall-stone-rubble": "random rubble stone (Davis podium retaining walls)",
+    "ext-trim": "smooth stone / cast stone: cornices, pilasters, columns, sills, steps",
+    "ext-glass": "glazing; dark, low roughness, partly metallic so it reflects the environment map",
+    "ext-frame": "window frames, mullions, doors, railings, canopies (dark metal)",
+    "ext-roof-tile": "clay barrel tile, UVs follow each roof slope",
+    "ext-roof-flat": "flat roof membrane",
+    "ext-roof-equipment": "rooftop penthouses / equipment / dark louvre backing",
+    "ext-louvre": "light metal louvre slats (Davis roof strip ends)",
+    "ext-paving": "paving (terraces, decks)"
+   },
+   "outsideShell": [
+    "mclaughlin:B:stair:01",
+    "mclaughlin:B:wall:0001",
+    "mclaughlin:B:wall:0002",
+    "mclaughlin:B:wall:0003",
+    "mclaughlin:B:wall:0005",
+    "mclaughlin:B:wall:0006",
+    "mclaughlin:B:wall:0008",
+    "mclaughlin:B:wall:0009",
+    "mclaughlin:B:wall:0018",
+    "mclaughlin:B:wall:0102",
+    "mclaughlin:B:wall:0108",
+    "mclaughlin:B:wall:0115",
+    "mclaughlin:B:wall:0135",
+    "mclaughlin:B:wall:0143",
+    "mclaughlin:B:wall:0146",
+    "mclaughlin:B:wall:0152",
+    "mclaughlin:B:wall:0159",
+    "mclaughlin:B:wall:0166",
+    "mclaughlin:B:wall:0173",
+    "mclaughlin:B:wall:0175",
+    "mclaughlin:B:wall:0181",
+    "mclaughlin:L2:column:001",
+    "mclaughlin:L2:column:002",
+    "mclaughlin:L2:stair:05",
+    "mclaughlin:L2:wall:0264",
+    "mclaughlin:L2:wall:0268",
+    "mclaughlin:L2:wall:0269",
+    "mclaughlin:L2:wall:0274",
+    "mclaughlin:L2:wall:0275",
+    "mclaughlin:L2:wall:0277",
+    "mclaughlin:L2:wall:0278",
+    "mclaughlin:L2:wall:0282",
+    "mclaughlin:L2:wall:0283",
+    "mclaughlin:L2:wall:0284",
+    "mclaughlin:L2:wall:0293",
+    "mclaughlin:L2:wall:0298",
+    "mclaughlin:L2:wall:0300",
+    "mclaughlin:L2:wall:0303",
+    "mclaughlin:L2:wall:0305",
+    "mclaughlin:L2:wall:0306",
+    "mclaughlin:L2:wall:0309",
+    "mclaughlin:L2:wall:0310",
+    "mclaughlin:L2:wall:0312",
+    "mclaughlin:L2:wall:0314",
+    "mclaughlin:L2:wall:0315",
+    "mclaughlin:L2:wall:0316",
+    "mclaughlin:L2:wall:0317",
+    "mclaughlin:L2:wall:0318",
+    "mclaughlin:L2:wall:0319",
+    "mclaughlin:L2:wall:0320",
+    "mclaughlin:L2:wall:0321",
+    "mclaughlin:L3:column:001",
+    "mclaughlin:L3:column:002",
+    "mclaughlin:L3:wall:0281",
+    "mclaughlin:L3:wall:0284",
+    "mclaughlin:L3:wall:0287",
+    "mclaughlin:L3:wall:0288",
+    "mclaughlin:L3:wall:0291",
+    "mclaughlin:L3:wall:0295",
+    "mclaughlin:L3:wall:0296",
+    "mclaughlin:L3:wall:0299",
+    "mclaughlin:L3:wall:0314",
+    "mclaughlin:L3:wall:0315",
+    "mclaughlin:L3:wall:0317",
+    "mclaughlin:L3:wall:0320",
+    "mclaughlin:L3:wall:0323",
+    "mclaughlin:L3:wall:0324",
+    "mclaughlin:L3:wall:0326",
+    "mclaughlin:L3:wall:0330",
+    "mclaughlin:L3:wall:0331"
+   ],
+   "outsideShellNote": "interior elements (plan-derived) that extend outside the exterior shell; hide them while the shell is shown",
    "cameraPresets": {
     "photo-1": {
      "label": "eye level from the north-east, east front",
      "eye": [
-      78.97,
-      0.2,
-      -30.95
+      69.59,
+      5.0,
+      -15.87
      ],
      "target": [
-      48.8,
+      48.69,
       9.0,
-      0.95
+      0.54
      ],
      "fov": 55,
      "level": true
@@ -132,53 +870,46 @@
     "photo-2": {
      "label": "aerial from the north-east",
      "eye": [
-      84.79,
-      58.0,
-      -53.54
+      84.47,
+      58,
+      -53.65
      ],
      "target": [
-      32.89,
-      10.0,
-      3.58
+      32.49,
+      10,
+      3.26
      ],
      "fov": 55
+    },
+    "photo-3": {
+     "label": "eye level from the south-west",
+     "eye": [
+      -2.25,
+      0.2,
+      69.03
+     ],
+     "target": [
+      26.69,
+      8,
+      8.31
+     ],
+     "fov": 55,
+     "level": true
     }
    },
    "groundYM": -1.5,
-   "classes": [
-    "east-front",
-    "facade",
-    "facade-frame",
-    "facade-glass",
-    "facade-trim",
-    "roof",
-    "roof-equipment",
-    "roof-flat"
-   ],
-   "note": "Exterior shell is approximated from public ground photos and satellite imagery and the plan outline; not measured, sizes estimated, no lettering. Not in the IFC.",
    "mainRoofFloor": "L4",
    "penthouseFloors": [
     "L5"
    ],
    "roofType": "hip",
-   "countsAdded": {
-    "facade": 6,
-    "facade-glass": 5,
-    "roof": 3,
-    "facade-frame": 5,
-    "roof-flat": 2,
-    "roof-equipment": 1,
-    "east-front": 1,
-    "facade-trim": 3
-   },
-   "boundaryPerFloor": {
-    "B": "GSF polygon unioned with closed wall+room outline (IoU 0.98); 29 interior elements sticking out of the outline enclosed; 16 window stretches",
-    "L1": "GSF polygon unioned with closed wall+room outline (IoU 0.96); 1 interior elements sticking out of the outline enclosed; plan centre bay not enclosed (flat east front); 38 window stretches",
-    "L2": "GSF polygon unioned with closed wall+room outline (IoU 0.96); 3 interior elements sticking out of the outline enclosed; plan centre bay not enclosed (flat east front); 24 window stretches",
-    "L3": "GSF polygon unioned with closed wall+room outline (IoU 0.97); 5 interior elements sticking out of the outline enclosed; plan centre bay not enclosed (flat east front); 23 window stretches",
-    "L4": "GSF polygon unioned with closed wall+room outline (IoU 0.97); 20 window stretches",
-    "L5": "GSF polygon unioned with closed wall+room outline (IoU 0.99); 2 interior elements sticking out of the outline enclosed; attic block symmetric about the east face centre line; 0 window stretches"
-   }
+   "sources": [
+    "1930 drawings, George W. Kelham: Bluebook AE 020055 sheet 9 (south and east elevations), AE 020056 sheet 10 (west and north elevations), AE 020057 sheet 11 (sections); local scans, not in the repository",
+    "https://dac.berkeley.edu/mclaughlin-hall (photo)",
+    "Google Street View panoramas near the building (2022-08, 2025-03), viewed in a browser, not stored",
+    "Google Earth 3D (imagery 2024-02-23) and Google Maps satellite view, viewed in a browser, not stored",
+    "notes: work/new-building-kit/reference/mclaughlin-exterior-notes.md"
+   ]
   }
  },
  "elements": {
@@ -25871,255 +26602,176 @@
    "class": "facade",
    "floor": "B",
    "storeyElevationM": -3.302,
-   "topElevationM": 0.0,
-   "skinThicknessM": 0.4,
-   "boundarySource": "GSF polygon unioned with closed wall+room outline (IoU 0.98); 29 interior elements sticking out of the outline enclosed",
-   "appearanceSource": "Approximated from public ground photos and satellite imagery and the plan outline; not measured; sizes estimated. Approximated from public ground photos and satellite imagery and the plan outline; not measured.",
-   "windowCount": 16,
-   "windowLengthM": 10.16,
-   "geometry": "thin wall ring outside the plan outline; windows only where the plan has exterior glazing lines, else solid"
-  },
-  "mclaughlin:B:facade-glass": {
-   "class": "facade-glass",
-   "floor": "B",
-   "storeyElevationM": -3.302,
-   "topElevationM": 0.0,
-   "skinThicknessM": 0.4,
-   "boundarySource": "GSF polygon unioned with closed wall+room outline (IoU 0.98); 29 interior elements sticking out of the outline enclosed",
-   "appearanceSource": "Approximated from public ground photos and satellite imagery and the plan outline; not measured; sizes estimated. Approximated from public ground photos and satellite imagery and the plan outline; not measured.",
-   "windowCount": 16,
-   "geometry": "dark glass panels between sill 0.9 m and head above the storey floor, inset in the skin"
-  },
-  "mclaughlin:B:facade-frame": {
-   "class": "facade-frame",
-   "floor": "B",
-   "storeyElevationM": -3.302,
-   "topElevationM": 0.0,
-   "skinThicknessM": 0.4,
-   "boundarySource": "GSF polygon unioned with closed wall+room outline (IoU 0.98); 29 interior elements sticking out of the outline enclosed",
-   "appearanceSource": "Approximated from public ground photos and satellite imagery and the plan outline; not measured; sizes estimated. Approximated from public ground photos and satellite imagery and the plan outline; not measured.",
-   "geometry": "dark window frames (border, transoms, mullions) in the glass recess"
-  },
-  "mclaughlin:B:roof-terrace": {
-   "class": "roof",
-   "floor": "B",
-   "storeyElevationM": -3.302,
-   "topElevationM": 0.1,
-   "appearanceSource": "Approximated from public ground photos and satellite imagery and the plan outline; not measured; sizes estimated. Approximated from public ground photos and satellite imagery and the plan outline; not measured.",
-   "geometry": "flat cap over the part of this floor not covered by the floor above (setback)"
+   "geometry": "wall skin (granite), openings with reveals",
+   "appearanceSource": "Approximated: composition from the 1930 elevation drawings (Bluebook AE 020055 sheet 9: south and east elevations; AE 020056 sheet 10: west and north elevations), sizes scaled from the drawings, not measured; colours and materials from public photos (ground, Street View, Google Earth 3D, satellite), not measured; sizes estimated."
   },
   "mclaughlin:L1:facade": {
    "class": "facade",
    "floor": "L1",
    "storeyElevationM": 0.0,
-   "topElevationM": 4.572,
-   "skinThicknessM": 0.4,
-   "boundarySource": "GSF polygon unioned with closed wall+room outline (IoU 0.96); 1 interior elements sticking out of the outline enclosed; plan centre bay not enclosed (flat east front)",
-   "appearanceSource": "Approximated from public ground photos and satellite imagery and the plan outline; not measured; sizes estimated. Approximated from public ground photos and satellite imagery and the plan outline; not measured.",
-   "windowCount": 38,
-   "windowLengthM": 45.61,
-   "geometry": "thin wall ring outside the plan outline; windows only where the plan has exterior glazing lines, else solid"
-  },
-  "mclaughlin:L1:facade-glass": {
-   "class": "facade-glass",
-   "floor": "L1",
-   "storeyElevationM": 0.0,
-   "topElevationM": 4.572,
-   "skinThicknessM": 0.4,
-   "boundarySource": "GSF polygon unioned with closed wall+room outline (IoU 0.96); 1 interior elements sticking out of the outline enclosed; plan centre bay not enclosed (flat east front)",
-   "appearanceSource": "Approximated from public ground photos and satellite imagery and the plan outline; not measured; sizes estimated. Approximated from public ground photos and satellite imagery and the plan outline; not measured.",
-   "windowCount": 38,
-   "geometry": "dark glass panels between sill 0.9 m and head above the storey floor, inset in the skin"
+   "geometry": "wall skin (granite), openings with reveals",
+   "appearanceSource": "Approximated: composition from the 1930 elevation drawings (Bluebook AE 020055 sheet 9: south and east elevations; AE 020056 sheet 10: west and north elevations), sizes scaled from the drawings, not measured; colours and materials from public photos (ground, Street View, Google Earth 3D, satellite), not measured; sizes estimated."
   },
   "mclaughlin:L1:facade-frame": {
    "class": "facade-frame",
    "floor": "L1",
    "storeyElevationM": 0.0,
-   "topElevationM": 4.572,
-   "skinThicknessM": 0.4,
-   "boundarySource": "GSF polygon unioned with closed wall+room outline (IoU 0.96); 1 interior elements sticking out of the outline enclosed; plan centre bay not enclosed (flat east front)",
-   "appearanceSource": "Approximated from public ground photos and satellite imagery and the plan outline; not measured; sizes estimated. Approximated from public ground photos and satellite imagery and the plan outline; not measured.",
-   "geometry": "dark window frames (border, transoms, mullions) in the glass recess"
+   "appearanceSource": "Approximated; see meta.exterior."
+  },
+  "mclaughlin:L1:facade-glass": {
+   "class": "facade-glass",
+   "floor": "L1",
+   "storeyElevationM": 0.0,
+   "appearanceSource": "Approximated; see meta.exterior."
+  },
+  "mclaughlin:L1:facade-glass-inferred": {
+   "class": "facade-glass-inferred",
+   "floor": "L1",
+   "storeyElevationM": 0.0,
+   "appearanceSource": "Approximated; see meta.exterior."
+  },
+  "mclaughlin:L1:facade-trim": {
+   "class": "facade-trim",
+   "floor": "L1",
+   "storeyElevationM": 0.0,
+   "geometry": "string courses, cornices, sills",
+   "appearanceSource": "Approximated: composition from the 1930 elevation drawings (Bluebook AE 020055 sheet 9: south and east elevations; AE 020056 sheet 10: west and north elevations), sizes scaled from the drawings, not measured; colours and materials from public photos (ground, Street View, Google Earth 3D, satellite), not measured; sizes estimated."
   },
   "mclaughlin:L2:facade": {
    "class": "facade",
    "floor": "L2",
    "storeyElevationM": 4.572,
-   "topElevationM": 9.144,
-   "skinThicknessM": 0.4,
-   "boundarySource": "GSF polygon unioned with closed wall+room outline (IoU 0.96); 3 interior elements sticking out of the outline enclosed; plan centre bay not enclosed (flat east front)",
-   "appearanceSource": "Approximated from public ground photos and satellite imagery and the plan outline; not measured; sizes estimated. Approximated from public ground photos and satellite imagery and the plan outline; not measured.",
-   "windowCount": 24,
-   "windowLengthM": 58.05,
-   "geometry": "thin wall ring outside the plan outline; windows only where the plan has exterior glazing lines, else solid"
-  },
-  "mclaughlin:L2:facade-glass": {
-   "class": "facade-glass",
-   "floor": "L2",
-   "storeyElevationM": 4.572,
-   "topElevationM": 9.144,
-   "skinThicknessM": 0.4,
-   "boundarySource": "GSF polygon unioned with closed wall+room outline (IoU 0.96); 3 interior elements sticking out of the outline enclosed; plan centre bay not enclosed (flat east front)",
-   "appearanceSource": "Approximated from public ground photos and satellite imagery and the plan outline; not measured; sizes estimated. Approximated from public ground photos and satellite imagery and the plan outline; not measured.",
-   "windowCount": 24,
-   "geometry": "dark glass panels between sill 0.9 m and head above the storey floor, inset in the skin"
+   "geometry": "fluted corner pilasters",
+   "appearanceSource": "Approximated: composition from the 1930 elevation drawings (Bluebook AE 020055 sheet 9: south and east elevations; AE 020056 sheet 10: west and north elevations), sizes scaled from the drawings, not measured; colours and materials from public photos (ground, Street View, Google Earth 3D, satellite), not measured; sizes estimated."
   },
   "mclaughlin:L2:facade-frame": {
    "class": "facade-frame",
    "floor": "L2",
    "storeyElevationM": 4.572,
-   "topElevationM": 9.144,
-   "skinThicknessM": 0.4,
-   "boundarySource": "GSF polygon unioned with closed wall+room outline (IoU 0.96); 3 interior elements sticking out of the outline enclosed; plan centre bay not enclosed (flat east front)",
-   "appearanceSource": "Approximated from public ground photos and satellite imagery and the plan outline; not measured; sizes estimated. Approximated from public ground photos and satellite imagery and the plan outline; not measured.",
-   "geometry": "dark window frames (border, transoms, mullions) in the glass recess"
+   "appearanceSource": "Approximated; see meta.exterior."
   },
-  "mclaughlin:L2:roof-terrace": {
-   "class": "roof",
+  "mclaughlin:L2:facade-glass": {
+   "class": "facade-glass",
    "floor": "L2",
    "storeyElevationM": 4.572,
-   "topElevationM": 9.244,
-   "appearanceSource": "Approximated from public ground photos and satellite imagery and the plan outline; not measured; sizes estimated. Approximated from public ground photos and satellite imagery and the plan outline; not measured.",
-   "geometry": "flat cap over the part of this floor not covered by the floor above (setback)"
+   "appearanceSource": "Approximated; see meta.exterior."
+  },
+  "mclaughlin:L2:facade-glass-inferred": {
+   "class": "facade-glass-inferred",
+   "floor": "L2",
+   "storeyElevationM": 4.572,
+   "appearanceSource": "Approximated; see meta.exterior."
+  },
+  "mclaughlin:L2:facade-trim": {
+   "class": "facade-trim",
+   "floor": "L2",
+   "storeyElevationM": 4.572,
+   "appearanceSource": "Approximated; see meta.exterior."
   },
   "mclaughlin:L3:facade": {
    "class": "facade",
    "floor": "L3",
    "storeyElevationM": 9.144,
-   "topElevationM": 13.716,
-   "skinThicknessM": 0.4,
-   "boundarySource": "GSF polygon unioned with closed wall+room outline (IoU 0.97); 5 interior elements sticking out of the outline enclosed; plan centre bay not enclosed (flat east front)",
-   "appearanceSource": "Approximated from public ground photos and satellite imagery and the plan outline; not measured; sizes estimated. Approximated from public ground photos and satellite imagery and the plan outline; not measured.",
-   "windowCount": 23,
-   "windowLengthM": 53.0,
-   "geometry": "thin wall ring outside the plan outline; windows only where the plan has exterior glazing lines, else solid"
+   "geometry": "wall skin (granite), openings with reveals",
+   "appearanceSource": "Approximated: composition from the 1930 elevation drawings (Bluebook AE 020055 sheet 9: south and east elevations; AE 020056 sheet 10: west and north elevations), sizes scaled from the drawings, not measured; colours and materials from public photos (ground, Street View, Google Earth 3D, satellite), not measured; sizes estimated."
   },
-  "mclaughlin:L3:facade-glass": {
-   "class": "facade-glass",
+  "mclaughlin:L3:facade-trim": {
+   "class": "facade-trim",
    "floor": "L3",
    "storeyElevationM": 9.144,
-   "topElevationM": 13.716,
-   "skinThicknessM": 0.4,
-   "boundarySource": "GSF polygon unioned with closed wall+room outline (IoU 0.97); 5 interior elements sticking out of the outline enclosed; plan centre bay not enclosed (flat east front)",
-   "appearanceSource": "Approximated from public ground photos and satellite imagery and the plan outline; not measured; sizes estimated. Approximated from public ground photos and satellite imagery and the plan outline; not measured.",
-   "windowCount": 23,
-   "geometry": "dark glass panels between sill 0.9 m and head above the storey floor, inset in the skin"
-  },
-  "mclaughlin:L3:facade-frame": {
-   "class": "facade-frame",
-   "floor": "L3",
-   "storeyElevationM": 9.144,
-   "topElevationM": 13.716,
-   "skinThicknessM": 0.4,
-   "boundarySource": "GSF polygon unioned with closed wall+room outline (IoU 0.97); 5 interior elements sticking out of the outline enclosed; plan centre bay not enclosed (flat east front)",
-   "appearanceSource": "Approximated from public ground photos and satellite imagery and the plan outline; not measured; sizes estimated. Approximated from public ground photos and satellite imagery and the plan outline; not measured.",
-   "geometry": "dark window frames (border, transoms, mullions) in the glass recess"
+   "geometry": "string courses, cornices, sills",
+   "appearanceSource": "Approximated: composition from the 1930 elevation drawings (Bluebook AE 020055 sheet 9: south and east elevations; AE 020056 sheet 10: west and north elevations), sizes scaled from the drawings, not measured; colours and materials from public photos (ground, Street View, Google Earth 3D, satellite), not measured; sizes estimated."
   },
   "mclaughlin:L4:facade": {
    "class": "facade",
    "floor": "L4",
    "storeyElevationM": 13.716,
-   "topElevationM": 18.36,
-   "skinThicknessM": 0.4,
-   "boundarySource": "GSF polygon unioned with closed wall+room outline (IoU 0.97)",
-   "appearanceSource": "Approximated from public ground photos and satellite imagery and the plan outline; not measured; sizes estimated. Approximated from public ground photos and satellite imagery and the plan outline; not measured.",
-   "windowCount": 20,
-   "windowLengthM": 39.87,
-   "geometry": "thin wall ring outside the plan outline; windows only where the plan has exterior glazing lines, else solid"
-  },
-  "mclaughlin:L4:facade-glass": {
-   "class": "facade-glass",
-   "floor": "L4",
-   "storeyElevationM": 13.716,
-   "topElevationM": 18.36,
-   "skinThicknessM": 0.4,
-   "boundarySource": "GSF polygon unioned with closed wall+room outline (IoU 0.97)",
-   "appearanceSource": "Approximated from public ground photos and satellite imagery and the plan outline; not measured; sizes estimated. Approximated from public ground photos and satellite imagery and the plan outline; not measured.",
-   "windowCount": 20,
-   "geometry": "dark glass panels between sill 0.9 m and head above the storey floor, inset in the skin"
+   "geometry": "wall skin (granite), openings with reveals",
+   "appearanceSource": "Approximated: composition from the 1930 elevation drawings (Bluebook AE 020055 sheet 9: south and east elevations; AE 020056 sheet 10: west and north elevations), sizes scaled from the drawings, not measured; colours and materials from public photos (ground, Street View, Google Earth 3D, satellite), not measured; sizes estimated."
   },
   "mclaughlin:L4:facade-frame": {
    "class": "facade-frame",
    "floor": "L4",
    "storeyElevationM": 13.716,
-   "topElevationM": 18.36,
-   "skinThicknessM": 0.4,
-   "boundarySource": "GSF polygon unioned with closed wall+room outline (IoU 0.97)",
-   "appearanceSource": "Approximated from public ground photos and satellite imagery and the plan outline; not measured; sizes estimated. Approximated from public ground photos and satellite imagery and the plan outline; not measured.",
-   "geometry": "dark window frames (border, transoms, mullions) in the glass recess"
+   "appearanceSource": "Approximated; see meta.exterior."
+  },
+  "mclaughlin:L4:facade-glass": {
+   "class": "facade-glass",
+   "floor": "L4",
+   "storeyElevationM": 13.716,
+   "appearanceSource": "Approximated; see meta.exterior."
+  },
+  "mclaughlin:L4:facade-glass-inferred": {
+   "class": "facade-glass-inferred",
+   "floor": "L4",
+   "storeyElevationM": 13.716,
+   "appearanceSource": "Approximated; see meta.exterior."
+  },
+  "mclaughlin:L4:facade-trim": {
+   "class": "facade-trim",
+   "floor": "L4",
+   "storeyElevationM": 13.716,
+   "geometry": "string courses, cornices, sills",
+   "appearanceSource": "Approximated: composition from the 1930 elevation drawings (Bluebook AE 020055 sheet 9: south and east elevations; AE 020056 sheet 10: west and north elevations), sizes scaled from the drawings, not measured; colours and materials from public photos (ground, Street View, Google Earth 3D, satellite), not measured; sizes estimated."
   },
   "mclaughlin:L5:facade": {
    "class": "facade",
    "floor": "L5",
    "storeyElevationM": 18.593,
-   "topElevationM": 22.093,
-   "skinThicknessM": 0.4,
-   "boundarySource": "GSF polygon unioned with closed wall+room outline (IoU 0.99); 2 interior elements sticking out of the outline enclosed; attic block symmetric about the east face centre line",
-   "appearanceSource": "Approximated from public ground photos and satellite imagery and the plan outline; not measured; sizes estimated. Approximated from public ground photos and satellite imagery and the plan outline; not measured.",
-   "windowCount": 0,
-   "windowLengthM": 0.0,
-   "geometry": "thin wall ring outside the plan outline; windows only where the plan has exterior glazing lines, else solid"
+   "appearanceSource": "Approximated: pylon (fan-room attic) from the 1930 elevations (sheets 9, 10), parapet of pylon 394'-8\" (25.35 m above L1) read from sheet 10; footprint from the L5 plan; pediment and medallion sizes scaled from the drawings.",
+   "geometry": "pylon walls (granite)"
   },
-  "mclaughlin:roof": {
-   "class": "roof",
-   "floor": "L4",
-   "storeyElevationM": 13.716,
-   "roofType": "tile ring",
-   "eaveElevationM": 18.36,
-   "ridgeElevationM": 20.65,
-   "appearanceSource": "Approximated from public ground photos and satellite imagery and the plan outline; not measured; sizes estimated. Approximated from public ground photos and satellite imagery and the plan outline; not measured. Eave 18.36 m and ridge 20.65 m above L1 are from the 1930 section drawing (Bluebook AE 020057, sheet 11); roof plan shape is assumed. Roof shape from satellite imagery; tile ring about 5.5 m wide, rising from eave to ridge",
-   "geometry": "clay-tile hip ring lofted between inward mitre buffers of the L4 outline, cut away at the east pavilion"
-  },
-  "mclaughlin:roof-flat": {
-   "class": "roof-flat",
-   "floor": "L4",
-   "storeyElevationM": 13.716,
-   "appearanceSource": "Approximated from public ground photos and satellite imagery and the plan outline; not measured; sizes estimated. Approximated from public ground photos and satellite imagery and the plan outline; not measured. Roof shape from satellite imagery; flat grey well inside the tile ring",
-   "deckElevationM": 20.25,
-   "geometry": "flat well a little below the ridge"
+  "mclaughlin:L5:facade-trim": {
+   "class": "facade-trim",
+   "floor": "L5",
+   "storeyElevationM": 18.593,
+   "appearanceSource": "Approximated: pylon (fan-room attic) from the 1930 elevations (sheets 9, 10), parapet of pylon 394'-8\" (25.35 m above L1) read from sheet 10; footprint from the L5 plan; pediment and medallion sizes scaled from the drawings.",
+   "geometry": "pylon pediments, string course, medallions, parapet"
   },
   "mclaughlin:L5:roof-flat": {
    "class": "roof-flat",
    "floor": "L5",
    "storeyElevationM": 18.593,
-   "appearanceSource": "Approximated from public ground photos and satellite imagery and the plan outline; not measured; sizes estimated. Approximated from public ground photos and satellite imagery and the plan outline; not measured. Flat roof with parapet on the stone attic block over the east pavilion (height assumed).",
-   "geometry": "light grey flat roof slab and stone parapet over the attic block"
+   "appearanceSource": "Approximated: pylon (fan-room attic) from the 1930 elevations (sheets 9, 10), parapet of pylon 394'-8\" (25.35 m above L1) read from sheet 10; footprint from the L5 plan; pediment and medallion sizes scaled from the drawings.",
+   "geometry": "flat roof inside the pylon parapet"
+  },
+  "mclaughlin:east-front": {
+   "class": "east-front",
+   "floor": "L2",
+   "storeyElevationM": 4.572,
+   "appearanceSource": "Approximated: east front composition from the 1930 east elevation (AE 020055 sheet 9) and public photos; column positions from the plan (L2/L3 column outlines); no lettering; not measured.",
+   "geometry": "pilasters, columns, entablature, steps, window hoods"
+  },
+  "mclaughlin:roof": {
+   "class": "roof",
+   "floor": "L4",
+   "storeyElevationM": 13.716,
+   "appearanceSource": "Approximated: clay barrel-tile hip roof (concealed gutter, 1930 elevations) with eave and ridge heights from the 1930 section (sheet 11); ring width and flat well from satellite imagery; not measured.",
+   "roofType": "tile ring",
+   "eaveElevationM": 18.36,
+   "ridgeElevationM": 20.65,
+   "geometry": "tile hip ring lofted from the cornice line, cut at the pylon"
   },
   "mclaughlin:roof-equipment": {
    "class": "roof-equipment",
    "floor": "L4",
    "storeyElevationM": 13.716,
-   "appearanceSource": "Approximated from public ground photos and satellite imagery and the plan outline; not measured; sizes estimated. Approximated from public ground photos and satellite imagery and the plan outline; not measured. A few small equipment boxes on the roof well (count and sizes illustrative).",
-   "boxCount": 3,
+   "appearanceSource": "Illustrative: a few small equipment boxes on the roof well (count and sizes estimated from satellite imagery).",
    "geometry": "simple boxes"
   },
-  "mclaughlin:east-front": {
-   "class": "east-front",
-   "floor": "L1",
-   "storeyElevationM": 0.0,
-   "appearanceSource": "Approximated from public ground photos and satellite imagery and the plan outline; not measured; sizes estimated. Approximated from public ground photos and satellite imagery and the plan outline; not measured. East front from public ground photos: giant fluted columns in antis, corner pilasters, plain entablature (no inscription), low pediment, medallion, steps with cheek walls.",
-   "geometry": "columns, pilasters, entablature, pediment, medallion and steps; one element stored on L1"
-  },
-  "mclaughlin:L4:trim": {
-   "class": "facade-trim",
+  "mclaughlin:roof-flat": {
+   "class": "roof-flat",
    "floor": "L4",
    "storeyElevationM": 13.716,
-   "appearanceSource": "Approximated from public ground photos and satellite imagery and the plan outline; not measured; sizes estimated. Approximated from public ground photos and satellite imagery and the plan outline; not measured.",
-   "geometry": "cornice at the main eave"
+   "appearanceSource": "Approximated from satellite imagery: flat well inside the tile ring.",
+   "geometry": "flat well"
   },
-  "mclaughlin:L2:trim": {
-   "class": "facade-trim",
-   "floor": "L2",
-   "storeyElevationM": 4.572,
-   "appearanceSource": "Approximated from public ground photos and satellite imagery and the plan outline; not measured; sizes estimated. Approximated from public ground photos and satellite imagery and the plan outline; not measured.",
-   "geometry": "belt course at the L2 floor line"
-  },
-  "mclaughlin:L1:trim": {
-   "class": "facade-trim",
+  "mclaughlin:site-inferred": {
+   "class": "site-inferred",
    "floor": "L1",
    "storeyElevationM": 0.0,
-   "appearanceSource": "Approximated from public ground photos and satellite imagery and the plan outline; not measured; sizes estimated. Approximated from public ground photos and satellite imagery and the plan outline; not measured.",
-   "geometry": "base plinth"
+   "appearanceSource": "INFERRED site: terrace top at the east entrance base elevation 322'-5\" from the 1930 east elevation (= 3.32 m above L1); extent, parapet and finish estimated from photos; current grade not surveyed.",
+   "geometry": "terrace in front of the east front"
   }
  }
 }

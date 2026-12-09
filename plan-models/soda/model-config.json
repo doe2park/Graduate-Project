@@ -1,0 +1,460 @@
+{
+  "heightsSource": "ESTIMATE scaled from a schematic section, not a construction drawing: uniform floor-to-floor 16 ft (4.877 m), scaled from the north-south section on C. Sequin's Soda Hall pages (people.eecs.berkeley.edu/~sequin/soda/sections.html, ns.section.gif: 30 ft grid = 67.5 px, floor lines every 36 px = 16.0 ft); consistent with the stair tread lines in the 2019 space plans (21-24 treads per storey); R (sheet RF04 'FOURTH ROOF', penthouse rooms 800-810) placed one storey above L7; wall, slab, door and glazing heights assumed",
+  "floorToFloorM": 4.877,
+  "storeyElevationsM": {
+    "L1": 0.0,
+    "L2": 4.877,
+    "L3": 9.754,
+    "L4": 14.631,
+    "L5": 19.508,
+    "L6": 24.385,
+    "L7": 29.262,
+    "R": 34.139
+  },
+  "floorMapping": {
+    "SodaHall-01237-0F01..0F07": "L1..L7 (sheet titles FIRST..SEVENTH FLOOR)",
+    "SodaHall-01237-RF04": "R: sheet title 'FOURTH ROOF', rooms 800, 801, 805, 810 and stair 8STRS1; the roof areas ROOF:1 and ROOF:3 are drawn on F5 and F7, so RF04 is the topmost roof level with the mechanical penthouse above L7"
+  },
+  "wallHeightM": 4.0,
+  "slabThicknessM": 0.2,
+  "doorHeightM": 2.1,
+  "doorPanelThicknessM": 0.05,
+  "glazingSillM": 0.9,
+  "glazingHeadM": 2.4,
+  "basementBelowL1": true,
+  "note": "Heights revised 7 Dec 2026 from the schematic section (uncertain by about 0.3 m per storey). Replace with real elevations (storeyElevationsM) when a construction section is available and rerun plan_to_model.py --building soda.",
+  "storeyElevationsSourceFt": {
+    "all": "16'-0\" per storey, scaled from the Sequin schematic north-south section (estimate)"
+  },
+  "previousAssumption": {
+    "floorToFloorM": 4.267,
+    "source": "stair tread lines only"
+  },
+  "exterior": {
+    "enabled": true,
+    "roofType": "flat",
+    "mainRoofFloor": "L7",
+    "skinThicknessM": 0.35,
+    "appearanceSource": "Building-specific design shell (exterior_design.py style 'soda'); see design.sources.",
+    "note": "Design shell added 8 Dec 2026. Window positions from plan glazing lines; everything else approximated from public photos; inferred parts carry -inferred classes.",
+    "design": {
+      "style": "soda",
+      "axisDeg": -81.9,
+      "groundM": 9.6,
+      "wallOffsetM": 0.35,
+      "parapetM": 1.0,
+      "topStoreyM": 4.877,
+      "penthouseM": 4.0,
+      "heightsNote": "Storeys 16 ft (estimate scaled from a schematic section); grade at the L3 floor on the Hearst (south) and north sides from the same section (estimate); L1-L2 below grade.",
+      "storeys": {
+        "L2": {
+          "mat": "ext-wall-slate",
+          "parapetM": 0.0,
+          "blank": [
+            "N",
+            "E",
+            "S",
+            "W"
+          ]
+        },
+        "L3": {
+          "mat": "ext-wall-slate",
+          "win": {
+            "sillM": 0.9,
+            "headM": 3.4,
+            "recessM": 0.35,
+            "unitM": 2.0,
+            "gapM": 0.0,
+            "mullionM": 1.0,
+            "frameM": 0.08
+          },
+          "bands": [
+            {
+              "atM": 4.277,
+              "hM": 0.4,
+              "projM": 0.04,
+              "mat": "ext-band-accent",
+              "what": "maroon tile band on top of the slate base"
+            }
+          ]
+        },
+        "L4": {
+          "mat": "ext-wall-tile",
+          "win": {
+            "sillM": 1.0,
+            "headM": 2.7,
+            "recessM": 0.3,
+            "unitM": 1.8,
+            "gapM": 0.0,
+            "mullionM": 0.9,
+            "frameM": 0.07,
+            "sillLedge": [
+              0.1,
+              0.08
+            ]
+          },
+          "bands": [
+            {
+              "atM": -0.2,
+              "hM": 0.45,
+              "projM": 0.03,
+              "mat": "ext-band",
+              "what": "jade floor-line band"
+            },
+            {
+              "atM": 0.02,
+              "hM": 0.08,
+              "projM": 0.05,
+              "mat": "ext-band-accent",
+              "what": "maroon stripe in the floor-line band"
+            }
+          ]
+        },
+        "L5": {
+          "mat": "ext-wall-tile",
+          "win": {
+            "sillM": 1.0,
+            "headM": 2.7,
+            "recessM": 0.3,
+            "unitM": 1.8,
+            "gapM": 0.0,
+            "mullionM": 0.9,
+            "frameM": 0.07,
+            "sillLedge": [
+              0.1,
+              0.08
+            ]
+          },
+          "bands": [
+            {
+              "atM": -0.2,
+              "hM": 0.45,
+              "projM": 0.03,
+              "mat": "ext-band",
+              "what": "jade floor-line band"
+            },
+            {
+              "atM": 0.02,
+              "hM": 0.08,
+              "projM": 0.05,
+              "mat": "ext-band-accent",
+              "what": "maroon stripe in the floor-line band"
+            }
+          ]
+        },
+        "L6": {
+          "mat": "ext-wall-tile",
+          "win": {
+            "sillM": 1.0,
+            "headM": 2.7,
+            "recessM": 0.3,
+            "unitM": 1.8,
+            "gapM": 0.0,
+            "mullionM": 0.9,
+            "frameM": 0.07,
+            "sillLedge": [
+              0.1,
+              0.08
+            ]
+          },
+          "bands": [
+            {
+              "atM": -0.2,
+              "hM": 0.45,
+              "projM": 0.03,
+              "mat": "ext-band",
+              "what": "jade floor-line band"
+            },
+            {
+              "atM": 0.02,
+              "hM": 0.08,
+              "projM": 0.05,
+              "mat": "ext-band-accent",
+              "what": "maroon stripe in the floor-line band"
+            }
+          ]
+        },
+        "L7": {
+          "mat": "ext-wall-tile",
+          "win": {
+            "sillM": 1.0,
+            "headM": 2.7,
+            "recessM": 0.3,
+            "unitM": 1.8,
+            "gapM": 0.0,
+            "mullionM": 0.9,
+            "frameM": 0.07,
+            "sillLedge": [
+              0.1,
+              0.08
+            ]
+          },
+          "bands": [
+            {
+              "atM": -0.2,
+              "hM": 0.45,
+              "projM": 0.03,
+              "mat": "ext-band",
+              "what": "jade floor-line band"
+            },
+            {
+              "atM": 0.02,
+              "hM": 0.08,
+              "projM": 0.05,
+              "mat": "ext-band-accent",
+              "what": "maroon stripe in the floor-line band"
+            }
+          ]
+        }
+      },
+      "arcade": {
+        "floor": "L6",
+        "loggiaFloor": "L7",
+        "dir": "S",
+        "centresUV": [
+          [
+            53.1,
+            4.2
+          ],
+          [
+            53.1,
+            11.5
+          ],
+          [
+            53.1,
+            18.8
+          ],
+          [
+            53.1,
+            26.1
+          ],
+          [
+            53.1,
+            33.4
+          ]
+        ],
+        "widthM": 5.6,
+        "sillM": 0.9,
+        "springM": 5.9,
+        "glassRecessM": 0.6,
+        "loggiaDepthM": 5.3,
+        "roofOpeningR": 1.37,
+        "note": "centres = the five round openings (A-ROOF circles, r 1.37 m) on sheet RF04 behind the south face"
+      },
+      "stairStrip": {
+        "dir": "E",
+        "uRange": [
+          37.6,
+          41.2
+        ],
+        "floors": [
+          "L3",
+          "L4",
+          "L5",
+          "L6",
+          "L7"
+        ],
+        "note": "stair shaft at u 37.6-41.2 next to the east face on L1-L7 (plans)"
+      },
+      "northArches": {
+        "floor": "L4",
+        "dir": "N",
+        "at": [
+          0.3,
+          0.7
+        ],
+        "widthM": 3.6,
+        "sillM": 0.9,
+        "springM": 2.4,
+        "minFaceM": 15
+      },
+      "palette": {
+        "tile": [
+          98,
+          132,
+          138
+        ],
+        "slate": [
+          96,
+          108,
+          102
+        ],
+        "trim": [
+          196,
+          200,
+          190
+        ],
+        "band": [
+          120,
+          170,
+          150
+        ],
+        "bandAccent": [
+          118,
+          46,
+          52
+        ],
+        "roofFlat": [
+          214,
+          214,
+          208
+        ],
+        "paving": [
+          170,
+          168,
+          160
+        ],
+        "glass": [
+          38,
+          48,
+          54
+        ],
+        "frame": [
+          58,
+          72,
+          70
+        ],
+        "equipment": [
+          190,
+          190,
+          186
+        ],
+        "louvre": [
+          180,
+          180,
+          176
+        ]
+      },
+      "textures": {
+        "glazed-tile": {
+          "palette": [
+            [
+              84,
+              124,
+              136
+            ],
+            [
+              106,
+              142,
+              140
+            ],
+            [
+              74,
+              110,
+              122
+            ],
+            [
+              124,
+              154,
+              148
+            ],
+            [
+              96,
+              118,
+              126
+            ],
+            [
+              142,
+              164,
+              154
+            ],
+            [
+              80,
+              132,
+              130
+            ],
+            [
+              112,
+              130,
+              142
+            ]
+          ]
+        }
+      },
+      "cameras": {
+        "south": {
+          "label": "eye level from Hearst Avenue (south)",
+          "eye": [
+            70,
+            4,
+            11.3
+          ],
+          "target": [
+            0,
+            0,
+            20
+          ],
+          "fov": 60,
+          "level": true
+        },
+        "east": {
+          "label": "eye level from LeRoy Avenue (east)",
+          "eye": [
+            8,
+            70,
+            11.3
+          ],
+          "target": [
+            0,
+            0,
+            18
+          ],
+          "fov": 60,
+          "level": true
+        },
+        "west": {
+          "label": "eye level from the west plaza",
+          "eye": [
+            10,
+            -62,
+            11.3
+          ],
+          "target": [
+            0,
+            0,
+            18
+          ],
+          "fov": 60,
+          "level": true
+        },
+        "north": {
+          "label": "eye level from the north (terraces)",
+          "eye": [
+            -60,
+            10,
+            11.3
+          ],
+          "target": [
+            0,
+            0,
+            18
+          ],
+          "fov": 60,
+          "level": true
+        },
+        "aerial": {
+          "label": "aerial from the south-west",
+          "eye": [
+            60,
+            -70,
+            85
+          ],
+          "target": [
+            0,
+            0,
+            18
+          ],
+          "fov": 50
+        }
+      },
+      "sources": [
+        "https://people.eecs.berkeley.edu/~sequin/soda/ (photos, sections.html N-S section, massings.html)",
+        "https://commons.wikimedia.org/wiki/File:Soda_Hall_exterior_1.JPG and _2.JPG",
+        "https://www.berkeley.edu/map/soda-hall",
+        "Google Maps satellite view",
+        "2019 space plans (glazing lines, stair positions, RF04 roof circles)",
+        "notes: work/new-building-kit/reference/soda-exterior-notes.md"
+      ]
+    }
+  }
+}

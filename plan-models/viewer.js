@@ -1,10 +1,17 @@
-// Single-page viewer for plan-derived building models (Davis Hall, McLaughlin Hall). Source: work/new-building-kit/viewer (private working copy).
+// Single-page viewer for plan-derived building models (private, local).
 // Data: GLB whose node names are element ids + <id>-plan-model.elements.json sidecar + model-config.json + route.json.
 // Registry: buildings.json (paths relative to that file). Adding a building = adding a registry entry.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { Sky } from 'three/addons/objects/Sky.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const $ = id => document.getElementById(id);
 // DOM helper; text always goes through textContent so data values are never parsed as HTML.
@@ -53,57 +60,163 @@ const fetchJson = async (url, optional) => {
   return r.json();
 };
 
+// ---- continuity between pages --------------------------------------------------------------------------------
+// One building per page load (everything below is built around one entry), so switching building / campus is a page navigation
+// that carries the camera in world terms (lat / lon / NAVD88 elevation of eye and target, `cam` URL parameter; the current
+// camera is also kept in history.state for Back / Forward / reload). Before leaving, the current frame is stored as a JPEG in
+// sessionStorage; the next page shows that picture over the canvas until its own scene (same view) is ready, then fades it out.
+const SS = (() => { try { const s = sessionStorage; s.getItem('x'); return s; } catch (e) { return null; } })();
+const handoff = (() => {  // set up by the inline script in index.html (it runs before this module has loaded)
+  const ho = window.__nbkHandoff;
+  if (!ho || !ho.from) return null;
+  return { from: ho.from, t: ho.t, shown: !!ho.shown, el: $('handoffShot') };
+})();
+
 // ---- registry ---------------------------------------------------------------------------------------------
 const registryUrl = new URL('buildings.json', import.meta.url);
 let registry;
 try { registry = await fetchJson(registryUrl); } catch (e) { loadError('Cannot read buildings.json: ' + e.message); throw e; }
-const wanted = new URLSearchParams(location.search).get('b') || registry.defaultBuilding;
-const entry = registry.buildings.find(b => b.id === wanted) || registry.buildings[0];
+const params = new URLSearchParams(location.search);
+// external entries (Grimes: the BIM twin with its own viewer) are context only: a view-only exterior and a card that links out
+const isPlan = b => !b.external;
+const wantedB = params.get('b');
+const extWanted = wantedB ? registry.buildings.find(b => b.id === wantedB && b.external) : null;
+const campusMode = params.get('view') === 'campus' || !!extWanted;  // ?b=<external id> opens the campus view with its card
+// Campus view: one plan building is the "anchor" (its frame, terrain and imagery centre are used); it is drawn by its shell GLB
+// only, like the others. Default: the plan building nearest to all others (smallest largest distance), or registry.campusAnchor.
+function campusAnchor() {
+  const plans = registry.buildings.filter(isPlan);
+  const named = plans.find(b => b.id === registry.campusAnchor);
+  if (named) return named;
+  const d = (a, b) => Math.hypot((a.lat - b.lat) * 111000, (a.lon - b.lon) * 88000);
+  return plans.map(a => [Math.max(...registry.buildings.map(b => d(a, b))), a]).sort((x, y) => x[0] - y[0])[0][1];
+}
+const entry = campusMode ? campusAnchor()
+  : registry.buildings.find(b => b.id === (wantedB || registry.defaultBuilding) && isPlan(b)) || registry.buildings.find(isPlan);
 const rel = p => new URL(p, new URL(entry.base || '', registryUrl)).href;
+const mainGlb = campusMode ? (entry.shell || `${entry.id}-shell.glb`) : entry.glb;  // campus: the anchor's exterior shell only
 
 $('backLink').href = registry.campusMapUrl ? new URL(registry.campusMapUrl, registryUrl).href : '#';
 if (!registry.campusMapUrl) $('backLink').hidden = true;
+$('switcher').append(h('a', { class: 'tb-btn campus' + (campusMode ? ' active' : ''), href: '?view=campus', text: 'Campus', 'data-nav': '@campus', title: 'All buildings from above' }));
 for (const b of registry.buildings) {
-  $('switcher').append(h('a', { class: 'tb-btn' + (b.id === entry.id ? ' active' : ''), href: '?b=' + encodeURIComponent(b.id), text: b.name }));
+  $('switcher').append(h('a', { class: 'tb-btn' + (!campusMode && b.id === entry.id ? ' active' : ''), href: '?b=' + encodeURIComponent(b.id), text: b.name, 'data-nav': b.id,
+    title: b.external ? 'BIM twin: opens its own viewer' : 'Open the plan-derived model' }));
 }
-$('title').textContent = entry.name;
-$('subtitle').textContent = 'plan-derived model';
-document.title = entry.name + ' · plan-derived model';
+if (campusMode) document.body.classList.add('campus');
+$('title').textContent = campusMode ? 'Campus' : entry.name;
+$('subtitle').textContent = campusMode ? registry.buildings.length + ' buildings' : 'plan-derived model';
+document.title = campusMode ? 'Campus · building models' : entry.name + ' · plan-derived model';
 $('panelToggle').addEventListener('click', () => document.body.classList.toggle('panel-open'));
 
 // ---- renderer / scene (render on demand) ------------------------------------------------------------------
+// Render path follows grimes-bim-viewer.html (ACES filmic tone mapping, separate orbit / walk exposure, sRGB output, RoomEnvironment
+// through PMREM, hemisphere + warm key + cool fill) and adds sun shadows fitted to the model, GTAO ambient occlusion through an
+// EffectComposer (MSAA render target + OutputPass), merged edge lines and a daylight sky. AO is drawn only while the view rests:
+// orbit / walk motion uses the plain single pass, so ~3,600 meshes stay interactive on an integrated GPU.
 const pane = $('viewerPane');
 const canvas = $('c');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+const isPhone = innerWidth < 768 || matchMedia('(pointer: coarse)').matches;
+const DPR_CAP = isPhone ? 1.25 : 2, DPR_CAP_AO = 1.5;
+const EXPOSURE_ORBIT = 0.72, EXPOSURE_WALK = 1.05;  // orbit: lower, so pale stone and concrete keep their texture in full sun
+const rs = { ao: !isPhone, edges: true, shadows: true };  // render options (api: setAO / setEdges; viewerState.render)
+const pixelRatio = () => Math.min(devicePixelRatio || 1, rs.ao ? DPR_CAP_AO : DPR_CAP);
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(pixelRatio());
 renderer.shadowMap.enabled = true;
+renderer.localClippingEnabled = true;  // the section cut is set per material (own model only), so neighbour shells are never cut
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-renderer.toneMapping = THREE.NeutralToneMapping;
+renderer.shadowMap.autoUpdate = false;  // static scene: the shadow map is redrawn only when visibility / sun / section changes
+renderer.shadowMap.needsUpdate = true;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = EXPOSURE_ORBIT;
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x0a0f1a);
-const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 3000);
+const BG_DARK = new THREE.Color(0x0a0f1a);
+scene.background = BG_DARK;
+const camera = new THREE.PerspectiveCamera(45, 1, 0.5, 4000);
 const controls = new OrbitControls(camera, canvas);
+controls.maxPolarAngle = Math.PI * 0.495;  // never below the ground
+controls.maxDistance = 1500;
+const SUN_DIR = new THREE.Vector3(0.45, 1.0, 0.75).normalize();  // from the south-south-east, ~49 deg elevation
 const pmrem = new THREE.PMREMGenerator(renderer);
-scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+const envRoom = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+let skyTex = null;  // daylight sky: Sky addon rendered once into a PMREM cube (used as background and as outdoor environment)
+{
+  const skyScene = new THREE.Scene();
+  const sky = new Sky();
+  sky.scale.setScalar(1000);
+  const u = sky.material.uniforms;
+  u.turbidity.value = 2.2; u.rayleigh.value = 2.4; u.mieCoefficient.value = 0.003; u.mieDirectionalG.value = 0.8;
+  u.sunPosition.value.copy(SUN_DIR).multiplyScalar(1000);
+  skyScene.add(sky);
+  skyTex = pmrem.fromScene(skyScene, 0, 1, 3000).texture;  // outdoor lighting only (cube-map seams show when it is used as a background)
+}
+// Visible sky: a smooth vertical gradient (equirectangular), zenith blue to a pale horizon, haze below the horizon.
+const skyBg = (() => {
+  const c = document.createElement('canvas');
+  c.width = 4; c.height = 512;
+  const g = c.getContext('2d'), grad = g.createLinearGradient(0, 0, 0, 512);
+  [[0, '#2f6fc4'], [0.22, '#5d9be0'], [0.40, '#9cc3ec'], [0.485, '#d3e2f2'], [0.5, '#d9e5f2'], [0.52, '#c4d2e2'], [1, '#aab8c8']].forEach(([t, col]) => grad.addColorStop(t, col));
+  g.fillStyle = grad; g.fillRect(0, 0, 4, 512);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace; t.mapping = THREE.EquirectangularReflectionMapping;
+  return t;
+})();
+scene.environment = envRoom;
 scene.environmentIntensity = 0.55;
-scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8f99, 0.9));
-const sun = new THREE.DirectionalLight(0xfff1dc, 2.2);
-sun.position.set(80, 120, 50);
+const hemi = new THREE.HemisphereLight(0xbfd8ff, 0x5a554c, 0.75);
+scene.add(hemi);
+scene.add(new THREE.AmbientLight(0xffffff, 0.12));
+const sun = new THREE.DirectionalLight(0xfff1dc, 2.4);
+sun.position.copy(SUN_DIR).multiplyScalar(300);
 sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.mapSize.set(isPhone ? 2048 : 4096, isPhone ? 2048 : 4096);
 sun.shadow.bias = -0.0004;
+sun.shadow.normalBias = 0.05;
 sun.shadow.radius = 3;
-Object.assign(sun.shadow.camera, { left: -90, right: 90, top: 90, bottom: -90, near: 10, far: 400 });
-scene.add(sun);
-const fillLight = new THREE.DirectionalLight(0xc8d8ff, 0.8);
+scene.add(sun, sun.target);
+const fillLight = new THREE.DirectionalLight(0xc8d8ff, 0.4);
 fillLight.position.set(-70, 60, -80);
 scene.add(fillLight);
 
+let composer = null, gtao = null, aoFailed = false;
+const noAO = [];  // translucent / helper objects that must not enter the AO normal-depth pass
+function getComposer() {
+  if (composer) return composer;
+  const w = Math.max(2, pane.clientWidth), hgt = Math.max(2, pane.clientHeight);
+  const rt = new THREE.WebGLRenderTarget(w, hgt, { type: THREE.HalfFloatType, samples: 4 });  // MSAA survives the composer
+  composer = new EffectComposer(renderer, rt);
+  composer.setPixelRatio(pixelRatio());
+  composer.setSize(w, hgt);
+  composer.addPass(new RenderPass(scene, camera));
+  gtao = new GTAOPass(scene, camera, w, hgt);
+  gtao.output = GTAOPass.OUTPUT.Default;
+  gtao.updateGtaoMaterial({ radius: 2.6, distanceExponent: 1.3, thickness: 2.0, scale: 1.5, samples: 16, distanceFallOff: 1, screenSpaceRadius: false });
+  gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 16 });
+  gtao.blendIntensity = 1.0;
+  const ov = gtao.overrideVisibility.bind(gtao);
+  const rv = gtao.restoreVisibility.bind(gtao);
+  let bgSaved = null;  // the sky background must not be drawn with the normal override material
+  gtao.overrideVisibility = () => { ov(); for (const o of noAO) o.visible = false; bgSaved = scene.background; scene.background = null; };
+  gtao.restoreVisibility = () => { rv(); scene.background = bgSaved; };
+  composer.addPass(gtao);
+  composer.addPass(new OutputPass());
+  return composer;
+}
+function aoActive() { return rs.ao && !isPhone && !aoFailed; }
+
 let needsRender = true;
 const requestRender = () => { needsRender = true; schedule(); };
-let rafId = 0;
+let rafId = 0, lastMotion = 0, settleT = 0;
+let imgUpdate = null;  // set by the surroundings code: refreshes the imagery shader's pixels-per-metre uniform before each frame
+let afterRender = null;  // set by the building-label code: places the HTML labels after each drawn frame
 function schedule() { if (!rafId) rafId = requestAnimationFrame(frame); }
+const shadowDirty = () => { renderer.shadowMap.needsUpdate = true; requestRender(); };
 let tween = null;
+// Walk-mode state lives up here because frame() can run (resize -> requestRender) while the data is still loading.
+const walk = { active: false, floor: null, x: 0, y: 0, z: 0, surfY: 0, yaw: 0, pitch: 0, noclip: false, keys: new Set(), shift: false,
+  glide: null, lastT: null, saved: null, room: null, roomT: 0, ptr: null, ceiling: true };
+let walkBusy = false;
 function frame(t) {
   rafId = 0;
   if (tween) {
@@ -112,20 +225,45 @@ function frame(t) {
     controls.target.lerpVectors(tween.c0, tween.c1, e);
     if (tween.f1 != null) { camera.fov = tween.f0 + (tween.f1 - tween.f0) * e; camera.updateProjectionMatrix(); }
     controls.update();
+    lastMotion = performance.now();
     needsRender = true;
     if (k >= 1) tween = null;
   }
-  if (needsRender) { needsRender = false; renderer.render(scene, camera); }
-  if (tween) schedule();  // keep going only while an animation runs; otherwise the loop sleeps
+  walkBusy = walk.active && walkTick(t);
+  if (walkBusy) { needsRender = true; lastMotion = performance.now(); }
+  if (needsRender) {
+    needsRender = false;
+    if (imgUpdate) imgUpdate();
+    const resting = !tween && !walkBusy && performance.now() - lastMotion > 140;
+    if (aoActive() && resting) {
+      try { getComposer().render(); }
+      catch (e) { aoFailed = true; console.warn('AO pass failed, falling back to the plain render:', e); renderer.render(scene, camera); }
+    } else {
+      renderer.render(scene, camera);
+      if (aoActive()) { clearTimeout(settleT); settleT = setTimeout(requestRender, 170); }  // draw the AO frame once the motion stops
+    }
+    if (afterRender) afterRender();
+  }
+  if (tween || walkBusy) schedule();  // keep going only while an animation or a held key / glide runs; otherwise the loop sleeps
 }
-controls.addEventListener('change', requestRender);
+function updateNear() {  // orbit near plane follows the distance: keeps depth precision at 300 m and still allows close views
+  if (walk.active) return;
+  const n = Math.min(2, Math.max(0.1, camera.position.distanceTo(controls.target) * 0.01));
+  if (Math.abs(n - camera.near) > 1e-3) { camera.near = n; camera.updateProjectionMatrix(); }
+}
+let groundClamp = null;  // set by the terrain code: keeps the orbit camera above the drawn ground
+controls.addEventListener('change', () => { lastMotion = performance.now(); if (groundClamp) groundClamp(); updateNear(); requestRender(); });
+let userMoved = false, refitFn = null;  // refitFn: re-frames the whole building on resize until the user moves the camera
+controls.addEventListener('start', () => { userMoved = true; });
 function resize() {
   const w = pane.clientWidth, hgt = pane.clientHeight;
   if (w < 2 || hgt < 2) return;  // zero-size guard (hidden pane, collapsed layout)
-  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+  renderer.setPixelRatio(pixelRatio());
   renderer.setSize(w, hgt, false);
+  if (composer) { composer.setPixelRatio(pixelRatio()); composer.setSize(w, hgt); }
   camera.aspect = w / hgt;
   camera.updateProjectionMatrix();
+  if (refitFn) refitFn();
   requestRender();
 }
 new ResizeObserver(resize).observe(pane);
@@ -133,27 +271,61 @@ addEventListener('resize', resize);
 resize();
 
 function flyTo(eye, target, fov, ms = 650) {
+  if (walk.active) return;  // the walk camera is driven by walkTick, not by orbit tweens
   tween = { t0: performance.now(), dur: ms, p0: camera.position.clone(), p1: eye.clone(), c0: controls.target.clone(), c1: target.clone(), f0: camera.fov, f1: fov ?? null };
   schedule();
 }
 
 // ---- data -------------------------------------------------------------------------------------------------
-$('loading').querySelector('.msg').textContent = 'Loading ' + entry.name + '...';
+$('loading').querySelector('.msg').textContent = campusMode ? 'Loading campus...' : (handoff && handoff.shown ? 'Opening ' : 'Loading ') + entry.name + '...';
+// geographic frame of this scene (context.json origin / rotation + terrain.json y0): converts cameras to and from lat/lon/elevation
+const earlyCtxP = entry.context ? fetchJson(rel(entry.context), true).catch(() => null) : Promise.resolve(null);
+const groundP = entry.ground === false ? Promise.resolve(null) : fetchJson(rel(typeof entry.ground === 'string' ? entry.ground : 'ground.json'), true).catch(() => null);  // tools/ground_fetch.py
+const earlyTjP = entry.terrain === false ? Promise.resolve(null) : fetchJson(rel(typeof entry.terrain === 'string' ? entry.terrain : 'terrain.json'), true).catch(() => null);
+const dracoLoader = new DRACOLoader().setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/libs/draco/gltf/');
+const shellLoader = () => new GLTFLoader().setDRACOLoader(dracoLoader);  // only Draco-compressed shells (Grimes) fetch the decoder
+let glbBytes = 0;
+const gltfP = new GLTFLoader().loadAsync(rel(mainGlb), ev => {  // started now: the GLB downloads while the JSON is parsed
+  glbBytes = ev.loaded;
+  if (ev.total) { $('bar').style.width = (100 * ev.loaded / ev.total).toFixed(1) + '%'; }
+  $('loadSub').textContent = ev.total ? `${fmtMB(ev.loaded)} / ${fmtMB(ev.total)} MB` : `${fmtMB(ev.loaded)} MB`;
+});
+gltfP.catch(() => {});  // handled below
 let sidecar, config;
 try {
   sidecar = await fetchJson(rel(entry.sidecar));
   config = (await fetchJson(rel(entry.config || 'model-config.json'), true)) || (sidecar.meta && sidecar.meta.config) || {};
 } catch (e) { loadError('Cannot read model data: ' + e.message); throw e; }
+const [earlyCtx, earlyTj] = await Promise.all([earlyCtxP, earlyTjP]);
+const geo = earlyCtx && earlyCtx.origin ? { origin: earlyCtx.origin, rot: (earlyCtx.rotationDeg || 0) * Math.PI / 180, y0: y0Of(earlyTj) ?? 0, y0Known: y0Of(earlyTj) != null } : null;
+const parseCam = s => { if (!s) return null; const v = String(s).split(',').map(Number); return v.length === 7 && v.every(Number.isFinite) ? v : null; };
+const fmtCam = g => g.map((v, i) => (i === 2 || i === 5 || i === 6 ? v.toFixed(2) : v.toFixed(7))).join(',');
+function geoToScene(lat, lon, elev) { const [x, z] = llToSceneOf(geo.origin, geo.rot, lat, lon); return new THREE.Vector3(x, elev - geo.y0, z); }
+function sceneToGeo(v) { const [la, lo] = sceneToLLOf(geo.origin, geo.rot, v.x, v.z); return [la, lo, v.y + geo.y0]; }
+function camToGeo() {  // [eyeLat, eyeLon, eyeElev, targetLat, targetLon, targetElev, fov]; the orbit camera (the one saved before walking)
+  if (!geo) return null;
+  const s = walk.active && walk.saved;
+  return [...sceneToGeo(s ? s.pos : camera.position), ...sceneToGeo(s ? s.target : controls.target), s ? s.fov : camera.fov];
+}
+function applyGeoCam(g) {
+  camera.position.copy(geoToScene(g[0], g[1], g[2]));
+  controls.target.copy(geoToScene(g[3], g[4], g[5]));
+  camera.fov = g[6]; camera.updateProjectionMatrix();
+  controls.update();
+  requestRender();
+}
+const stCam = history.state && Array.isArray(history.state.cam) && history.state.cam.length === 7 ? history.state.cam : null;
+const urlCam = parseCam(params.get('cam'));
+const incomingCam = stCam || urlCam;
+const fitAfterArrival = !stCam && !!urlCam && params.get('fit') === '1';  // top-bar switch: same view first, then fly to the default framing
+let camRestored = false;
+if (incomingCam && geo) { applyGeoCam(incomingCam); camRestored = true; }
+else if (incomingCam) console.info('camera in the URL ignored: this building has no context.json (no geographic frame)');
 const elements = sidecar.elements, meta = sidecar.meta || {};
 const extMeta = meta.exterior || {};
 const EXTERIOR = new Set([...EXTERIOR_BASE, ...(extMeta.classes || [])]);
 
-let glbBytes = 0;
-const gltf = await new GLTFLoader().loadAsync(rel(entry.glb), ev => {
-  glbBytes = ev.loaded;
-  if (ev.total) { $('bar').style.width = (100 * ev.loaded / ev.total).toFixed(1) + '%'; }
-  $('loadSub').textContent = ev.total ? `${fmtMB(ev.loaded)} / ${fmtMB(ev.total)} MB` : `${fmtMB(ev.loaded)} MB`;
-}).catch(e => { loadError('Cannot load model: ' + e.message); throw e; });
+const gltf = await gltfP.catch(e => { loadError('Cannot load model: ' + e.message); throw e; });
 $('loadSub').textContent = `${fmtMB(glbBytes)} MB loaded, building scene...`;
 await new Promise(r => setTimeout(r, 0));  // let the status paint before the synchronous scene pass
 scene.add(gltf.scene);
@@ -184,28 +356,921 @@ gltf.scene.traverse(o => {
   if (!elementMeshes.has(id)) elementMeshes.set(id, []);
   elementMeshes.get(id).push(o);
   (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => materials.add(m));
+  o.receiveShadow = true;
+  o.castShadow = ext;  // interior elements start casting only when the shell is off / a floor is soloed (see updateShadowCasters)
   if (ext) {
-    o.castShadow = true; o.receiveShadow = true;
-    const m = o.material;
-    if (m && !Array.isArray(m)) {
+    // Materials come from the GLB and are kept as authored; only glass gets a stronger reflection by name.
+    for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
+      if (!m || m.userData.tuned) continue;
+      m.userData.tuned = true;
       if (m.map) m.map.anisotropy = renderer.capabilities.getMaxAnisotropy();
-      if (el.class === 'facade-glass' || el.class === 'facade-glass-inferred') { m.roughness = 0.1; m.metalness = 0; m.envMapIntensity = 1.6; }
-      else if (m.name === 'roof-tile') { m.roughness = 0.75; m.metalness = 0; }
-      else { m.roughness = 0.95; m.metalness = 0; }
+      if (/glass|glaz/i.test(m.name || '') || el.class === 'facade-glass' || el.class === 'facade-glass-inferred') {
+        m.envMapIntensity = Math.max(m.envMapIntensity ?? 1, 1.6);
+        if (m.roughness != null && m.roughness > 0.15) m.roughness = 0.1;
+      }
     }
   }
 });
 gltf.scene.updateMatrixWorld(true);
 gltf.scene.traverse(o => { o.matrixAutoUpdate = false; });  // static scene: no per-frame matrix work
 
-const box = new THREE.Box3().setFromObject(gltf.scene);
+for (const m of materials) { m.polygonOffset = true; m.polygonOffsetFactor = 1; m.polygonOffsetUnits = 1; }  // faces sit slightly behind the edge lines
+
+const box = new THREE.Box3().setFromObject(gltf.scene), bbox0 = box;
 const size = box.getSize(new THREE.Vector3()), centre = box.getCenter(new THREE.Vector3());
 const groundY = extMeta.groundYM != null ? extMeta.groundYM : box.min.y;
 const ground = new THREE.Mesh(new THREE.CircleGeometry(400, 64), new THREE.MeshStandardMaterial({ color: 0x1c2533, roughness: 1 }));
 ground.rotation.x = -Math.PI / 2;
-ground.position.set(0, groundY - 0.02, 0);
+ground.position.set(0, groundY - 0.03, 0);
 ground.receiveShadow = true;
 scene.add(ground);
+
+let terrainLow = null;  // set by the terrain code: ground height lookup while terrain is on (lets the shadow box reach the lowest ground nearby)
+// Sun shadow camera fitted to the model bounds (plus a margin so close neighbours still shade the building): an orthographic box
+// in light space around the eight corners, so the whole building gets the full shadow-map resolution.
+let shadowFocus = null;  // campus view: a box around all buildings instead of the anchor's own bounds
+function fitShadow(pad = 35) {
+  const box = shadowFocus || bbox0, centre = box.getCenter(new THREE.Vector3());
+  sun.target.position.copy(centre);
+  sun.position.copy(centre).addScaledVector(SUN_DIR, 400);
+  sun.target.updateMatrixWorld(); sun.updateMatrixWorld();
+  const cam = sun.shadow.camera;
+  cam.position.copy(sun.position); cam.lookAt(centre); cam.updateMatrixWorld();
+  const inv = cam.matrixWorldInverse.copy(cam.matrixWorld).invert();
+  const lo = new THREE.Vector3(Infinity, Infinity, Infinity), hi = new THREE.Vector3(-Infinity, -Infinity, -Infinity), v = new THREE.Vector3();
+  let yLo = groundY - 2;  // with terrain on, the lowest ground within the margin sets the bottom of the shadow box
+  if (terrainLow) for (let x = box.min.x - pad; x <= box.max.x + pad; x += 4) for (let z = box.min.z - pad; z <= box.max.z + pad; z += 4) yLo = Math.min(yLo, terrainLow(x, z) - 1);
+  for (let i = 0; i < 8; i++) {
+    v.set(i & 1 ? box.max.x + pad : box.min.x - pad, i & 2 ? box.max.y + 5 : yLo, i & 4 ? box.max.z + pad : box.min.z - pad).applyMatrix4(inv);
+    lo.min(v); hi.max(v);
+  }
+  Object.assign(cam, { left: lo.x, right: hi.x, bottom: lo.y, top: hi.y, near: Math.max(0.5, -hi.z - 20), far: -lo.z + 20 });
+  cam.updateProjectionMatrix();
+  shadowDirty();
+}
+fitShadow();
+
+// ---- surroundings: terrain, satellite ground, sky, neighbouring buildings ----------------------------------------
+// Keyless version. Imagery: Esri World Imagery tiles are fetched at runtime and each tile is placed from its own corner coordinates
+// through work/<id>/model/context.json (origin lat/lon of model (0,0) + rotation, from tools/context_fetch.py). Layers z17 / z18 / z19
+// (Vantor, 0.34 m, 2026) and z21 near the building (UC Berkeley 2016 orthophoto, 6 cm; z20 is skipped: it is another Vantor capture at
+// 0.31 m with no extra detail, and z22 is z21 upsampled; checked against the service's own resolution metadata layers).
+// Terrain: work/<id>/model/terrain.json + terrain.bin (tools/terrain_fetch.py, USGS 3DEP lidar bare earth, 1 m, NAVD88). When present,
+// every imagery tile is a grid mesh that follows the terrain, neighbour masses stand on it, and the terrain is cut under the building's
+// own footprint; the elevation of model y = 0 is an estimate stored in terrain.json (placement.y0M, or manualOverrideM when set).
+// Without terrain.json the ground is the old flat plane. Neighbours are OSM footprints extruded to OSM height / levels (3.5 m per level)
+// or 10 m, drawn as light masses with a roof tone and a faint storey-band hint.
+//
+// FUTURE HOOK (not active): Google Photorealistic 3D Tiles. When buildings.json gets a `tilesKey` for a building, the 3DTilesRendererJS
+// library (NASA-AMMOS/3DTilesRendererJS, GoogleCloudAuth + GLTF plugins, root https://tile.googleapis.com/v1/3dtiles/root.json?key=...)
+// would be placed with the same origin / rotation as below, the Esri tiles, terrain and neighbour masses would be hidden, and the
+// attribution text would switch to Google's. Not implemented and no dependency is loaded; with a key present we only log a note.
+// What the owner would have to do (none of it is done here, no key exists):
+//   1. In Google Cloud Console create (or pick) a project with billing enabled and enable the "Map Tiles API"
+//      (Maps Platform > APIs & Services > Library > Map Tiles API). That one API serves the Photorealistic 3D Tiles root.json.
+//   2. Create an API key (APIs & Services > Credentials). Restrict it: "API restrictions" = Map Tiles API only, and "Application
+//      restrictions" = HTTP referrers (web sites) listing only the sites that host this viewer (for local use
+//      http://localhost:8796/* and the published origin). An unrestricted key in a static page can be copied and billed.
+//   3. Put it in buildings.json as "tilesKey" for that building, and show Google's attribution (the tiles' copyright strings from the
+//      glTF asset, plus the Google logo) whenever the tiles are drawn; Google's terms forbid caching or removing it.
+//   4. Add the loader (3DTilesRendererJS) and hide the Esri tiles / terrain / masses while the Google tiles are on.
+// Ground style: 'map' (default) or 'photo'. Two tile sources, chosen with the left-panel switch, ?ground=map|photo, remembered in localStorage.
+// Map: the CARTO basemaps (voyager_nolabels, keyless before) now answer every tile with a 256 px "API KEY REQUIRED" placeholder, so the map
+// ground is Esri's own keyless street tiles: World_Topo_Map (pale lilac ground, grey building footprints, green parks) from z18 to z19, the
+// last zoom it really serves here (z20+ returns a "map data not yet available" tile), and Canvas/World_Light_Gray_Base (no labels at all, but
+// only up to z16) for the wide ring. The labelled Topo / Street tiles at z17 and below print street names on the ground, so they are not used.
+// Photo: Esri World Imagery as before.
+const ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services/';
+const esriUrl = svc => (z, x, y) => `${ESRI}${svc}/MapServer/tile/${z}/${y}/${x}`;
+const GROUND_STYLES = {
+  photo: { label: 'Photo', fineZ: 21, gain: 1.12, calm: true, base: 0x7e8776, apronTint: [0.50, 0.53, 0.46], far: 0x7e8776,
+    layers: isPhone ? [{ z: 17, r: 330 }, { z: 18, r: 170 }, { z: 19, r: 85 }, { z: 21, r: 45 }] : [{ z: 17, r: 450 }, { z: 18, r: 230 }, { z: 19, r: 115 }, { z: 21, r: 100 }],
+    url: esriUrl('World_Imagery') },
+  map: { label: 'Map', fineZ: 99, gain: 1.0, calm: false, base: 0xe3dfd6, apronTint: [0.89, 0.875, 0.84], far: 0xe3dfd6,
+    layers: params.get('mapdetail') === '1' ? [{ z: 16, r: isPhone ? 700 : 1000, u: 'gray' }, { z: 19, r: isPhone ? 140 : 230, u: 'topo' }]  // &mapdetail=1: sharp Topo near, but street names are baked in
+      : [{ z: 16, r: isPhone ? 700 : 1000, u: 'gray' }],
+    urls: { gray: esriUrl('Canvas/World_Light_Gray_Base'), topo: esriUrl('World_Topo_Map') } }
+};
+const groundKey = 'viewer.groundStyle';
+const normGround = v => (v === 'photo' || v === 'map' ? v : null);
+function initialGround() {
+  const q = normGround(params.get('ground'));
+  let saved = null;
+  try { saved = normGround(localStorage.getItem(groundKey)); if (q) localStorage.setItem(groundKey, q); } catch (e) { /* storage blocked */ }
+  return q || saved || 'map';
+}
+let TILE_LAYERS = [], TILE_URL = null, FINE_Z = 21, TILE_GAIN = 1.12, GROUND = GROUND_STYLES.map;
+function applyGroundConfig(style) {
+  GROUND = GROUND_STYLES[style];
+  TILE_LAYERS = GROUND.layers.map(L => ({ ...L }));
+  if (campusMode) for (const L of TILE_LAYERS) if (L.z >= 19 && L.r < 400) L.r = Math.round(L.r * 1.6);  // the campus spans ~250 m: finer layers reach every building
+  TILE_URL = (z, x, y, L) => (GROUND.url || GROUND.urls[L.u])(z, x, y);
+  FINE_Z = GROUND.fineZ; TILE_GAIN = GROUND.gain;
+}
+const TILE_SPACING = { 16: 14, 17: 8, 18: 5, 19: 3, 20: 2.5, 21: 1.5 };  // terrain mesh spacing per tile layer, metres (x1.8 on phones)
+const TILE_LIFT = { 16: 0, 17: 0, 18: 0.015, 19: 0.03, 20: 0.045, 21: 0.06 };  // finer layers ride a few cm higher so the polygon offset never loses a tie on slopes
+const FEATHER_START = 0.78;  // the finest layer fades out over the last 22 % of its radius onto the layer below
+const FOG = new THREE.Fog(0xc9d8e8, 350, 2200);
+const ctx = { available: false, data: null, on: true, autoOff: false, prev: true, started: false, tilesTotal: 0, tilesLoaded: 0, tilesFailed: 0,
+  neighbours: 0, group: new THREE.Group(), tileGroup: new THREE.Group(), dyn: new THREE.Group(), centre: new THREE.Vector2(), rot: 0, loaded: [], groundStyle: 'map', gen: 0 };
+ctx.groundStyle = initialGround();
+applyGroundConfig(ctx.groundStyle);
+ctx.group.add(ctx.tileGroup, ctx.dyn);
+ctx.group.visible = false;
+scene.add(ctx.group);
+// terrain state: h = scene-y heights (elevation - y0) on the file's grid, row-major, rows z increasing
+const terr = { available: false, on: false, data: null, nx: 0, nz: 0, x0: 0, z0: 0, sp: 1, h: null, y0: 0, y0src: '', footprint: null, fpBox: null,
+  cutY: 0, minY: 0, maxY: 0, sitePrev: null };
+const imgU = { uPx: { value: 900 }, uStyle: { value: 1 } };  // shared uniforms of the imagery shader (pixels per metre at distance 1, calm-ground blend on/off)
+imgUpdate = () => { imgU.uPx.value = renderer.domElement.height / (2 * Math.tan(camera.fov * Math.PI / 360)); };
+function mdeg(lat) { const r = lat * Math.PI / 180; return [111132.92 - 559.82 * Math.cos(2 * r) + 1.175 * Math.cos(4 * r), 111412.84 * Math.cos(r) - 93.5 * Math.cos(3 * r)]; }
+function llToSceneOf(o, th, lat, lon) {  // same transform as context_fetch.py (model x = east of the survey grid, scene z = -north)
+  const [mlat, mlon] = mdeg(o.lat), e = (lon - o.lon) * mlon, n = (lat - o.lat) * mlat;
+  const x = e * Math.cos(th) + n * Math.sin(th), y = -e * Math.sin(th) + n * Math.cos(th);
+  return [x, -y];
+}
+function sceneToLLOf(o, th, x, z) {
+  const [mlat, mlon] = mdeg(o.lat), y = -z;
+  const e = x * Math.cos(th) - y * Math.sin(th), n = x * Math.sin(th) + y * Math.cos(th);
+  return [o.lat + n / mlat, o.lon + e / mlon];
+}
+const llToScene = (lat, lon) => llToSceneOf(ctx.data.origin, ctx.rot, lat, lon);
+const sceneToLL = (x, z) => sceneToLLOf(ctx.data.origin, ctx.rot, x, z);
+const tileLon = (x, z) => x / 2 ** z * 360 - 180;
+const tileLat = (y, z) => { const n = Math.PI - 2 * Math.PI * y / 2 ** z; return 180 / Math.PI * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n))); };
+const sstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+
+// ---- terrain model: height lookups -------------------------------------------------------------------------
+function terrRaw(x, z) {  // bare-earth height (scene y), bilinear; clamps at the grid edge
+  const n = terr.nx, fx = (x - terr.x0) / terr.sp, fz = (z - terr.z0) / terr.sp;
+  const i0 = Math.max(0, Math.min(n - 2, Math.floor(fx))), j0 = Math.max(0, Math.min(terr.nz - 2, Math.floor(fz)));
+  const tx = Math.min(1, Math.max(0, fx - i0)), tz = Math.min(1, Math.max(0, fz - j0)), H = terr.h, a = j0 * n + i0;
+  return H[a] * (1 - tx) * (1 - tz) + H[a + 1] * tx * (1 - tz) + H[a + n] * (1 - tx) * tz + H[a + n + 1] * tx * tz;
+}
+function inRing(x, z, ring) {
+  let c = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, zi] = ring[i], [xj, zj] = ring[j];
+    if ((zi > z) !== (zj > z) && x < (xj - xi) * (z - zi) / (zj - zi) + xi) c = !c;
+  }
+  return c;
+}
+const terrSurf = terrRaw;  // ground surface as drawn. The building's own footprint is not lowered here: it is cut out per pixel (holeCut)
+// Footprint hole: the ground meshes (imagery tiles, plain base, shadow receiver) discard the pixels that lie inside the building's own
+// footprint, read from a small mask texture. A per-vertex cut followed the mesh grid and left a sawtooth edge along the walls.
+const HOLE_INSET = 0.3;  // metres the hole stays inside the footprint, so the ground runs into the wall instead of stopping short of it
+const holeU = { uHole: { value: null }, uHoleBox: { value: new THREE.Vector4(0, 0, 0, 0) } };
+function buildHoleMask() {
+  const fp = terr.footprint, b = terr.fpBox;
+  if (!fp || !b) return;
+  const pad = 2, x0 = b[0] - pad, z0 = b[2] - pad, w = b[1] - b[0] + 2 * pad, h = b[3] - b[2] + 2 * pad;
+  const ppm = Math.min(10, 2048 / Math.max(w, h));  // 10 px per metre, fewer for a footprint longer than 205 m
+  const cv = document.createElement('canvas');
+  cv.width = Math.ceil(w * ppm); cv.height = Math.ceil(h * ppm);
+  const c = cv.getContext('2d');
+  c.fillStyle = '#000'; c.fillRect(0, 0, cv.width, cv.height);
+  c.beginPath();
+  fp.forEach(([x, z], i) => { const px = (x - x0) * ppm, py = (z - z0) * ppm; if (i) c.lineTo(px, py); else c.moveTo(px, py); });
+  c.closePath();
+  c.fillStyle = '#fff'; c.fill();
+  c.strokeStyle = '#000'; c.lineWidth = 2 * HOLE_INSET * ppm; c.lineJoin = 'miter'; c.stroke();  // black outline = inset
+  const tex = new THREE.CanvasTexture(cv);
+  tex.flipY = false; tex.generateMipmaps = false; tex.minFilter = tex.magFilter = THREE.LinearFilter; tex.colorSpace = THREE.NoColorSpace;
+  holeU.uHole.value = tex;
+  holeU.uHoleBox.value.set(x0, z0, 1 / (cv.width / ppm), 1 / (cv.height / ppm));
+}
+const holeActive = () => terr.on && !!holeU.uHole.value;
+function holeCut(sh) {  // call inside onBeforeCompile of a ground material whose mesh has an identity matrix (position = scene metres)
+  if (!holeActive()) return;
+  sh.uniforms.uHole = holeU.uHole; sh.uniforms.uHoleBox = holeU.uHoleBox;
+  sh.vertexShader = 'varying vec2 vHoleXZ;\n' + sh.vertexShader.replace('void main() {', 'void main() {\n  vHoleXZ = position.xz;');
+  sh.fragmentShader = 'varying vec2 vHoleXZ;\nuniform sampler2D uHole;\nuniform vec4 uHoleBox;\n' + sh.fragmentShader.replace('void main() {',
+    'void main() {\n  vec2 hUv = (vHoleXZ - uHoleBox.xy) * uHoleBox.zw;\n  if (hUv.x > 0.0 && hUv.x < 1.0 && hUv.y > 0.0 && hUv.y < 1.0 && texture2D(uHole, hUv).r > 0.5) discard;');
+}
+function holeMaterial(mat, key) {  // a stock material with the footprint hole
+  mat.onBeforeCompile = holeCut;
+  mat.customProgramCacheKey = () => key + (holeActive() ? '-hole' : '');
+  return mat;
+}
+terrainLow = (x, z) => (terr.on ? terrRaw(x, z) : Infinity);
+groundClamp = () => {
+  if (!terr.on || !ctx.available || !ctx.on || walk.active) return;
+  const y = terrSurf(camera.position.x, camera.position.z) + 0.6;
+  if (camera.position.y < y) camera.position.y = y;
+};
+const nearFootprint = (xs, zs, m) => terr.fpBox && Math.max(...xs) > terr.fpBox[0] - m && Math.min(...xs) < terr.fpBox[1] + m && Math.max(...zs) > terr.fpBox[2] - m && Math.min(...zs) < terr.fpBox[3] + m;
+const groundAt = (x, z) => (terr.on ? terrSurf(x, z) : groundY);
+async function loadTerrain() {  // terrain.json + terrain.bin from tools/terrain_fetch.py; the viewer works without them (flat ground)
+  if (entry.terrain === false) return;
+  const url = rel(typeof entry.terrain === 'string' ? entry.terrain : 'terrain.json');
+  const tj = await fetchJson(url, true);
+  if (!tj || !tj.grid || !tj.grid.nx) return;
+  const g = tj.grid, p = tj.placement || {};
+  const y0 = Number.isFinite(p.manualOverrideM) ? p.manualOverrideM : p.y0M;
+  if (!Number.isFinite(y0)) { console.warn('terrain.json has no placement.y0M; terrain not used'); return; }
+  const r = await fetch(new URL(g.file || 'terrain.bin', url).href);
+  if (!r.ok) { console.warn('terrain.bin not found; terrain not used'); return; }
+  const dv = new DataView(await r.arrayBuffer());
+  const n = g.nx * g.nz;
+  if (dv.byteLength !== n * 2) { console.warn('terrain.bin has the wrong size; terrain not used'); return; }
+  const H = new Float32Array(n), k = (g.zMax - g.zMin) / 65535;
+  let lo = Infinity, hi = -Infinity;
+  for (let i = 0; i < n; i++) { const v = g.zMin + dv.getUint16(i * 2, true) * k - y0; H[i] = v; if (v < lo) lo = v; if (v > hi) hi = v; }
+  {  // lidar bare earth is lumpy by a few decimetres on paving; one gentle [1 2 1] pass each way calms the drawn surface (placement used the raw grid)
+    const T = new Float32Array(n), nx = g.nx, nz = g.nz;
+    for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) { const a = j * nx + i; T[a] = (H[j * nx + Math.max(0, i - 1)] + 2 * H[a] + H[j * nx + Math.min(nx - 1, i + 1)]) / 4; }
+    for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) { const a = j * nx + i; H[a] = (T[Math.max(0, j - 1) * nx + i] + 2 * T[a] + T[Math.min(nz - 1, j + 1) * nx + i]) / 4; }
+  }
+  Object.assign(terr, { available: true, data: tj, nx: g.nx, nz: g.nz, x0: g.x0, z0: g.z0, sp: g.spacingM, h: H, y0, minY: lo, maxY: hi,
+    y0src: Number.isFinite(p.manualOverrideM) ? 'manual override' : 'estimate (' + (p.status || 'not surveyed') + ')' });
+  const fp = tj.footprint;
+  if (Array.isArray(fp) && fp.length > 2) {
+    terr.footprint = fp;
+    terr.fpBox = [Math.min(...fp.map(q => q[0])), Math.max(...fp.map(q => q[0])), Math.min(...fp.map(q => q[1])), Math.max(...fp.map(q => q[1]))];
+  }
+  terr.on = true;
+  buildHoleMask();
+}
+
+// ---- imagery tiles -----------------------------------------------------------------------------------------
+function tilesToLoad() {  // coarse tiles are skipped where finer tiles already cover them
+  if (drawing()) { groundPrepare(); return patchesToLoad(); }
+  const [clat, clon] = sceneToLL(ctx.centre.x, ctx.centre.y);
+  const out = [];
+  let finer = new Set();
+  for (const L of [...TILE_LAYERS].sort((a, b) => b.z - a.z)) {
+    const n = 2 ** L.z, [mlat, mlon] = mdeg(clat);
+    const x0 = Math.floor((clon - L.r / mlon + 180) / 360 * n), x1 = Math.floor((clon + L.r / mlon + 180) / 360 * n);
+    const ty = lat => Math.floor((1 - Math.log(Math.tan(lat * Math.PI / 180) + 1 / Math.cos(lat * Math.PI / 180)) / Math.PI) / 2 * n);
+    const y0 = ty(clat + L.r / mlat), y1 = ty(clat - L.r / mlat);
+    const here = new Set();
+    for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) {
+      const cx = (tileLon(x, L.z) + tileLon(x + 1, L.z)) / 2, cy = (tileLat(y, L.z) + tileLat(y + 1, L.z)) / 2;
+      const d = Math.hypot((cx - clon) * mlon, (cy - clat) * mlat), half = 156543.03 * Math.cos(clat * Math.PI / 180) / n * 128;
+      if (d > L.r + half * 0.4) continue;
+      const covered = finer.has(`${2 * x},${2 * y}`) && finer.has(`${2 * x + 1},${2 * y}`) && finer.has(`${2 * x},${2 * y + 1}`) && finer.has(`${2 * x + 1},${2 * y + 1}`);
+      here.add(`${x},${y}`);
+      if (!covered) out.push({ z: L.z, x, y, d, layer: L.z, r: L.r, u: L.u });
+    }
+    finer = here;
+  }
+  return out.sort((a, b) => a.d - b.d);
+}
+function tileGeometry(t) {  // one imagery tile as a grid draped on the terrain (a single quad on the flat ground)
+  const P = t.patch;  // a self-drawn ground patch: scene-metre square, canvas with pad metres around it
+  const corner = P ? [[P.x0, P.z0], [P.x0 + P.s, P.z0], [P.x0, P.z0 + P.s], [P.x0 + P.s, P.z0 + P.s]]
+    : [[t.x, t.y], [t.x + 1, t.y], [t.x, t.y + 1], [t.x + 1, t.y + 1]].map(([tx, ty]) => llToScene(tileLat(ty, t.z), tileLon(tx, t.z)));  // NW NE SW SE
+  const sizeM = Math.hypot(corner[1][0] - corner[0][0], corner[1][1] - corner[0][1]);
+  const pu = P ? P.pad / (P.s + 2 * P.pad) : 0;
+  const fine = t.z >= FINE_Z;
+  let seg = 1;
+  if (terr.on) {
+    let sp = (TILE_SPACING[t.z] || 6) * (isPhone ? 1.8 : 1);
+    if ((fine || (!GROUND.calm && t.z >= 19)) && nearFootprint(corner.map(c => c[0]), corner.map(c => c[1]), 12)) sp = isPhone ? 1 : 0.5;  // fine mesh where the footprint cut meets the ground
+    seg = Math.max(2, Math.min(64, Math.ceil(sizeM / sp)));
+  }
+  if (fine) seg = Math.max(seg, 8);  // vertex alpha needs vertices to fade over
+  const n = seg + 1, pos = new Float32Array(n * n * 3), uv = new Float32Array(n * n * 2), nor = new Float32Array(n * n * 3);
+  const col = fine ? new Float32Array(n * n * 4) : null, lift = terr.on ? (TILE_LIFT[t.z] || 0) : 0;
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const u = i / seg, v = j / seg, k = j * n + i;
+    const x = (1 - v) * ((1 - u) * corner[0][0] + u * corner[1][0]) + v * ((1 - u) * corner[2][0] + u * corner[3][0]);
+    const z = (1 - v) * ((1 - u) * corner[0][1] + u * corner[1][1]) + v * ((1 - u) * corner[2][1] + u * corner[3][1]);
+    pos[k * 3] = x; pos[k * 3 + 1] = groundAt(x, z) + lift; pos[k * 3 + 2] = z;
+    uv[k * 2] = pu + (1 - 2 * pu) * u; uv[k * 2 + 1] = 1 - (pu + (1 - 2 * pu) * v);
+    if (terr.on) {
+      const dx = terrSurf(x + 1, z) - terrSurf(x - 1, z), dz = terrSurf(x, z + 1) - terrSurf(x, z - 1), l = Math.hypot(dx / 2, 1, dz / 2);
+      nor[k * 3] = -dx / 2 / l; nor[k * 3 + 1] = 1 / l; nor[k * 3 + 2] = -dz / 2 / l;
+    } else nor[k * 3 + 1] = 1;
+    if (col) {
+      col[k * 4] = col[k * 4 + 1] = col[k * 4 + 2] = 1;
+      col[k * 4 + 3] = 1 - sstep(FEATHER_START * t.r, t.r, Math.hypot(x - ctx.centre.x, z - ctx.centre.y));
+    }
+  }
+  const idx = new Uint32Array(seg * seg * 6);
+  let q = 0;
+  for (let j = 0; j < seg; j++) for (let i = 0; i < seg; i++) { const a = j * n + i, b = a + 1, c = a + n, d = c + 1; idx.set([a, c, b, b, c, d], q); q += 6; }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));  // needed by the AO normal pass
+  if (col) g.setAttribute('color', new THREE.BufferAttribute(col, 4));
+  g.setIndex(new THREE.BufferAttribute(idx, 1));
+  return { geometry: g, sizeM };
+}
+// ---- self-drawn map ground (map style, needs ground.json from tools/ground_fetch.py) --------------------------------------------
+// OSM roads, paths, parking, lawns, wood, water and the building footprints (from context.json) are drawn onto canvas textures in scene
+// metres, with a text-free calm palette, and draped on the terrain like the photo tiles. Three nested levels of square patches:
+//   near  64 m patches, 3 x 3 around the building (5 x 5 in the campus view), 12 px/m (8 px/m campus): sharp at eye level
+//   mid  192 m patches, 3 x 3, 3.5 px/m
+//   far  one 1040 m patch, 1 px/m
+// Phones render at 0.6 x the resolution. Patches carry a few metres of padding so mip levels and edges show no seams, and a coarser
+// patch is skipped where the finer level covers it completely. Fixed around the building: no re-rendering while the camera moves.
+const GP = { base: '#e6e1d8', paving: '#ece7dd', parking: '#d9d5ce', grass: '#cfdcb8', garden: '#c8dab2', pitch: '#c0d8ac', wood: '#a8c398', scrub: '#bccfa4',
+  sand: '#eadfc6', water: '#a9c4d9', building: '#d6d0c6', buildingEdge: '#c3bcb0', road: '#cdcbca', roadEdge: '#b8b5b2', path: '#f3efe6', pathEdge: '#ddd7cb',
+  steps: '#e6dfd2', cycleway: '#eadfce', track: '#e1d7c3', waterway: '#a9c4d9' };
+const ROAD_ORDER = ['service', 'living_street', 'unclassified', 'residential', 'road', 'tertiary', 'secondary', 'primary', 'trunk', 'motorway'];
+const AREA_ORDER = ['paving', 'parking', 'sand', 'grass', 'garden', 'pitch', 'scrub', 'wood', 'water'];
+const DRAW_LEVELS = [
+  { name: 'far', z: 16, s: 1040, n: 1, ppm: 1, pad: 4 },
+  { name: 'mid', z: 18, s: 192, n: 3, ppm: 3.5, pad: 3 },
+  { name: 'near', z: 20, s: 64, n: campusMode ? 5 : 3, ppm: campusMode ? 8 : 12, pad: 2 }
+];
+const drawing = () => GROUND === GROUND_STYLES.map && !!ctx.groundData;
+function groundPrepare() {  // bounding boxes, once
+  const g = ctx.groundData;
+  if (g.prepared) return;
+  const bb = pts => { let a = 1e9, b = 1e9, c = -1e9, d = -1e9; for (const q of pts) { if (q[0] < a) a = q[0]; if (q[0] > c) c = q[0]; if (q[1] < b) b = q[1]; if (q[1] > d) d = q[1]; } return [a, b, c, d]; };
+  for (const e of [...(g.roads || []), ...(g.paths || []), ...(g.waterways || [])]) e.bb = bb(e.p);
+  for (const a of g.areas || []) a.bb = bb(a.r[0]);
+  g.prepared = true;
+}
+function patchesToLoad() {
+  const out = [], sc = isPhone ? 0.6 : 1;
+  let finer = null;  // rect covered by the finer level
+  for (const L of [...DRAW_LEVELS].reverse()) {
+    const half = L.n * L.s / 2, x0 = ctx.centre.x - half, z0 = ctx.centre.y - half;
+    const rect = [x0, z0, x0 + L.n * L.s, z0 + L.n * L.s];
+    for (let i = 0; i < L.n; i++) for (let j = 0; j < L.n; j++) {
+      const px = x0 + i * L.s, pz = z0 + j * L.s;
+      if (finer && px >= finer[0] - 1e-6 && pz >= finer[1] - 1e-6 && px + L.s <= finer[2] + 1e-6 && pz + L.s <= finer[3] + 1e-6) continue;
+      const d = Math.hypot(px + L.s / 2 - ctx.centre.x, pz + L.s / 2 - ctx.centre.y);
+      out.push({ z: L.z, x: i, y: j, d, layer: L.z, r: half, cut: finer && [finer[0] + 0.4, finer[1] + 0.4, finer[2] - 0.4, finer[3] - 0.4], patch: { x0: px, z0: pz, s: L.s, pad: L.pad, ppm: L.ppm * sc } });
+    }
+    finer = rect;
+  }
+  return out.sort((a, b) => a.d - b.d);
+}
+function renderPatch(P) {
+  const g = ctx.groundData, w = Math.ceil((P.s + 2 * P.pad) * P.ppm);
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = w;
+  const c = cv.getContext('2d'), k = w / (P.s + 2 * P.pad);
+  c.setTransform(k, 0, 0, k, -(P.x0 - P.pad) * k, -(P.z0 - P.pad) * k);
+  const lo = [P.x0 - P.pad - 3, P.z0 - P.pad - 3, P.x0 + P.s + P.pad + 3, P.z0 + P.s + P.pad + 3];
+  const hit = bb => bb[2] >= lo[0] && bb[0] <= lo[2] && bb[3] >= lo[1] && bb[1] <= lo[3];
+  c.fillStyle = GP.base; c.fillRect(lo[0] - 10, lo[1] - 10, lo[2] - lo[0] + 20, lo[3] - lo[1] + 20);
+  const trace = pts => { c.moveTo(pts[0][0], pts[0][1]); for (let i = 1; i < pts.length; i++) c.lineTo(pts[i][0], pts[i][1]); };
+  const fillRings = (rings, col) => { c.beginPath(); for (const r of rings) { trace(r); c.closePath(); } c.fillStyle = col; c.fill('evenodd'); };
+  for (const kind of AREA_ORDER) for (const a of g.areas || []) if (a.k === kind && hit(a.bb)) fillRings(a.r, GP[kind] || GP.base);
+  // building footprints (target + neighbours of context.json): a shade darker than paving, under the 3D masses
+  const bd = ctx.data;
+  const rings = [];
+  if (bd.target && bd.target.ring) rings.push(bd.target.ring);
+  for (const n of bd.neighbours || []) if (n.ring) rings.push(n.ring);
+  c.lineJoin = 'round';
+  for (const r of rings) {
+    let a = 1e9, b = 1e9, cc = -1e9, d = -1e9;
+    for (const q of r) { a = Math.min(a, q[0]); cc = Math.max(cc, q[0]); b = Math.min(b, q[1]); d = Math.max(d, q[1]); }
+    if (!hit([a, b, cc, d])) continue;
+    c.beginPath(); trace(r); c.closePath(); c.fillStyle = GP.building; c.fill(); c.lineWidth = 0.35; c.strokeStyle = GP.buildingEdge; c.stroke();
+  }
+  c.lineCap = 'round';
+  // water lines
+  for (const e of g.waterways || []) if (hit(e.bb)) { c.beginPath(); trace(e.p); c.lineWidth = e.w; c.strokeStyle = GP.waterway; c.stroke(); }
+  // paths: edge first then fill, narrow ones sharpened to at least ~1 px
+  const pathLayer = (cls, fill, edge) => {
+    const list = (g.paths || []).filter(e => e.c === cls && hit(e.bb));
+    if (!list.length) return;
+    for (const pass of [0, 1]) { c.beginPath(); let w = 0; for (const e of list) { trace(e.p); w = e.w; }
+      c.lineWidth = pass ? w : w + 0.3; c.strokeStyle = pass ? fill : edge;
+      // widths differ per way: stroke each separately when they do
+      if (list.some(e => e.w !== w)) { for (const e of list) { c.beginPath(); trace(e.p); c.lineWidth = pass ? e.w : e.w + 0.3; c.stroke(); } } else c.stroke(); }
+  };
+  for (const cls of ['track', 'cycleway', 'path', 'steps', 'footway', 'pedestrian']) pathLayer(cls, GP[cls] || GP.path, GP.pathEdge);
+  // roads: all casings (subtle edge line), then all fills, by class so the bigger road wins at junctions; bridges last
+  const roads = (g.roads || []).filter(e => hit(e.bb)).sort((x, y) => (x.b || 0) - (y.b || 0) || ROAD_ORDER.indexOf(x.c) - ROAD_ORDER.indexOf(y.c));
+  for (const pass of [0, 1]) for (const e of roads) { c.beginPath(); trace(e.p); c.lineWidth = pass ? e.w : e.w + 0.55; c.strokeStyle = pass ? GP.road : GP.roadEdge; c.stroke(); }
+  return cv;
+}
+// hillshade: the draped terrain normal against a fixed soft light, mild strength; flat ground stays exactly the palette colour
+const SHADE_L = [-0.45, 0.78, -0.4];
+function drawMaterial(tex, t) {
+  const k = 19 - t.z - 4;
+  const m = new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: k, polygonOffsetUnits: k });
+  m.onBeforeCompile = sh => {
+    if (t.cut) sh.uniforms.uCut = { value: new THREE.Vector4(...t.cut) };  // a coarser level does not draw under the finer one: no depth fights between differently tessellated meshes
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying float vShade;' + (t.cut ? '\nvarying vec2 vCutXZ;' : ''))
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\n  ${t.cut ? 'vCutXZ = position.xz;' : ''}\n  { vec3 L = normalize(vec3(${SHADE_L.join(',')})); vShade = dot(normalize(normal), L) / L.y; }`)
+      .replace('#include <project_vertex>', '#include <project_vertex>\n  vShade = 1.0 + (vShade - 1.0) * smoothstep(25.0, 110.0, length(mvPosition.xyz));  // lidar bumps would blotch the paving close up: relief only at a distance');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vShade;' + (t.cut ? '\nvarying vec2 vCutXZ;\nuniform vec4 uCut;' : ''))
+      .replace('#include <map_fragment>', (t.cut ? 'if (vCutXZ.x > uCut.x && vCutXZ.x < uCut.z && vCutXZ.y > uCut.y && vCutXZ.y < uCut.w) discard;\n' : '') + '#include <map_fragment>\n  diffuseColor.rgb *= clamp(1.0 + (vShade - 1.0) * 1.2, 0.9, 1.06);');
+    holeCut(sh);
+  };
+  m.customProgramCacheKey = () => 'imagery-draw-v2' + (t.cut ? '-cut' : '') + (holeActive() ? '-hole' : '');
+  return m;
+}
+// ---- trees (map style only): OSM natural=tree points and tree rows, simple low-poly instanced trees ----------------------------------------------
+function buildTrees() {
+  const g = ctx.groundData;
+  if (!g || !g.trees || !g.trees.length || GROUND.calm) { ctx.trees = 0; return; }  // photo style: the photograph already shows the real trees; OSM points would float beside them
+  const rings = [];
+  if (ctx.data.target && ctx.data.target.ring) rings.push(ctx.data.target.ring);
+  for (const n of ctx.data.neighbours || []) if (n.ring) rings.push(n.ring);
+  const boxes = rings.map(r => [Math.min(...r.map(q => q[0])), Math.max(...r.map(q => q[0])), Math.min(...r.map(q => q[1])), Math.max(...r.map(q => q[1]))]);
+  const inBuilding = (x, z) => rings.some((r, i) => x > boxes[i][0] && x < boxes[i][1] && z > boxes[i][2] && z < boxes[i][3] && inRing(x, z, r));
+  const list = g.trees.filter(t => !inBuilding(t[0], t[1]));
+  ctx.trees = list.length;
+  if (!list.length) return;
+  const col = (r, gr, b) => new THREE.Color().setRGB(r, gr, b, THREE.SRGBColorSpace);
+  const parts = [];
+  const paint = (geo, c) => { const n = geo.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) { a[i * 3] = c.r; a[i * 3 + 1] = c.g; a[i * 3 + 2] = c.b; } geo.setAttribute('color', new THREE.BufferAttribute(a, 3)); geo.deleteAttribute('uv'); return geo; };
+  const trunk = new THREE.CylinderGeometry(0.025, 0.04, 0.4, 5); trunk.translate(0, 0.2, 0);
+  const c1 = new THREE.IcosahedronGeometry(1, 1); c1.scale(0.36, 0.30, 0.36); c1.translate(0, 0.62, 0);
+  const c2 = new THREE.IcosahedronGeometry(1, 1); c2.scale(0.24, 0.20, 0.24); c2.translate(0.1, 0.86, 0.04);
+  const geo = mergeGeometries([paint(trunk.toNonIndexed(), col(0.36, 0.29, 0.23)), paint(c1, col(0.44, 0.56, 0.40)), paint(c2, col(0.49, 0.60, 0.43))], false);
+  geo.computeVertexNormals();
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0, flatShading: true, envMapIntensity: 0.8 });
+  const mesh = new THREE.InstancedMesh(geo, mat, list.length);
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), sc = new THREE.Vector3(), pos = new THREE.Vector3(), tint = new THREE.Color();
+  list.forEach((t, i) => {
+    const sd = t[2] / 255, h = t[3] > 2 ? t[3] : 6.5 + sd * 6.5;
+    q.setFromAxisAngle(up, sd * 12.9898 % 6.283);
+    sc.set(h * (0.9 + 0.25 * ((t[2] * 7) % 13) / 13), h, h * (0.9 + 0.25 * ((t[2] * 11) % 17) / 17));
+    pos.set(t[0], groundAt(t[0], t[1]) - 0.1, t[1]);
+    mesh.setMatrixAt(i, m4.compose(pos, q, sc));
+    tint.setRGB(0.86 + 0.24 * sd, 0.88 + 0.2 * ((t[2] * 5) % 11) / 11, 0.86 + 0.2 * ((t[2] * 3) % 7) / 7);
+    mesh.setColorAt(i, tint);
+  });
+  mesh.instanceMatrix.needsUpdate = true; mesh.instanceColor.needsUpdate = true;
+  mesh.castShadow = true; mesh.receiveShadow = false; mesh.frustumCulled = false;
+  mesh.userData.trees = true;
+  noAO.push(mesh);
+  ctx.dyn.add(mesh);
+}
+// Imagery is a photograph: sharp where it is minified, blurry where one texel covers several screen pixels (eye level, close orbit).
+// The shader turns the magnification into a calm ground instead of mush: a mip bias keeps only the colour blobs, then the colour is
+// pulled toward a soft desaturated, slightly darker tone; a mild distance haze does the same for far ground.
+function imageryMaterial(tex, t, sizeM) {
+  if (!GROUND.calm) return t.patch ? drawMaterial(tex, t) : mapMaterial(tex, t);
+  const k = 19 - t.z - 4;  // finer layers win the depth tie: polygon offset instead of heights, stable at any distance
+  const fine = t.z >= FINE_Z;
+  const m = new THREE.MeshBasicMaterial({ map: tex, color: new THREE.Color(TILE_GAIN, TILE_GAIN, TILE_GAIN), side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: k, polygonOffsetUnits: k,
+    vertexColors: fine, transparent: fine, depthWrite: !fine });
+  const texel = sizeM / 256;
+  m.onBeforeCompile = sh => {
+    sh.uniforms.uPx = imgU.uPx; sh.uniforms.uStyle = imgU.uStyle; sh.uniforms.uTexel = { value: texel };
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying float vDist, vSteep;\nvarying vec2 vXZ;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvXZ = position.xz; vDist = length(mvPosition.xyz); vSteep = 1.0 - clamp(normal.y, 0.0, 1.0);')
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vDist, vSteep;\nvarying vec2 vXZ;\nuniform float uPx, uStyle, uTexel;\nfloat h21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }\nfloat vnoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h21(i), h21(i + vec2(1.0, 0.0)), f.x), mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), f.x), f.y); }')
+      .replace('#include <map_fragment>', `
+#ifdef USE_MAP
+  float ppt = uPx * uTexel / max(vDist, 0.1);
+  float mag = smoothstep(2.0, 9.0, ppt) * uStyle;
+  float haze = smoothstep(260.0, 900.0, vDist) * 0.5 * uStyle;
+  float steep = smoothstep(0.30, 0.65, vSteep) * uStyle;  // a top-down photo smears on steep ground: calm it there too
+  vec4 sampledDiffuseColor = texture2D(map, vMapUv, max(mag, steep) * 3.5);
+  float lum = dot(sampledDiffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+  vec3 calm = mix(vec3(lum), sampledDiffuseColor.rgb, 0.45) * vec3(0.93, 0.95, 0.92);
+  sampledDiffuseColor.rgb = mix(sampledDiffuseColor.rgb, calm, clamp(max(max(mag, haze), steep), 0.0, 1.0));
+  float grain = vnoise(vXZ * 7.0) * 0.6 + vnoise(vXZ * 23.0) * 0.4 - 0.5;  // fine grain where a texel spans several pixels: reads as paving / ground texture, not blur
+  sampledDiffuseColor.rgb *= 1.0 + grain * 0.30 * mag * (1.0 - steep);
+  diffuseColor *= sampledDiffuseColor;
+#endif`);
+    holeCut(sh);
+  };
+  m.customProgramCacheKey = () => 'imagery-calm-v4' + (holeActive() ? '-hole' : '');
+  return m;
+}
+// Map tiles: flat cartographic colour. No calming, grain or mip bias (they exist to hide photo blur); the palette is eased slightly toward a
+// light neutral so the models stay the subject. sRGB in, linear blending, same footprint hole and depth ordering as the photo tiles.
+function mapMaterial(tex, t) {
+  const k = 19 - t.z - 4;
+  const m = new THREE.MeshBasicMaterial({ map: tex, color: new THREE.Color(TILE_GAIN, TILE_GAIN, TILE_GAIN), side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: k, polygonOffsetUnits: k });
+  m.onBeforeCompile = sh => {
+    sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', `
+#ifdef USE_MAP
+  vec4 sampledDiffuseColor = texture2D(map, vMapUv);
+  float lum = dot(sampledDiffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+  sampledDiffuseColor.rgb = mix(vec3(lum), sampledDiffuseColor.rgb, 0.78);
+  sampledDiffuseColor.rgb = mix(sampledDiffuseColor.rgb, vec3(0.74, 0.73, 0.74), 0.10);
+  diffuseColor *= sampledDiffuseColor;
+#endif`);
+    holeCut(sh);
+  };
+  m.customProgramCacheKey = () => 'imagery-map-v1' + (holeActive() ? '-hole' : '');
+  return m;
+}
+function addTile(t, tex) {
+  const { geometry, sizeM } = tileGeometry(t);
+  const mesh = new THREE.Mesh(geometry, imageryMaterial(tex, t, sizeM));
+  mesh.matrixAutoUpdate = false;
+  mesh.renderOrder = t.z >= FINE_Z ? 2 : 0;
+  mesh.userData.tile = `${t.z}/${t.x}/${t.y}`;
+  ctx.tileGroup.add(mesh);
+}
+function rebuildTiles() {  // terrain switched on / off: new geometry for the textures that are already loaded
+  for (const m of [...ctx.tileGroup.children]) { ctx.tileGroup.remove(m); m.geometry.dispose(); m.material.dispose(); }
+  for (const L of ctx.loaded) addTile(L.t, L.tex);
+}
+function startTiles() {
+  if (ctx.started || !ctx.available) return;
+  ctx.started = true;
+  const list = tilesToLoad();
+  ctx.tilesTotal = list.length;
+  if (list.length && list[0].patch) {  // self-drawn ground: render one canvas patch per tick (nearest first)
+    const gen = ctx.gen, aniso = renderer.capabilities.getMaxAnisotropy();
+    let i = 0;
+    const step = () => {
+      if (gen !== ctx.gen) return;
+      const t = list[i++], tex = new THREE.CanvasTexture(renderPatch(t.patch));
+      tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = aniso;
+      ctx.loaded.push({ t, tex }); addTile(t, tex); ctx.tilesLoaded++; requestRender();
+      if (i < list.length) setTimeout(step, 0); else onTilesDone();
+    };
+    step();
+    return;
+  }
+  const gen = ctx.gen;  // a switch of ground style while tiles are still loading: late arrivals are dropped
+  const loader = new THREE.TextureLoader();
+  loader.setCrossOrigin('anonymous');
+  const aniso = renderer.capabilities.getMaxAnisotropy();
+  let next = 0, active = 0;
+  const done = () => { active--; pump(); if (!active && next >= list.length) onTilesDone(); };
+  function pump() {
+    while (active < 8 && next < list.length) {
+      const t = list[next++];
+      active++;
+      loader.load(TILE_URL(t.z, t.x, t.y, t), tex => {
+        if (gen !== ctx.gen) { tex.dispose(); return; }
+        tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = aniso;  // mipmaps stay on (default); sRGB so blending and haze happen in linear light
+        ctx.loaded.push({ t, tex });
+        addTile(t, tex); ctx.tilesLoaded++; requestRender(); done();
+      }, undefined, () => { if (gen !== ctx.gen) return; ctx.tilesFailed++; done(); });
+    }
+  }
+  pump();
+  if (!list.length) onTilesDone();
+}
+function onTilesDone() {
+  syncAttribution();
+  requestRender();
+  if (!ctx.tilesLoaded && !drawing()) console.warn((GROUND === GROUND_STYLES.map ? 'Map' : 'Satellite') + ' tiles could not be loaded; showing the plain ground.');
+}
+function setGroundStyle(style) {  // 'map' | 'photo': drop the old tiles and textures, load the other source, repaint base / apron / far plane
+  style = normGround(style);
+  if (!style || style === ctx.groundStyle) return;
+  try { localStorage.setItem(groundKey, style); } catch (e) { /* storage blocked */ }
+  ctx.groundStyle = style;
+  applyGroundConfig(style);
+  ctx.gen++;
+  for (const m of [...ctx.tileGroup.children]) { ctx.tileGroup.remove(m); m.geometry.dispose(); m.material.dispose(); }
+  for (const L of ctx.loaded) L.tex.dispose();
+  ctx.loaded = []; ctx.started = false; ctx.tilesTotal = ctx.tilesLoaded = ctx.tilesFailed = 0;
+  if (ctx.available) rebuildDynamic();  // base and apron colours
+  if (ctx.available && ctx.group.visible) startTiles();
+  applyVisibility();
+  syncAttribution();
+  requestRender();
+}
+
+// ---- neighbouring buildings ----------------------------------------------------------------------------------
+const MASS_WALL = [0.69, 0.65, 0.59], MASS_ROOF = [0.47, 0.46, 0.44];  // sRGB; roofs a little darker and cooler than the walls
+function buildMasses() {
+  const geos = [], tmp = new THREE.Color(), edgeParts = [];
+  for (const n of ctx.data.neighbours || []) {
+    if (!n.ring || n.ring.length < 3 || nbShells.hides.has(n.id)) continue;  // drawn as a modelled shell instead (loadNeighbourShells)
+    let baseY = groundY, hgt = Math.max(2, n.heightM);
+    if (terr.on) {  // stand on the lowest terrain point under the footprint, so no box floats; the high side is simply buried
+      let lo = Infinity;
+      for (const [x, z] of n.ring) lo = Math.min(lo, terrRaw(x, z));
+      const xs = n.ring.map(p => p[0]), zs = n.ring.map(p => p[1]), x0 = Math.min(...xs), x1 = Math.max(...xs), z0 = Math.min(...zs), z1 = Math.max(...zs);
+      const st = Math.max(3, Math.sqrt((x1 - x0) * (z1 - z0)) / 12);
+      for (let x = x0; x <= x1; x += st) for (let z = z0; z <= z1; z += st) if (inRing(x, z, n.ring)) lo = Math.min(lo, terrRaw(x, z));
+      baseY = lo - 0.4; hgt += 0.4;
+    }
+    const g = new THREE.ExtrudeGeometry(new THREE.Shape(n.ring.map(p => new THREE.Vector2(p[0], -p[1]))), { depth: hgt, bevelEnabled: false });
+    g.rotateX(-Math.PI / 2);
+    g.translate(0, baseY, 0);
+    edgeParts.push(new THREE.EdgesGeometry(g, 30).attributes.position.array);
+    let hsh = 0; for (const ch of String(n.id)) hsh = (hsh * 31 + ch.charCodeAt(0)) >>> 0;
+    const v = 1 + ((hsh % 9) - 4) * 0.012;  // faint per-building variation, still clearly secondary
+    const pos = g.attributes.position, nrm = g.attributes.normal;
+    const col = new Float32Array(pos.count * 3), hAttr = new Float32Array(pos.count), bands = hgt >= 6.5;
+    for (let i = 0; i < pos.count; i++) {
+      const roof = nrm.getY(i) > 0.5, side = Math.abs(nrm.getY(i)) < 0.5, c = roof ? MASS_ROOF : MASS_WALL;
+      tmp.setRGB(c[0] * v, c[1] * v, c[2] * v, THREE.SRGBColorSpace);  // vertex colours are linear: convert from sRGB
+      col[i * 3] = tmp.r; col[i * 3 + 1] = tmp.g; col[i * 3 + 2] = tmp.b;
+      hAttr[i] = bands && side ? pos.getY(i) - baseY - 0.4 : -1;  // height above the building base, only on walls of buildings tall enough for storeys
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    g.setAttribute('aH', new THREE.BufferAttribute(hAttr, 1));
+    g.deleteAttribute('uv');
+    geos.push(g);
+  }
+  ctx.neighbours = geos.length;
+  if (!geos.length) return;
+  const merged = mergeGeometries(geos, false);
+  const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.92, metalness: 0, envMapIntensity: 1.0 });
+  mat.onBeforeCompile = sh => {  // faint horizontal window band per 3.5 m storey on the walls (hint only)
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aH;\nvarying float vH;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvH = aH;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vH;')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+  if (vH > 0.0) { float f = fract(vH / 3.5); float win = smoothstep(0.30, 0.36, f) - smoothstep(0.68, 0.74, f); diffuseColor.rgb *= 1.0 - 0.17 * win; }`);
+  };
+  mat.customProgramCacheKey = () => 'mass-bands-v1';
+  const mesh = new THREE.Mesh(merged, mat);
+  mesh.castShadow = true; mesh.receiveShadow = true; mesh.matrixAutoUpdate = false;
+  mesh.userData.masses = true;
+  ctx.dyn.add(mesh);
+  const eb = new Float32Array(edgeParts.reduce((a, p) => a + p.length, 0));
+  let o = 0; for (const p of edgeParts) { eb.set(p, o); o += p.length; }
+  const eg = new THREE.BufferGeometry(); eg.setAttribute('position', new THREE.BufferAttribute(eb, 3));
+  const el = new THREE.LineSegments(eg, new THREE.LineBasicMaterial({ color: 0x4b5563, transparent: true, opacity: 0.3, depthWrite: false }));
+  el.matrixAutoUpdate = false; el.frustumCulled = false;
+  el.userData.masses = true;
+  ctx.dyn.add(el);
+}
+function rebuildMasses() {  // masses only (the terrain base and shadow receiver do not change when a mass is swapped for a shell)
+  for (const o of [...ctx.dyn.children]) {
+    if (!o.userData.masses) continue;
+    ctx.dyn.remove(o); o.geometry.dispose(); o.material.dispose();
+  }
+  buildMasses();
+}
+
+// ---- modelled neighbours: exterior shells of the other registry buildings ---------------------------------------------
+// For every other buildings.json entry within context.json radiusM, <id>-shell.glb (tools/shell_extract.py: the exterior shell
+// nodes of that building's plan model, nothing else) is loaded after the first frame and placed through both context.json files:
+// neighbour model (x, z) -> lat/lon (its origin + rotation) -> this scene (llToScene); vertically by the difference of the two
+// terrain.json placements (y0 of the neighbour minus y0 of this building, manualOverrideM wins). Positions are not adjusted per
+// building: both footprint fits carry their own error (0.3-3.7 m RMS against OSM), so adjoining shells may overlap or leave a gap.
+// The grey OSM mass a shell replaces is found by footprint overlap: the neighbour's target ring (its OSM footprint), carried into
+// this scene the same way, against each ring in this building's neighbours list. Shells are context only: they live in ctx.group
+// (hidden with the surroundings: walk mode, one level soloed, shell off), are not in records (no picking, lists, counts or walk
+// collision) and cast / receive shadows. A missing shell file leaves the grey mass in place (console.info only).
+const nbShells = { group: new THREE.Group(), list: [], hides: new Set(), started: false, done: false };
+let onShellLoaded = null;  // set by the building-selection code (labels, pending selection)
+nbShells.group.name = 'neighbour-shells';
+ctx.group.add(nbShells.group);
+const NB_MASS_OVERLAP = 0.5;  // a mass is replaced when at least this share of its footprint lies inside the shell's footprint
+const ringArea = r => Math.abs(r.reduce((s, p, i) => { const q = r[(i + 1) % r.length]; return s + p[0] * q[1] - q[0] * p[1]; }, 0)) / 2;
+function ringOverlap(mass, shell) {  // share of the mass footprint inside the shell footprint, by point sampling (rings are non-convex)
+  const xs = mass.map(p => p[0]), zs = mass.map(p => p[1]), x0 = Math.min(...xs), x1 = Math.max(...xs), z0 = Math.min(...zs), z1 = Math.max(...zs);
+  const st = Math.max(0.25, Math.sqrt(Math.max(1, ringArea(mass))) / 40);
+  let n = 0, both = 0;
+  for (let x = x0 + st / 2; x < x1; x += st) for (let z = z0 + st / 2; z < z1; z += st) if (inRing(x, z, mass)) { n++; if (inRing(x, z, shell)) both++; }
+  return n ? both / n : 0;
+}
+function y0Of(tj) { const p = (tj && tj.placement) || {}; return Number.isFinite(p.manualOverrideM) ? p.manualOverrideM : Number.isFinite(p.y0M) ? p.y0M : null; }
+async function loadNeighbourShells() {
+  if (nbShells.started || !ctx.available || !ctx.data) return;
+  nbShells.started = true;
+  const radius = ctx.data.radiusM || 250;
+  let myY0 = terr.available ? terr.y0 : null;
+  if (myY0 == null && entry.terrain !== false) myY0 = y0Of(await fetchJson(rel(typeof entry.terrain === 'string' ? entry.terrain : 'terrain.json'), true).catch(() => null));
+  const aniso = renderer.capabilities.getMaxAnisotropy();
+  const one = async b => {
+    const t0 = performance.now();
+    const base = new URL(b.base || '', registryUrl), at = p => new URL(p, base).href;
+    const rec = { id: b.id, name: b.name, external: !!b.external, status: 'pending', hides: [] };
+    nbShells.list.push(rec);
+    const nd = b.context && await fetchJson(at(b.context), true).catch(() => null);
+    if (!nd || !nd.origin || !nd.target || !Array.isArray(nd.target.ring) || nd.target.ring.length < 3) { rec.status = 'no context.json'; return; }
+    const nth = (nd.rotationDeg || 0) * Math.PI / 180;
+    const map = (x, z) => { const [la, lo] = sceneToLLOf(nd.origin, nth, x, z); return llToScene(la, lo); };
+    const ring = nd.target.ring.map(p => map(p[0], p[1]));
+    const cx = ring.reduce((s, p) => s + p[0], 0) / ring.length, cz = ring.reduce((s, p) => s + p[1], 0) / ring.length;
+    rec.distM = +Math.hypot(cx - ctx.centre.x, cz - ctx.centre.y).toFixed(1);
+    rec.ring = ring; rec.ringCentre = [cx, cz];
+    if (rec.distM > radius) { rec.status = 'out of range'; return; }
+    const shellUrl = at(b.shell || `${b.id}-shell.glb`);
+    let g;
+    try { g = await shellLoader().loadAsync(shellUrl); } catch (e) {
+      rec.status = 'no shell file';
+      console.info(`neighbour shell for ${b.id} not loaded (${shellUrl}); keeping the grey mass. Run tools/shell_extract.py --building ${b.id}.`);
+      return;
+    }
+    const nbY0 = b.terrain === false ? null : y0Of(await fetchJson(at(typeof b.terrain === 'string' ? b.terrain : 'terrain.json'), true).catch(() => null));
+    rec.dyM = myY0 != null && nbY0 != null ? +(nbY0 - myY0).toFixed(3) : 0;
+    if (myY0 == null || nbY0 == null) console.info(`neighbour shell ${b.id}: no terrain placement for one of the two buildings; placed at the same L1 height`);
+    const o = map(0, 0), ex = map(100, 0), ez = map(0, 100);
+    const wrap = new THREE.Group();
+    wrap.name = 'neighbour:' + b.id;
+    wrap.userData.neighbourShell = b.id;
+    wrap.add(g.scene);
+    wrap.updateMatrixWorld(true);  // identity: edge lines below are taken in the wrapper's own frame
+    let meshes = 0;
+    const edgeParts = [], tmp = new THREE.Vector3();
+    let ts = performance.now();
+    const meshList = [];
+    g.scene.traverse(m => { if (m.isMesh) meshList.push(m); });
+    for (const m of meshList) {
+      meshes++;
+      m.castShadow = true; m.receiveShadow = true;
+      m.userData.neighbourShell = b.id;
+      for (const mt of Array.isArray(m.material) ? m.material : [m.material]) {
+        if (!mt || mt.userData.tuned) continue;
+        mt.userData.tuned = true;
+        mt.polygonOffset = true; mt.polygonOffsetFactor = 1; mt.polygonOffsetUnits = 1;
+        if (mt.map) mt.map.anisotropy = aniso;
+        if (/glass|glaz/i.test(mt.name || '')) {
+          mt.envMapIntensity = Math.max(mt.envMapIntensity ?? 1, 1.6);
+          if (mt.roughness != null && mt.roughness > 0.15) mt.roughness = 0.1;
+        }
+      }
+      if (b.external) continue;  // BIM detail (Grimes): crease lines of ~1M triangles would read as a wireframe and cost seconds
+      const eg = new THREE.EdgesGeometry(m.geometry, 35), p = eg.attributes.position, arr = new Float32Array(p.count * 3);
+      for (let i = 0; i < p.count; i++) { tmp.fromBufferAttribute(p, i).applyMatrix4(m.matrixWorld); arr[3 * i] = tmp.x; arr[3 * i + 1] = tmp.y; arr[3 * i + 2] = tmp.z; }
+      eg.dispose();
+      edgeParts.push(arr);
+      if (performance.now() - ts > 12) { await new Promise(res => setTimeout(res, 0)); ts = performance.now(); }
+    }
+    const eb = new Float32Array(edgeParts.reduce((a, q) => a + q.length, 0));
+    let k = 0; for (const q of edgeParts) { eb.set(q, k); k += q.length; }
+    const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.BufferAttribute(eb, 3));
+    const lines = new THREE.LineSegments(lg, nbEdgeMat);
+    lines.frustumCulled = false; lines.renderOrder = 2; lines.visible = rs.edges;
+    wrap.add(lines);
+    // model -> scene: columns are the images of the neighbour's +x and +z axes (an affine map; scale differs from 1 by < 1e-5)
+    wrap.matrix.set((ex[0] - o[0]) / 100, 0, (ez[0] - o[0]) / 100, o[0], 0, 1, 0, rec.dyM, (ex[1] - o[1]) / 100, 0, (ez[1] - o[1]) / 100, o[1], 0, 0, 0, 1);
+    wrap.matrixAutoUpdate = false;
+    wrap.updateMatrixWorld(true);
+    wrap.traverse(c => { c.matrixAutoUpdate = false; });
+    nbShells.group.add(wrap);
+    if (/footprint/.test(params.get('debug') || '')) {  // debug: the neighbour's own OSM outline as placed here (green), shell hidden with debug=footprint-noshell
+      const pts = ring.concat([ring[0]]).map(q => new THREE.Vector3(q[0], groundAt(q[0], q[1]) + 0.4, q[1]));
+      const ln = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: 0x00ff66, depthTest: false }));
+      ln.renderOrder = 10; ln.matrixAutoUpdate = false; ctx.group.add(ln);
+      if (/noshell/.test(params.get('debug'))) wrap.visible = false;
+    }
+    rec.meshList = meshList;
+    rec.bbox = new THREE.Box3();
+    for (const m of meshList) rec.bbox.expandByObject(m);
+    Object.assign(rec, { status: 'loaded', meshes, edges: lines, wrap, rotDeg: +(Math.atan2(-(ex[1] - o[1]), ex[0] - o[0]) * 180 / Math.PI).toFixed(4), offset: [+o[0].toFixed(2), +o[1].toFixed(2)] });
+    for (const n of ctx.data.neighbours || []) {
+      if (!n.ring || n.ring.length < 3) continue;
+      const ov = ringOverlap(n.ring, ring);
+      if (ov >= NB_MASS_OVERLAP) { nbShells.hides.add(n.id); rec.hides.push({ id: n.id, name: n.name || null, overlap: +ov.toFixed(3), sameOsmWay: n.id === nd.target.osmId }); }
+    }
+    rebuildMasses();
+    if (onShellLoaded) onShellLoaded(rec);
+    rec.ms = Math.round(performance.now() - t0); rec.atMs = Math.round(performance.now());  // own load time; time since page start
+    shadowDirty();
+    requestRender();
+  };
+  await Promise.all(registry.buildings.filter(b => b.id !== entry.id && b.shell !== false).map(b => one(b).catch(e => {
+    console.info('neighbour shell for', b.id, 'not used:', e && e.message);
+  })));
+  nbShells.done = true;
+}
+
+// ---- terrain helpers: base under the imagery, far apron, shadow receiver ---------------------------------------------
+function gridMesh(x0, x1, z0, z1, step, yFn, mat) {
+  const nx = Math.max(2, Math.round((x1 - x0) / step) + 1), nz = Math.max(2, Math.round((z1 - z0) / step) + 1);
+  const pos = new Float32Array(nx * nz * 3), nor = new Float32Array(nx * nz * 3), idx = new Uint32Array((nx - 1) * (nz - 1) * 6);
+  for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+    const x = x0 + (x1 - x0) * i / (nx - 1), z = z0 + (z1 - z0) * j / (nz - 1), k = j * nx + i;
+    pos[k * 3] = x; pos[k * 3 + 1] = yFn(x, z); pos[k * 3 + 2] = z; nor[k * 3 + 1] = 1;
+  }
+  let q = 0;
+  for (let j = 0; j < nz - 1; j++) for (let i = 0; i < nx - 1; i++) { const a = j * nx + i, c = a + nx; idx.set([a, c, a + 1, a + 1, c, c + 1], q); q += 6; }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); g.setIndex(new THREE.BufferAttribute(idx, 1));
+  const m = new THREE.Mesh(g, mat);
+  m.matrixAutoUpdate = false;
+  return m;
+}
+function buildTerrainBase() {  // plain ground under the imagery (shows where tiles are missing) + a hazy apron that closes the grid edge
+  const xe = terr.x0 + (terr.nx - 1) * terr.sp, ze = terr.z0 + (terr.nz - 1) * terr.sp, step = isPhone ? 16 : 8;
+  const base = gridMesh(terr.x0, xe, terr.z0, ze, step, (x, z) => terrSurf(x, z) - 0.6, holeMaterial(new THREE.MeshStandardMaterial({ color: GROUND.base, roughness: 1, side: THREE.DoubleSide }), 'terrain-base'));
+  base.receiveShadow = true;
+  ctx.dyn.add(base);
+  // apron: concentric square rings beyond the grid edge; height = edge height blending to the edge mean, colour fading into the fog
+  const cx = (terr.x0 + xe) / 2, cz = (terr.z0 + ze) / 2, h0 = (xe - terr.x0) / 2, ds = [0, 60, 250, 700, 1500, 2600], per = 36 * 4;
+  let mean = 0, cnt = 0;
+  for (let i = 0; i < terr.nx; i += 10) { mean += terr.h[i] + terr.h[(terr.nz - 1) * terr.nx + i] + terr.h[i * terr.nx] + terr.h[i * terr.nx + terr.nx - 1]; cnt += 4; }
+  mean /= cnt;
+  const ringPt = (d, t) => {  // t in [0, per): walk the square perimeter
+    const s = (t / per) * 4, side = Math.floor(s) % 4, u = (s - Math.floor(s)) * 2 - 1, h = h0 + d;
+    return side === 0 ? [cx + u * h, cz - h] : side === 1 ? [cx + h, cz + u * h] : side === 2 ? [cx - u * h, cz + h] : [cx - h, cz - u * h];
+  };
+  const pos = [], col = [], idx = [], tint = new THREE.Color().setRGB(GROUND.apronTint[0], GROUND.apronTint[1], GROUND.apronTint[2], THREE.SRGBColorSpace), fog = FOG.color.clone(), c = new THREE.Color();
+  ds.forEach((d, r) => {
+    for (let t = 0; t < per; t++) {
+      const [x, z] = ringPt(d, t), e = terrRaw(x, z), y = e + (mean - e) * sstep(0, 1500, d) - 0.6;
+      pos.push(x, y, z);
+      c.copy(tint).lerp(fog, sstep(0, 1800, d)); col.push(c.r, c.g, c.b);
+    }
+    if (r) for (let t = 0; t < per; t++) { const a = (r - 1) * per + t, b = (r - 1) * per + (t + 1) % per, a2 = r * per + t, b2 = r * per + (t + 1) % per; idx.push(a, a2, b, b, a2, b2); }
+  });
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(new Array(pos.length / 3).fill(0).flatMap(() => [0, 1, 0]), 3));
+  g.setIndex(idx);
+  const apron = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }));
+  apron.matrixAutoUpdate = false;
+  apron.userData.apron = true;
+  ctx.dyn.add(apron);
+}
+function buildShadowPlane() {  // imagery is unlit, so building shadows are drawn on a transparent shadow-only surface over it
+  const mat = holeMaterial(new THREE.ShadowMaterial({ opacity: 0.4, polygonOffset: true, polygonOffsetFactor: -8, polygonOffsetUnits: -8 }), 'ground-shadow');
+  let p;
+  if (terr.on) {  // follows the terrain a hand above it
+    const R = campusMode ? 240 : 130;
+    p = gridMesh(centre.x - R, centre.x + R, centre.z - R, centre.z + R, isPhone ? 4 : 2, (x, z) => terrSurf(x, z) + 0.15, mat);
+  } else {
+    const R = 260;
+    p = new THREE.Mesh(new THREE.PlaneGeometry(2 * R, 2 * R), mat);
+    p.rotation.x = -Math.PI / 2;
+    p.position.set(centre.x, groundY + 0.01, centre.z);
+    p.updateMatrix(); p.matrixAutoUpdate = false;
+  }
+  p.receiveShadow = true;
+  noAO.push(p);
+  p.userData.shadowPlane = true;
+  ctx.dyn.add(p);
+}
+function rebuildDynamic() {  // masses, shadow receiver and terrain base depend on whether terrain is on
+  for (const o of [...ctx.dyn.children]) {
+    ctx.dyn.remove(o);
+    const i = noAO.indexOf(o); if (i >= 0) noAO.splice(i, 1);
+    o.traverse(c => { if (c.geometry) c.geometry.dispose(); if (c.material) c.material.dispose(); });
+  }
+  buildMasses();
+  buildTrees();
+  buildShadowPlane();
+  if (terr.on) buildTerrainBase();
+}
+function syncAttribution() {
+  const el = $('attrib');
+  const vis = ctx.available && ctx.on && !walk.active;
+  el.hidden = !vis;
+  if (!vis) return;
+  const mapStyle = GROUND === GROUND_STYLES.map, drawn = drawing();
+  const img = drawn ? 'Map data © OpenStreetMap contributors' : !ctx.tilesLoaded ? (ctx.started && ctx.tilesLoaded + ctx.tilesFailed < ctx.tilesTotal ? 'Loading ground…' : (mapStyle ? 'Map tiles not available (offline?)' : 'Satellite imagery not available (offline?)'))
+    : mapStyle ? (GROUND.layers.some(L => L.u === 'topo') ? 'Map: Esri, TomTom, HERE, Garmin, FAO, NOAA, USGS, © OpenStreetMap contributors, and the GIS User Community' : 'Map: Esri, HERE, Garmin, © OpenStreetMap contributors, and the GIS User Community')
+    : 'Imagery: Esri, Vantor, Earthstar Geographics, UC Berkeley 2016, and the GIS User Community';
+  const tail = terr.on ? ' · Elevation: USGS 3DEP lidar DEM · bare-earth terrain, buildings not from survey' : ' · flat ground, terrain not modelled';
+  el.textContent = drawn ? `${img}${tail}` : `${img} · Footprints © OpenStreetMap contributors${tail}`;
+}
+function initContext(data) {
+  ctx.data = data;
+  ctx.rot = (data.rotationDeg || 0) * Math.PI / 180;
+  const ring = data.target && data.target.ring;
+  if (ring && ring.length) ctx.centre.set(ring.reduce((s, p) => s + p[0], 0) / ring.length, ring.reduce((s, p) => s + p[1], 0) / ring.length);
+  else ctx.centre.set(centre.x, centre.z);
+  ctx.available = true;
+  rebuildDynamic();
+  if (new URLSearchParams(location.search).get('debug') === 'footprint' && ring) {  // cyan OSM footprint of the target, for checking the fit by eye
+    const outline = (r, col) => {
+      const pts = r.concat([r[0]]).map(p => new THREE.Vector3(p[0], groundAt(p[0], p[1]) + 0.3, p[1]));
+      const ln = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: col, depthTest: false }));
+      ln.renderOrder = 10; ln.matrixAutoUpdate = false; ln.userData.debug = true; ctx.group.add(ln);
+    };
+    outline(ring, 0xff00ff);  // magenta: OSM footprint of the target building; yellow: neighbours
+    for (const n of data.neighbours) outline(n.ring, 0xffee00);
+  }
+  if (!data.target || !ctx.groundData) console.info('ground.json not available for', entry.id, '- map style uses the Esri grey base tiles; no OSM trees');
+  if (entry.tilesKey) console.info('tilesKey is set for', entry.id, '- Google Photorealistic 3D Tiles are not implemented yet; using Esri imagery.');
+}
+// Terrain on / off. On: the grey inferred grade slabs (class site-inferred) are hidden because the terrain replaces them; off: they
+// return with the setting they had before. A manual toggle of that class always wins.
+function applyTerrainState() {
+  if (terr.on) { if (terr.sitePrev == null && classOn.has('site-inferred')) { terr.sitePrev = classOn.get('site-inferred'); classOn.set('site-inferred', false); } }
+  else if (terr.sitePrev != null) { classOn.set('site-inferred', terr.sitePrev); terr.sitePrev = null; }
+}
+function setTerrain(on) {
+  const want = !!on && terr.available;
+  if (want !== terr.on) {
+    terr.on = want;
+    applyTerrainState();
+    rebuildTiles();
+    if (ctx.available) rebuildDynamic();
+    fitShadow();
+  }
+  applyVisibility();
+}
+// Surroundings on/off: automatic off in walk mode, with a single level soloed and with the shell hidden (exterior view only);
+// the previous setting returns afterwards. A manual toggle always wins.
+function updateContext() {
+  const want = walk.active || soloNow || !shellOn;
+  if (want && !ctx.autoOff) { ctx.autoOff = true; ctx.prev = ctx.on; ctx.on = false; }
+  else if (!want && ctx.autoOff) { ctx.autoOff = false; ctx.on = ctx.prev; }
+  const vis = ctx.available && ctx.on;
+  ctx.group.visible = vis;
+  if (vis) startTiles();
+  if (vis) {  // far ground plane under everything: below the lowest terrain when terrain is on
+    ground.material.color.setHex(GROUND.far); ground.scale.setScalar(7.5); ground.visible = true;
+    ground.position.y = terr.on ? terr.minY - 1 : groundY - 0.03;
+  } else { ground.material.color.setHex(0x1c2533); ground.scale.setScalar(1); ground.position.y = groundY - 0.03; ground.visible = shellOn; }
+  syncAttribution();
+}
+function setContext(on) {
+  ctx.on = !!on;
+  if (ctx.autoOff) ctx.prev = ctx.on;
+  applyVisibility();
+}
+function applyEnvironment() {
+  const outdoor = ctx.available && ctx.on && !walk.active;
+  scene.background = outdoor ? skyBg : BG_DARK;
+  scene.fog = outdoor ? FOG : null;
+  if (walk.active) { scene.environment = envRoom; scene.environmentIntensity = 0.45; sun.intensity = 0.5; hemi.intensity = 0.35; }
+  else if (outdoor) { scene.environment = skyTex; scene.environmentIntensity = 0.6; sun.intensity = 1.8; hemi.intensity = 0.5; }
+  else { scene.environment = envRoom; scene.environmentIntensity = 0.55; sun.intensity = 1.8; hemi.intensity = 0.6; }
+  renderer.toneMappingExposure = walk.active ? EXPOSURE_WALK : EXPOSURE_ORBIT;
+}
 
 // ---- levels -----------------------------------------------------------------------------------------------
 const floorElev = new Map();
@@ -226,6 +1291,9 @@ const exteriorClasses = [...classCount.keys()].filter(c => EXTERIOR.has(c)).sort
 
 // ---- section clip -----------------------------------------------------------------------------------------
 const clipPlane = new THREE.Plane(new THREE.Vector3(0, -1, 0), 0);  // keeps y <= constant
+const sectionPlanes = [];  // the one array all clipped materials point at (filled while the section is on)
+const clipped = m => { if (m) m.clippingPlanes = sectionPlanes; return m; };
+for (const m of materials) clipped(m);
 let sectionOn = false;
 const origSide = new Map();
 function setSection() {
@@ -233,7 +1301,8 @@ function setSection() {
   sectionOn = on;
   $('sectionY').disabled = !on;
   clipPlane.constant = parseFloat($('sectionY').value);
-  renderer.clippingPlanes = on ? [clipPlane] : [];
+  sectionPlanes.length = 0;
+  if (on) sectionPlanes.push(clipPlane);  // shared by every material of this building (and its edge lines / routes), not by neighbours
   // cut walls would look hollow with back-face culling, so show both sides while the section is active
   for (const m of materials) {
     if (on) { if (!origSide.has(m)) origSide.set(m, m.side); m.side = THREE.DoubleSide; }
@@ -244,7 +1313,7 @@ function setSection() {
   let near = null;
   for (const f of floors) if (floorElev.get(f) <= y + 1e-6) near = f;
   $('sectionVal').textContent = on ? `y ${y.toFixed(2)} m${near ? ' · above ' + near : ''}` : '';
-  requestRender();
+  shadowDirty();
 }
 const sy = $('sectionY');
 sy.min = box.min.y.toFixed(2); sy.max = (box.max.y + 0.1).toFixed(2); sy.step = '0.05';
@@ -253,16 +1322,31 @@ $('sectionOn').addEventListener('change', setSection);
 sy.addEventListener('input', setSection);
 
 // ---- visibility -------------------------------------------------------------------------------------------
+// Stair / elevator markers are abstract boxes that poke out of the shell: hidden in the exterior view (shell on, no single level soloed).
+const MARKER_CLASSES = new Set(['stair', 'elevator']);
+// Interior elements the sidecar lists as lying outside the exterior shell (areaway walls, porch markers): hidden on the same rule.
+const OUTSIDE_SHELL = new Set(extMeta.outsideShell || []);
+let soloNow = false;
+const isSolo = () => floors.length > 1 && floors.filter(f => floorOn.get(f)).length === 1;
 function visibleRec(r) {
-  return (r.floor == null || floorOn.get(r.floor) !== false) && classOn.get(r.cls) !== false && (!r.ext || shellOn);
+  if (!((r.floor == null || floorOn.get(r.floor) !== false) && classOn.get(r.cls) !== false && (!r.ext || shellOn))) return false;
+  return !((MARKER_CLASSES.has(r.cls) || OUTSIDE_SHELL.has(r.id)) && shellOn && !soloNow && !walk.active);
 }
 let routeGroup = null;
+function updateShadowCasters() {  // interior elements only cast when they can be seen lit: shell off, a level soloed, or walking
+  const interior = !shellOn || soloNow || walk.active;
+  for (const r of records) if (!r.ext) r.mesh.castShadow = interior && r.cls !== 'door';
+}
 function applyVisibility() {
+  soloNow = isSolo();
   for (const r of records) r.mesh.visible = visibleRec(r);
-  ground.visible = shellOn;
+  updateContext();
+  applyEnvironment();
+  updateShadowCasters();
   if (routeGroup) for (const ln of routeGroup.children) ln.visible = routeGroup.userData.on && floorOn.get(ln.userData.floor) !== false;
+  rebuildEdges();
   syncControls();
-  requestRender();
+  shadowDirty();
 }
 const floorRows = new Map();
 const classBoxes = new Map();
@@ -275,6 +1359,18 @@ function syncControls() {
   }
   for (const [c, b] of classBoxes) b.checked = classOn.get(c) !== false;
   if (shellBox) shellBox.checked = shellOn;
+  $('ctxOn').checked = ctx.available && ctx.on;
+  $('ctxOn').disabled = !ctx.available;
+  $('terrOn').checked = terr.available && terr.on;
+  $('groundStyle').value = ctx.groundStyle;
+  $('groundStyle').disabled = !ctx.available;
+  $('terrOn').disabled = !terr.available || !ctx.available;
+  $('terrOn').title = terr.available ? 'Bare-earth terrain (USGS 3DEP lidar) under the imagery; model y = 0 is placed on it by an estimate (' + terr.y0src + ')' : 'No terrain.json for this building (run tools/terrain_fetch.py): flat ground';
+  $('ctxNote').textContent = 'Surroundings switch off automatically in walk mode, with one level soloed and with the shell hidden. ' + (terr.on
+    ? `Terrain is bare earth from USGS 3DEP; the building's height on it (model y = 0 at ${(terr.y0).toFixed(1)} m NAVD88) is an ${terr.y0src}.` : 'Ground is flat; terrain not modelled.');
+  $('edgesOn').checked = rs.edges;
+  $('aoOn').checked = rs.ao;
+  $('shadowsOn').checked = rs.shadows;
 }
 function soloFloor(f) {
   for (const g of floors) floorOn.set(g, g === f);
@@ -289,8 +1385,9 @@ for (const f of [...floors].reverse()) {
   const lbl = h('span', { class: 'lbl', text: f, title: 'Solo this level', style: 'cursor:pointer' });
   lbl.addEventListener('click', () => soloFloor(f));
   const solo = h('button', { class: 'mini', type: 'button', text: 'solo', onclick: () => soloFloor(f) });
+  const walkBtn = h('button', { class: 'mini walkrow', type: 'button', text: 'walk', title: 'Walk inside this level', onclick: () => enterWalk(f) });
   const row = h('div', { class: 'row floor' }, box, lbl, h('span', { class: 'elev', text: fmtM(floorElev.get(f)), title: 'Storey elevation relative to L1' }),
-    h('span', { class: 'n', text: String(floorCount.get(f) || 0) + ' el.', style: 'flex:1' }), solo);
+    h('span', { class: 'n', text: String(floorCount.get(f) || 0) + ' el.', style: 'flex:1' }), solo, walkBtn);
   $('floors').append(row);
   floorRows.set(f, { row, box });
 }
@@ -316,28 +1413,136 @@ for (const c of interiorClasses) classRow(c, $('layers'));
   $('shellLayers').append(h('div', { class: 'note' }, 'Approximated from photos and the plan outline, not measured.'));
 }
 
+// ---- edge lines -------------------------------------------------------------------------------------------
+// Dark crease lines (EdgesGeometry, 35 deg) of walls, columns and the exterior shell, merged per level into one LineSegments each,
+// so interior walls read as architecture and not as clay. Computed in small time slices after the first frame; follows visibility.
+const edgeMat = clipped(new THREE.LineBasicMaterial({ color: 0x131a26, transparent: true, opacity: 0.5, depthWrite: false }));
+const nbEdgeMat = new THREE.LineBasicMaterial({ color: 0x131a26, transparent: true, opacity: 0.5, depthWrite: false });  // neighbours: never cut
+const edgeLines = new Map();
+let edgesReady = false;
+async function buildEdges() {
+  const tmp = new THREE.Vector3();
+  let t0 = performance.now();
+  for (const r of records) {
+    if (!r.ext && r.cls !== 'wall' && r.cls !== 'column') continue;
+    const eg = new THREE.EdgesGeometry(r.mesh.geometry, 35), p = eg.attributes.position, arr = new Float32Array(p.count * 3);
+    for (let i = 0; i < p.count; i++) { tmp.fromBufferAttribute(p, i).applyMatrix4(r.mesh.matrixWorld); arr[3 * i] = tmp.x; arr[3 * i + 1] = tmp.y; arr[3 * i + 2] = tmp.z; }
+    eg.dispose();
+    r.edge = arr;
+    if (performance.now() - t0 > 12) { await new Promise(res => setTimeout(res, 0)); t0 = performance.now(); }
+  }
+  edgesReady = true;
+  rebuildEdges();
+}
+function rebuildEdges() {
+  if (!edgesReady) return;
+  const groups = new Map();
+  for (const r of records) {
+    if (!r.edge || !r.mesh.visible) continue;
+    const k = r.floor ?? '_';
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(r.edge);
+  }
+  for (const [k, ln] of edgeLines) if (!groups.has(k)) ln.visible = false;
+  for (const [k, arrs] of groups) {
+    const buf = new Float32Array(arrs.reduce((n, a) => n + a.length, 0));
+    let o = 0;
+    for (const a of arrs) { buf.set(a, o); o += a.length; }
+    let ln = edgeLines.get(k);
+    if (!ln) {
+      ln = new THREE.LineSegments(new THREE.BufferGeometry(), edgeMat);
+      ln.frustumCulled = false; ln.matrixAutoUpdate = false; ln.renderOrder = 2;
+      scene.add(ln); edgeLines.set(k, ln);
+    }
+    ln.geometry.dispose();
+    ln.geometry = new THREE.BufferGeometry();
+    ln.geometry.setAttribute('position', new THREE.BufferAttribute(buf, 3));
+    ln.visible = rs.edges;
+  }
+  requestRender();
+}
+function setEdges(on) {
+  rs.edges = !!on;
+  for (const ln of edgeLines.values()) ln.visible = rs.edges && groupHasMeshes(ln);
+  for (const s of nbShells.list) if (s.edges) s.edges.visible = rs.edges;
+  syncControls(); requestRender();
+}
+const groupHasMeshes = ln => ln.geometry.attributes.position && ln.geometry.attributes.position.count > 0;
+function setAO(on) {
+  if (isPhone) return false;  // phones: AO stays off
+  rs.ao = !!on;
+  resize();
+  syncControls();
+  requestRender();
+  return rs.ao;
+}
+function setShadows(on) { rs.shadows = !!on; sun.castShadow = rs.shadows; shadowDirty(); syncControls(); }
+
 // ---- camera presets ---------------------------------------------------------------------------------------
 const presets = {};
 for (const [k, p] of Object.entries(extMeta.cameraPresets || {})) presets[k] = { label: p.label || k, eye: p.eye, target: p.target, fov: p.fov || 50 };
 const span = Math.max(size.x, size.z);
-if (!presets['photo-2']) presets['photo-2'] = { label: 'aerial', eye: [centre.x - 0.5 * span, centre.y + 0.9 * span, centre.z + 1.0 * span], target: centre.toArray(), fov: 45 };
-presets.top = { label: 'top view (roof)', eye: [centre.x, centre.y + span * 1.5, centre.z + 0.01], target: centre.toArray(), fov: 40 };
+// Aerial and top views are fitted to the pane: the eye is moved along the preset's view direction until all eight corners of the model
+// bounds are inside the frame, so a narrow pane / phone shows the whole building (the first view is the fitted aerial).
+const aerialDir = presets['photo-2'] ? new THREE.Vector3().fromArray(presets['photo-2'].eye).sub(new THREE.Vector3().fromArray(presets['photo-2'].target)).normalize()
+  : new THREE.Vector3(-0.5, 0.9, 1.0).normalize();
+aerialDir.y = Math.max(aerialDir.y, 1.15 * Math.hypot(aerialDir.x, aerialDir.z));  // at least ~49 deg elevation: looks over the neighbours
+aerialDir.normalize();
+presets['photo-2'] = { label: 'aerial (whole building)', fitDir: aerialDir, fov: (presets['photo-2'] && presets['photo-2'].fov) || 45 };
+presets.top = { label: 'top view (roof)', fitDir: new THREE.Vector3(0, 1, 0.01).normalize(), fov: 40 };
 const presetName = { 'photo-1': 'photo view', 'photo-2': 'aerial', top: 'top' };
+const _fc = new THREE.PerspectiveCamera(), _fv = new THREE.Vector3();
+// points that must be inside the frame: a sample of the shell's real vertices (the axis-aligned box of a rotated building is much bigger)
+const fitPts = (() => {
+  const pts = [], v = new THREE.Vector3();
+  const pool = records.some(r => r.ext) ? records.filter(r => r.ext) : records;
+  const total = pool.reduce((n, r) => n + r.mesh.geometry.attributes.position.count, 0), step = Math.max(1, Math.floor(total / 6000));
+  let k = 0;
+  for (const r of pool) {
+    const p = r.mesh.geometry.attributes.position;
+    for (let i = 0; i < p.count; i++) if (k++ % step === 0) pts.push(v.fromBufferAttribute(p, i).applyMatrix4(r.mesh.matrixWorld).clone());
+  }
+  return pts.length ? pts : [box.min.clone(), box.max.clone()];
+})();
+function fitEye(dir, fov, aspect, margin = 0.92, pts = fitPts, centre = bbox0.getCenter(new THREE.Vector3())) {
+  _fc.fov = fov; _fc.aspect = aspect; _fc.near = 0.5; _fc.far = 6000; _fc.updateProjectionMatrix();
+  const fits = d => {
+    _fc.position.copy(centre).addScaledVector(dir, d); _fc.lookAt(centre); _fc.updateMatrixWorld();
+    _fc.matrixWorldInverse.copy(_fc.matrixWorld).invert();
+    for (const c of pts) {
+      if (_fv.copy(c).applyMatrix4(_fc.matrixWorldInverse).z > -0.5) return false;
+      _fv.copy(c).project(_fc);
+      if (Math.abs(_fv.x) > margin || Math.abs(_fv.y) > margin) return false;
+    }
+    return true;
+  };
+  let lo = 2, hi = 4000;
+  for (let i = 0; i < 28; i++) { const mid = (lo + hi) / 2; if (fits(mid)) hi = mid; else lo = mid; }
+  return centre.clone().addScaledVector(dir, hi);
+}
+let fitName = null;
 function applyPreset(name, instant) {
   const p = presets[name];
   if (!p) return false;
-  const eye = new THREE.Vector3().fromArray(p.eye), tgt = new THREE.Vector3().fromArray(p.target);
+  let eye, tgt;
+  if (p.fitDir) { eye = fitEye(p.fitDir, p.fov, camera.aspect); tgt = centre.clone(); fitName = name; userMoved = false; }
+  else { eye = new THREE.Vector3().fromArray(p.eye); tgt = new THREE.Vector3().fromArray(p.target); fitName = null; }
+  if (terr.on && ctx.available && ctx.on) eye.y = Math.max(eye.y, terrSurf(eye.x, eye.z) + 1.6);  // presets were placed over flat ground: never start inside the terrain
   if (instant) { camera.fov = p.fov; camera.updateProjectionMatrix(); camera.position.copy(eye); controls.target.copy(tgt); controls.update(); requestRender(); }
   else flyTo(eye, tgt, p.fov);
   return true;
 }
+refitFn = () => { if (fitName && !userMoved && !walk.active && !tween) { if (fitName === '@campus') campusFit(true); else applyPreset(fitName, true); } };
 for (const k of Object.keys(presets)) $('presets').append(h('button', { class: 'tb-btn', type: 'button', text: presetName[k] || k, title: presets[k].label, onclick: () => applyPreset(k) }));
-camera.position.copy(centre).add(new THREE.Vector3(-0.7, 0.9, 0.9).multiplyScalar(span));
-controls.target.copy(centre);
-controls.update();
+if (!camRestored) {
+  camera.position.copy(centre).add(new THREE.Vector3(-0.7, 0.9, 0.9).multiplyScalar(span));
+  controls.target.copy(centre);
+  controls.update();
+}
 
 // ---- routes -----------------------------------------------------------------------------------------------
 let routeLines = 0;
+const routePts = new Map();  // floor label -> building-local route points [[x, north], ...] (walk-mode start position)
 async function loadRoutes() {
   const files = entry.routes || [];
   const group = new THREE.Group();
@@ -351,10 +1556,11 @@ async function loadRoutes() {
     for (const fl of rj.floors) {
       const label = fl.label || fl.floor;
       if (!floorElev.has(label) || !Array.isArray(fl.route) || fl.route.length < 2) continue;
+      routePts.set(label, fl.route);
       const y = floorElev.get(label) + 0.35;
       // route points are building-local (x = east, y = north); GLB is X east, Z = -north
       const pts = fl.route.map(p => new THREE.Vector3(p[0], y, -p[1]));
-      const ln = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: palette[floors.indexOf(label) % palette.length] }));
+      const ln = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), clipped(new THREE.LineBasicMaterial({ color: palette[floors.indexOf(label) % palette.length] })));
       ln.userData.floor = label;
       ln.visible = false;
       ln.matrixAutoUpdate = false;
@@ -375,13 +1581,28 @@ async function loadRoutes() {
   }
   $('routesOn').addEventListener('change', () => { group.userData.on = $('routesOn').checked; applyVisibility(); });
 }
-await loadRoutes();
+if (!campusMode) await loadRoutes();
+if (entry.context) {  // georeference + neighbour footprints from tools/context_fetch.py; the viewer works without it (old plain ground)
+  try {
+    const cd = earlyCtx || await fetchJson(rel(entry.context), true);
+    if (cd && cd.origin && Array.isArray(cd.neighbours)) {
+      ctx.groundData = await groundP;
+      if (ctx.groundData && !(ctx.groundData.areas || ctx.groundData.roads)) ctx.groundData = null;
+      try { await loadTerrain(); } catch (e) { console.warn('terrain not usable:', e); terr.available = false; terr.on = false; }
+      initContext(cd);
+      applyTerrainState();
+      if (terr.on) fitShadow();
+    }
+  } catch (e) { console.warn('context.json not usable:', e); }
+}
 
 // ---- status chip (built from the data) --------------------------------------------------------------------
-function heightsText() {
+function heightsText() {  // same rules as tools/campus_summary.py heights_text
   const src = meta.heightsSource || config.heightsSource || '';
-  if (config.storeyElevationsM || /section drawing/i.test(src) && !/^assumed/i.test(src)) {
-    const yr = (src.match(/(\d{4}) section drawing/i) || [])[1];
+  if (/^\s*(assumed|estimate|inferred)/i.test(src)) return 'heights: estimated';  // e.g. Soda, O'Brien: listed elevations that are estimates
+  if (config.storeyElevationsM || /section drawing/i.test(src)) {
+    const yr = (src.match(/(\d{4})[^.;]{0,40}?(section|drawing)/i) || [])[1];
+    if (/ESTIMATE/.test(src)) return 'heights: partly from ' + (yr ? yr + ' ' : '') + 'section drawing, partly estimated';
     return 'heights: storey elevations from ' + (yr ? yr + ' ' : '') + 'section drawing';
   }
   if (/^assumed/i.test(src) || /estimat|assum/i.test(src)) return 'heights: estimated';
@@ -417,13 +1638,15 @@ $('about').append(
 
 // ---- selection --------------------------------------------------------------------------------------------
 let selectedId = null, hlBox = null;
+const bsel = { id: null, hover: null };  // selected / hovered building (campus view or a modelled neighbour)
 const hlMats = new Map();  // original material -> highlighted clone
 const saved = new Map();   // mesh -> original material
 function highlightMaterial(m) {
-  if (!hlMats.has(m)) { const c = m.clone(); if (c.emissive) { c.emissive = new THREE.Color(0xFDB515); c.emissiveIntensity = 0.7; } else c.color = new THREE.Color(0xFDB515); hlMats.set(m, c); }
+  if (!hlMats.has(m)) { const c = clipped(m.clone()); if (c.emissive) { c.emissive = new THREE.Color(0xFDB515); c.emissiveIntensity = 0.7; } else c.color = new THREE.Color(0xFDB515); hlMats.set(m, c); }
   return hlMats.get(m);
 }
 function clearSelection() {
+  if (bsel.id) clearBuilding();
   for (const [mesh, m] of saved) mesh.material = m;
   saved.clear();
   if (hlBox) { scene.remove(hlBox); hlBox.dispose(); hlBox = null; }
@@ -503,8 +1726,9 @@ function select(id, opts = {}) {
 // ---- picking ----------------------------------------------------------------------------------------------
 const ray = new THREE.Raycaster(), mouse = new THREE.Vector2();
 let down = null;
-canvas.addEventListener('pointerdown', e => { down = [e.clientX, e.clientY]; });
+canvas.addEventListener('pointerdown', e => { if (!walk.active) down = [e.clientX, e.clientY]; });
 canvas.addEventListener('pointerup', e => {
+  if (walk.active) return;  // walk mode has its own tap / drag handling
   if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4) return;
   down = null;
   pickAt(e.clientX, e.clientY);
@@ -514,8 +1738,11 @@ function pickAt(cx, cy) {
   mouse.set((cx - r.left) / r.width * 2 - 1, -((cy - r.top) / r.height) * 2 + 1);
   ray.setFromCamera(mouse, camera);
   const pool = records.filter(x => x.mesh.visible).map(x => x.mesh);
+  if (ctx.group.visible) nbShells.group.traverse(o => { if (o.isMesh) pool.push(o); });  // modelled neighbours only block the ray
   const hits = ray.intersectObjects(pool, false);
-  const hit = hits.find(hh => !sectionOn || hh.point.y <= clipPlane.constant);
+  const hit = hits.find(hh => !sectionOn || hh.object.userData.neighbourShell || hh.point.y <= clipPlane.constant);
+  const bid = hit && buildingOfHit(hit);
+  if (bid) { selectBuilding(bid); return '@' + bid; }  // a modelled neighbour (or, in the campus view, any building): building card
   if (!hit) { clearSelection(); return null; }
   const id = idOf(hit.object);
   if (id) select(id);
@@ -560,6 +1787,7 @@ function renderResults() {
   });
 }
 function pickResult(id) {
+  if (walk.active) { walkToElement(id); $('q').blur(); if (innerWidth <= 820) document.body.classList.remove('panel-open'); return; }
   select(id, { reveal: true, fly: true });
   $('q').blur();
   if (innerWidth <= 820) document.body.classList.remove('panel-open');
@@ -567,14 +1795,826 @@ function pickResult(id) {
 $('q').addEventListener('input', renderResults);
 $('q').addEventListener('keydown', e => { if (e.key === 'Enter' && lastResults[0]) pickResult(lastResults[0].id); });
 
+// ---- walk inside (first-person) ---------------------------------------------------------------------------
+// Eye = walking surface (top of the room / circulation slabs of the floor, read from the meshes) + 1.6 m. No physics:
+// the eye stays at that height, collision is a horizontal ray test, doors are passable.
+const WALK_EYE = 1.6, WALK_SPEED = 1.4, WALK_FAST = 3, WALK_CLEAR = 0.35, WALK_RAY_DROP = 0.6, DOOR_PASS = 0.6, TAP_PX = 5, WALK_FOV = 70, WALK_GLIDE_MS = 600;
+const SLAB_CLASSES = new Set(['room', 'space', 'circulation']);
+// wall / column / exterior skin / glazing panes block; doors never do. Skin counts even while the shell is hidden.
+const SOLID_CLASSES = new Set(['wall', 'column', 'glazing', 'facade', 'facade-glass', 'facade-glass-inferred', 'facade-frame', 'facade-trim']);
+const WALK_KEYS = { KeyW: 'f', ArrowUp: 'f', KeyS: 'b', ArrowDown: 'b', KeyA: 'l', ArrowLeft: 'l', KeyD: 'r', ArrowRight: 'r' };
+const wray = new THREE.Raycaster();
+const DOWN = new THREE.Vector3(0, -1, 0), _o = new THREE.Vector3(), _d = new THREE.Vector3(), _m = new THREE.Vector2();
+const walkFill = new THREE.HemisphereLight(0xffffff, 0xaab2c2, 0.2);  // extra ambient while walking (no ceilings, dark interiors)
+const walkCache = new Map();
+function wc(f) {  // per-floor walk data: slab meshes, collider meshes, door boxes, walking surface height
+  let c = walkCache.get(f);
+  if (c) return c;
+  const slabs = records.filter(r => r.floor === f && SLAB_CLASSES.has(r.cls)).map(r => r.mesh);
+  const solids = records.filter(r => r.floor === f && SOLID_CLASSES.has(r.cls)).map(r => r.mesh);
+  const doors = records.filter(r => r.floor === f && r.cls === 'door').map(r => new THREE.Box3().setFromObject(r.mesh));
+  const tops = slabs.map(m => new THREE.Box3().setFromObject(m).max.y).sort((a, b) => a - b);
+  c = { slabs, solids, doors, surfY: tops.length ? tops[tops.length >> 1] : floorElev.get(f) };
+  walkCache.set(f, c);
+  return c;
+}
+function nearDoor(c, p) {
+  for (const b of c.doors) if (p.x >= b.min.x - DOOR_PASS && p.x <= b.max.x + DOOR_PASS && p.z >= b.min.z - DOOR_PASS && p.z <= b.max.z + DOOR_PASS) return true;
+  return false;
+}
+// nearest blocking hit along (ux,uz) within dist + clearance; three parallel rays (centre, +-0.15 m) from eye - 0.6 m
+function wallHit(c, x, z, ux, uz, dist) {
+  const y = c.surfY + WALK_EYE - WALK_RAY_DROP;
+  let best = null;
+  _d.set(ux, 0, uz);
+  for (const off of [0, 0.15, -0.15]) {
+    wray.set(_o.set(x - uz * off, y, z + ux * off), _d);
+    wray.near = 0; wray.far = dist + WALK_CLEAR;
+    for (const hit of wray.intersectObjects(c.solids, false)) {
+      if (nearDoor(c, hit.point)) continue;  // wall drawn across a door opening: treat as passable
+      if (!best || hit.distance < best.distance) best = hit;
+      break;
+    }
+  }
+  return best;
+}
+function walkMove(dx, dz, noSlide) {
+  const L = Math.hypot(dx, dz);
+  if (L < 1e-9) return { moved: false, blockedBy: null };
+  const ux = dx / L, uz = dz / L;
+  if (walk.noclip) { walk.x += dx; walk.z += dz; return { moved: true, blockedBy: null }; }
+  const hit = wallHit(wc(walk.floor), walk.x, walk.z, ux, uz, L);
+  if (!hit || hit.distance - WALK_CLEAR >= L) { walk.x += dx; walk.z += dz; return { moved: true, blockedBy: null }; }
+  const allow = Math.max(0, hit.distance - WALK_CLEAR);
+  walk.x += ux * allow; walk.z += uz * allow;
+  let moved = allow > 0.001, slid = false;
+  if (!noSlide) {  // slide along the wall: drop the component of the remaining step that goes into it
+    const n = hit.face.normal.clone().transformDirection(hit.object.matrixWorld);
+    n.y = 0;
+    if (n.lengthSq() > 1e-6) {
+      n.normalize();
+      if (n.x * ux + n.z * uz > 0) n.negate();
+      const rem = L - allow, rx = ux * rem, rz = uz * rem, k = rx * n.x + rz * n.z;
+      const sx = rx - k * n.x, sz = rz - k * n.z;
+      if (Math.hypot(sx, sz) > 0.001 && walkMove(sx, sz, true).moved) { slid = true; moved = true; }
+    }
+  }
+  return { moved, blockedBy: idOf(hit.object), slid };
+}
+function applyWalkCamera() {
+  camera.position.set(walk.x, walk.y, walk.z);
+  camera.rotation.set(walk.pitch, walk.yaw, 0, 'YXZ');
+  needsRender = true;
+}
+function hasSlab(c, x, z) {
+  wray.set(_o.set(x, c.surfY + 1, z), DOWN); wray.near = 0; wray.far = 3;
+  return wray.intersectObjects(c.slabs, false).length > 0;
+}
+function insideSolid(c, x, z) {  // a downward ray from above the wall tops hits wall / column tops when (x,z) is inside their footprint
+  wray.set(_o.set(x, c.surfY + 4.5, z), DOWN); wray.near = 0; wray.far = 4.5;
+  return wray.intersectObjects(c.solids, false).length > 0;
+}
+function interiorPoint(mesh, c) {  // point on this slab mesh nearest its bounding-box centre that is not inside a wall
+  const bb = new THREE.Box3().setFromObject(mesh), cc = bb.getCenter(new THREE.Vector3());
+  const cand = [[cc.x, cc.z]];
+  for (let i = 0; i < 15; i++) for (let j = 0; j < 15; j++) cand.push([bb.min.x + (i + 0.5) / 15 * (bb.max.x - bb.min.x), bb.min.z + (j + 0.5) / 15 * (bb.max.z - bb.min.z)]);
+  const d2 = p => (p[0] - cc.x) ** 2 + (p[1] - cc.z) ** 2;
+  cand.sort((a, b) => d2(a) - d2(b));
+  for (const [x, z] of cand) {
+    wray.set(_o.set(x, bb.max.y + 1, z), DOWN); wray.near = 0; wray.far = 3;
+    if (!wray.intersectObject(mesh, false).length) continue;
+    if (c && insideSolid(c, x, z)) continue;
+    return { x, z, sx: bb.max.x - bb.min.x, sz: bb.max.z - bb.min.z };
+  }
+  return null;
+}
+function startFor(f) {
+  const c = wc(f), rp = routePts.get(f);
+  if (rp && rp.length > 1) {  // 1. first point of the floor's draft route; look along the first >= 2.5 m of it
+    const x0 = rp[0][0], z0 = -rp[0][1];
+    if (hasSlab(c, x0, z0) && !insideSolid(c, x0, z0)) {
+      let k = 1;
+      while (k < rp.length - 1 && Math.hypot(rp[k][0] - rp[0][0], rp[k][1] - rp[0][1]) < 2.5) k++;
+      return { x: x0, z: z0, yaw: Math.atan2(-(rp[k][0] - rp[0][0]), -(-(rp[k][1] - rp[0][1]))), src: 'route' };
+    }
+  }
+  for (const cls of ['circulation', 'room', 'space']) {  // 2. centre of the largest circulation element, 3. of the largest room
+    const cand = records.filter(r => r.floor === f && r.cls === cls).sort((a, b) => (elements[b.id].areaM2 || 0) - (elements[a.id].areaM2 || 0)).slice(0, 6);
+    for (const r of cand) {
+      const p = interiorPoint(r.mesh, c);
+      if (p) return { x: p.x, z: p.z, yaw: p.sx >= p.sz ? -Math.PI / 2 : 0, src: cls };  // long axis of the space
+    }
+  }
+  const bb = new THREE.Box3();
+  for (const m of c.slabs) bb.expandByObject(m);
+  const cc = bb.isEmpty() ? centre : bb.getCenter(new THREE.Vector3());
+  return { x: cc.x, z: cc.z, yaw: 0, src: 'centre' };
+}
+
+function roomLabel(el) {
+  const nm = el.name || el.type;
+  if (el.number != null && nm) return `Room ${el.number} · ${nm}`;
+  if (el.number != null) return 'Room ' + el.number;
+  return nm || null;
+}
+function updateRoom(force) {
+  const now = performance.now();
+  if (!force && now - walk.roomT < 90) return;
+  walk.roomT = now;
+  wray.set(_o.set(walk.x, walk.y, walk.z), DOWN); wray.near = 0; wray.far = WALK_EYE + 1;
+  let pick = null;
+  for (const hit of wray.intersectObjects(wc(walk.floor).slabs, false)) {
+    const id = idOf(hit.object), el = id && elements[id];
+    if (!el) continue;
+    if (!pick || (el.class === 'room' && pick.el.class !== 'room')) pick = { id, el };
+  }
+  const label = pick ? roomLabel(pick.el) : null;
+  const room = pick && label ? { id: pick.id, number: pick.el.number ?? null, name: pick.el.name ?? null, type: pick.el.type ?? null, label } : null;
+  const changed = (room && room.id) !== (walk.room && walk.room.id);
+  walk.room = room;
+  if (changed || force) $('whRoom').textContent = room ? room.label : 'corridor / unnumbered';
+}
+function updateHud() {
+  $('whFloor').textContent = walk.floor + ' · ' + fmtM(floorElev.get(walk.floor));
+  const i = floors.indexOf(walk.floor);
+  $('whDown').disabled = i <= 0;
+  $('whUp').disabled = i >= floors.length - 1;
+  $('whRoom').textContent = walk.room ? walk.room.label : 'corridor / unnumbered';
+  $('whNoclip').checked = walk.noclip;
+  $('whCeil').checked = walk.ceiling;
+}
+
+// ---- walk-mode interior look ------------------------------------------------------------------------------
+// While walking, interior surfaces are restyled so rooms are legible: off-white walls with a little variation per element, a light
+// baseboard band, darker floors, light see-through doors. Originals are restored on exit. An optional translucent ceiling plane at wall
+// height is added per level; ceilings are NOT in the data (the plans have none).
+const WALL_TINTS = [0xeae7e0, 0xe5e2da, 0xeeece6, 0xdfdcd4, 0xe8e5de, 0xe2dfd8];
+const FLOOR_TINT = { room: [0x44464b, 0x4b4d52, 0x40434a], space: [0x4a4c51, 0x505257], circulation: [0x55575c, 0x5c5e63] };
+const hashId = id => { let n = 0; for (let i = 0; i < id.length; i++) n = (n * 31 + id.charCodeAt(i)) >>> 0; return n; };
+const styleCache = new Map();
+function withBaseboard(m, baseY) {  // lighter band + thin darker rule at the top of it, from the level's walking surface up to 0.10 m
+  m.userData.bbY = { value: baseY };
+  m.onBeforeCompile = sh => {
+    sh.uniforms.bbY = m.userData.bbY;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying float vBBy;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvBBy = (modelMatrix * vec4(transformed, 1.0)).y;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vBBy;\nuniform float bbY;')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        float bbH = vBBy - bbY;
+        float inBB = 1.0 - smoothstep(0.095, 0.105, bbH);
+        float bbRule = smoothstep(0.088, 0.098, bbH) * (1.0 - smoothstep(0.104, 0.114, bbH));
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.95, 0.94, 0.91), inBB * 0.85);
+        diffuseColor.rgb *= 1.0 - 0.22 * bbRule;`);
+  };
+  m.customProgramCacheKey = () => 'baseboard';
+}
+function restyled(orig, key, build) {
+  if (Array.isArray(orig)) return orig;
+  if (!styleCache.has(key)) { const m = clipped(orig.clone()); m.map = null; m.vertexColors = false; m.metalness = 0; build(m); styleCache.set(key, m); }
+  return styleCache.get(key);
+}
+function styleFloor(f) {
+  const st = walk.saved && walk.saved.styled;
+  if (!st || st.has(f)) return;
+  st.add(f);
+  const base = wc(f).surfY, mats = walk.saved.mats;
+  for (const r of records) {
+    if (r.floor !== f || mats.has(r.mesh)) continue;
+    const hsh = hashId(r.id);
+    let m = null;
+    if (r.cls === 'wall') m = restyled(r.mesh.material, `w|${f}|${hsh % WALL_TINTS.length}`, x => { x.color.setHex(WALL_TINTS[hsh % WALL_TINTS.length]); x.roughness = 0.92; withBaseboard(x, base); });
+    else if (r.cls === 'column') m = restyled(r.mesh.material, 'col', x => { x.color.setHex(0xd2d0ca); x.roughness = 0.9; });
+    else if (FLOOR_TINT[r.cls]) { const t = FLOOR_TINT[r.cls]; m = restyled(r.mesh.material, `f|${r.cls}|${hsh % t.length}`, x => { x.color.setHex(t[hsh % t.length]); x.roughness = 0.85; }); }
+    if (m && m !== r.mesh.material) { mats.set(r.mesh, r.mesh.material); r.mesh.material = m; }
+  }
+}
+const ceilCache = new Map();
+let ceilMesh = null;
+function ceilingFor(f) {
+  if (ceilCache.has(f)) return ceilCache.get(f);
+  const c = wc(f), pos = [], a = new THREE.Vector3(), b = new THREE.Vector3(), d = new THREE.Vector3(), n = new THREE.Vector3();
+  const tops = records.filter(r => r.floor === f && r.cls === 'wall').map(r => new THREE.Box3().setFromObject(r.mesh).max.y).sort((x, y) => x - y);
+  const y = (tops.length ? tops[tops.length >> 1] : c.surfY + (config.wallHeightM || 2.85)) - 0.02;
+  for (const m of c.slabs) {
+    const g = m.geometry, p = g.attributes.position, idx = g.index, cnt = idx ? idx.count : p.count;
+    for (let i = 0; i < cnt; i += 3) {
+      const i0 = idx ? idx.getX(i) : i, i1 = idx ? idx.getX(i + 1) : i + 1, i2 = idx ? idx.getX(i + 2) : i + 2;
+      a.fromBufferAttribute(p, i0).applyMatrix4(m.matrixWorld); b.fromBufferAttribute(p, i1).applyMatrix4(m.matrixWorld); d.fromBufferAttribute(p, i2).applyMatrix4(m.matrixWorld);
+      n.subVectors(d, b).cross(a.clone().sub(b));
+      if (n.y > 0.9 * n.length()) pos.push(a.x, y, a.z, b.x, y, b.z, d.x, y, d.z);
+    }
+  }
+  let mesh = null;
+  if (pos.length) {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
+    g.computeVertexNormals();
+    mesh = new THREE.Mesh(g, clipped(new THREE.MeshStandardMaterial({ color: 0xf2f0ea, roughness: 1, transparent: true, opacity: 0.3, side: THREE.DoubleSide, depthWrite: false })));
+    mesh.renderOrder = 3; mesh.matrixAutoUpdate = false; mesh.name = 'ceiling-not-in-data';
+    noAO.push(mesh);
+  }
+  ceilCache.set(f, mesh);
+  return mesh;
+}
+function updateCeiling() {
+  if (ceilMesh) { scene.remove(ceilMesh); ceilMesh = null; }
+  if (walk.active && walk.ceiling && walk.floor) { ceilMesh = ceilingFor(walk.floor); if (ceilMesh) scene.add(ceilMesh); }
+  requestRender();
+}
+function walkNote() {
+  const ht = heightsText();
+  return 'Walk view of a plan-derived model: no ceilings (the translucent ceiling plane is added by the viewer, not in the data), furniture or MEP; ' + ht + (/section drawing/.test(ht) ? '; wall and door heights assumed' : '');
+}
+
+function walkTick(t) {  // returns true while something keeps moving (held key, glide)
+  const dt = walk.lastT == null ? 0 : Math.min(0.25, (t - walk.lastT) / 1000);
+  walk.lastT = t;
+  let busy = false;
+  const k = walk.keys;
+  const fwd = (k.has('KeyW') || k.has('ArrowUp') ? 1 : 0) - (k.has('KeyS') || k.has('ArrowDown') ? 1 : 0);
+  const rgt = (k.has('KeyD') || k.has('ArrowRight') ? 1 : 0) - (k.has('KeyA') || k.has('ArrowLeft') ? 1 : 0);
+  if (fwd || rgt) walk.glide = null;
+  if (walk.glide) {
+    const g = walk.glide, p = Math.min(1, (t - g.t0) / g.dur), e = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
+    walk.x = g.x0 + (g.x1 - g.x0) * e; walk.z = g.z0 + (g.z1 - g.z0) * e;
+    applyWalkCamera();
+    if (p >= 1) { walk.glide = null; updateRoom(true); } else { busy = true; updateRoom(); }
+  } else if (fwd || rgt) {
+    busy = true;
+    const step = WALK_SPEED * (walk.shift ? WALK_FAST : 1) * dt / Math.hypot(fwd, rgt);
+    const sy = Math.sin(walk.yaw), cy = Math.cos(walk.yaw);
+    walkMove((-sy * fwd + cy * rgt) * step, (-cy * fwd - sy * rgt) * step);
+    applyWalkCamera();
+    updateRoom();
+  }
+  if (!busy) walk.lastT = null;
+  return busy;
+}
+function glideTo(x, z) {
+  walk.glide = { t0: performance.now(), dur: WALK_GLIDE_MS, x0: walk.x, z0: walk.z, x1: x, z1: z };
+  schedule();
+}
+function walkTap(cx, cy) {  // click / tap on a floor surface of the current floor -> glide there
+  const r = canvas.getBoundingClientRect();
+  _m.set((cx - r.left) / r.width * 2 - 1, -((cy - r.top) / r.height) * 2 + 1);
+  wray.setFromCamera(_m, camera); wray.near = 0; wray.far = Infinity;
+  for (const hit of wray.intersectObjects(wc(walk.floor).slabs, false)) {
+    if (hit.face.normal.clone().transformDirection(hit.object.matrixWorld).y < 0.5) continue;
+    glideTo(hit.point.x, hit.point.z);
+    return { x: hit.point.x, z: hit.point.z };
+  }
+  return null;
+}
+function setWalkFloor(f) {
+  walk.floor = f;
+  shellOn = false;
+  soloFloor(f);
+  const c = wc(f);
+  walk.surfY = c.surfY; walk.y = c.surfY + WALK_EYE;
+  styleFloor(f); updateCeiling();
+  applyWalkCamera(); updateRoom(true); updateHud(); requestRender();
+}
+function walkFloor(dir) {
+  if (!walk.active) return false;
+  const f = floors[floors.indexOf(walk.floor) + dir];
+  if (f == null) return false;
+  walk.glide = null;
+  setWalkFloor(f);
+  return true;
+}
+function walkToElement(id) {
+  const el = elements[id], ms = elementMeshes.get(id);
+  if (!el || !ms || el.floor == null || !SLAB_CLASSES.has(el.class)) return false;
+  if (el.floor !== walk.floor) { walk.glide = null; setWalkFloor(el.floor); }
+  const p = interiorPoint(ms[0], wc(el.floor));
+  if (!p) return false;
+  glideTo(p.x, p.z);
+  return true;
+}
+function defaultWalkFloor() {
+  const on = floors.filter(f => floorOn.get(f));
+  return on.length === 1 ? on[0] : (floors.find(f => floorElev.get(f) === 0) ?? floors[0]);
+}
+function enterWalk(f) {
+  if (f == null) f = defaultWalkFloor();
+  if (!floorElev.has(f)) return false;
+  if (!walk.active) {
+    clearSelection();
+    tween = null;
+    const doors = [], clones = new Map(), mats = new Map();
+    for (const r of records) {  // doors are drawn closed in their openings: show them light and see-through while walking
+      if (r.cls !== 'door') continue;
+      doors.push([r.mesh, r.mesh.material]);
+      mats.set(r.mesh, r.mesh.material);
+      const ghost = m => { if (!clones.has(m)) { const g = clipped(m.clone()); g.map = null; g.color.setHex(0xd6c7a6); g.roughness = 0.7; g.transparent = true; g.opacity = 0.35; g.depthWrite = false; clones.set(m, g); } return clones.get(m); };
+      r.mesh.material = Array.isArray(r.mesh.material) ? r.mesh.material.map(ghost) : ghost(r.mesh.material);
+    }
+    walk.saved = { pos: camera.position.clone(), target: controls.target.clone(), fov: camera.fov, near: camera.near, order: camera.rotation.order,
+      floorOn: new Map(floorOn), shellOn, controlsOn: controls.enabled, doors, mats, styled: new Set() };
+    controls.enabled = false;
+    scene.add(walkFill);
+    camera.rotation.order = 'YXZ'; camera.near = 0.1; camera.fov = WALK_FOV; camera.updateProjectionMatrix();
+    walk.active = true;
+    walk.keys.clear(); walk.glide = null; walk.lastT = null;
+    document.body.classList.add('walking');
+    document.body.classList.remove('panel-open');
+    $('walkHud').hidden = false;
+    $('whNote').textContent = walkNote();
+  }
+  walk.floor = f;
+  const st = startFor(f);
+  walk.x = st.x; walk.z = st.z; walk.yaw = st.yaw; walk.pitch = 0; walk.glide = null;
+  setWalkFloor(f);
+  return { floor: f, start: st.src };
+}
+function exitWalk() {
+  if (!walk.active) return false;
+  const s = walk.saved;
+  walk.active = false; walk.glide = null; walk.ptr = null; walk.keys.clear(); walk.lastT = null; walk.saved = null; walk.room = null;
+  for (const [mesh, mat] of s.mats) mesh.material = mat;
+  scene.remove(walkFill);
+  if (ceilMesh) { scene.remove(ceilMesh); ceilMesh = null; }
+  camera.rotation.order = s.order; camera.near = s.near; camera.fov = s.fov; camera.updateProjectionMatrix();
+  camera.position.copy(s.pos);
+  controls.target.copy(s.target);
+  controls.enabled = s.controlsOn;
+  for (const [g, on] of s.floorOn) floorOn.set(g, on);
+  shellOn = s.shellOn;
+  applyVisibility();
+  controls.update();
+  document.body.classList.remove('walking');
+  $('walkHud').hidden = true;
+  requestRender();
+  return true;
+}
+function walkStep(forwardM, rightM) {  // one collision-checked step (for automated checks)
+  if (!walk.active) return { moved: false, blockedBy: 'not-walking' };
+  const sy = Math.sin(walk.yaw), cy = Math.cos(walk.yaw);
+  walk.glide = null;
+  const res = walkMove(-sy * forwardM + cy * rightM, -cy * forwardM - sy * rightM);
+  applyWalkCamera(); updateRoom(true); requestRender();
+  return res;
+}
+function walkTo(x, z) {
+  if (!walk.active) return false;
+  walk.glide = null; walk.x = x; walk.z = z; walk.y = walk.surfY + WALK_EYE;
+  applyWalkCamera(); updateRoom(true); requestRender();
+  return true;
+}
+
+// walk UI: pointer (drag = look, tap = glide), keyboard, HUD buttons
+const typing = el => el && (el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && /^(search|text|number)$/.test(el.type)));
+canvas.addEventListener('pointerdown', e => {
+  if (!walk.active || walk.ptr || (e.pointerType === 'mouse' && e.button !== 0)) return;
+  walk.ptr = { id: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, moved: false };
+  try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* synthetic pointer ids cannot be captured */ }
+});
+canvas.addEventListener('pointermove', e => {
+  const p = walk.ptr;
+  if (!walk.active || !p || p.id !== e.pointerId) return;
+  if (!p.moved && Math.hypot(e.clientX - p.x0, e.clientY - p.y0) > TAP_PX) p.moved = true;
+  if (!p.moved) return;
+  walk.yaw += (e.clientX - p.x) * 0.005;  // grab-style: the scene follows the finger
+  walk.pitch = Math.max(-1.35, Math.min(1.35, walk.pitch + (e.clientY - p.y) * 0.005));
+  p.x = e.clientX; p.y = e.clientY;
+  applyWalkCamera(); requestRender();
+});
+const endPtr = (e, tap) => {
+  const p = walk.ptr;
+  if (!p || p.id !== e.pointerId) return;
+  walk.ptr = null;
+  if (walk.active && tap && !p.moved) walkTap(e.clientX, e.clientY);
+};
+canvas.addEventListener('pointerup', e => endPtr(e, true));
+canvas.addEventListener('pointercancel', e => endPtr(e, false));
+addEventListener('keydown', e => {
+  if (!walk.active) return;
+  if (e.key === 'Escape') { exitWalk(); return; }
+  if (typing(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
+  walk.shift = e.shiftKey;
+  if (WALK_KEYS[e.code]) { walk.keys.add(e.code); e.preventDefault(); schedule(); }
+  else if (e.code === 'PageUp') { e.preventDefault(); walkFloor(1); }
+  else if (e.code === 'PageDown') { e.preventDefault(); walkFloor(-1); }
+});
+addEventListener('keyup', e => { walk.shift = e.shiftKey; walk.keys.delete(e.code); });
+addEventListener('blur', () => { walk.keys.clear(); walk.shift = false; });
+$('walkBtn').addEventListener('click', () => enterWalk());
+$('whUp').addEventListener('click', () => walkFloor(1));
+$('whDown').addEventListener('click', () => walkFloor(-1));
+$('whExit').addEventListener('click', exitWalk);
+$('whNoclip').addEventListener('change', () => { walk.noclip = $('whNoclip').checked; });
+$('whCeil').addEventListener('change', () => { walk.ceiling = $('whCeil').checked; updateCeiling(); });
+
+// ---- buildings as objects: campus view, modelled neighbours, switching ------------------------------------------
+// Every registry building other than this page's own model is a view-only shell (loadNeighbourShells). Clicking / tapping one
+// selects it as a building (tint + card with "Open this building"); hover (desktop only) tints it lightly and names it. In the
+// campus view (?view=campus) the anchor's own shell is treated the same way and each building carries a name label.
+const canHover = matchMedia('(hover: hover) and (pointer: fine)').matches;
+const regById = new Map(registry.buildings.map(b => [b.id, b]));
+let campusInfo = null;  // campus.json (tools/campus_summary.py): floors, rooms, heights wording per plan building
+const campusInfoP = fetchJson(new URL('campus.json', registryUrl), true).then(d => { campusInfo = d; refreshCards(); return d; }).catch(() => null);
+const infoOf = id => (campusInfo && campusInfo.buildings || []).find(b => b.id === id) || null;
+const shellRec = id => nbShells.list.find(s => s.id === id && s.status === 'loaded');
+function buildingOfHit(hit) {
+  for (let o = hit.object; o; o = o.parent) if (o.userData && o.userData.neighbourShell) return o.userData.neighbourShell;
+  return campusMode ? entry.id : null;
+}
+function buildingMeshes(id) {
+  if (campusMode && id === entry.id) return records.map(r => r.mesh);
+  const r = shellRec(id);
+  return r ? r.meshList : [];
+}
+function buildingBox(id) {  // world box of a building as drawn here (null when it is not in the scene)
+  if (campusMode && id === entry.id) return bbox0.clone();
+  if (!campusMode && id === entry.id) return bbox0.clone();
+  const r = shellRec(id);
+  return r ? r.bbox.clone() : null;
+}
+// tint: hover = faint cyan, selected = warm gold (emissive on a per-material clone; originals restored on clear)
+const TINT = { hover: [0x22d3ee, 0.16], sel: [0xfdb515, 0.32] };
+const tintClones = new Map(), tintOrig = new Map();
+function tintMat(m, kind) {
+  const key = m.uuid + kind;
+  if (!tintClones.has(key)) {
+    const c = m.clone();
+    if (c.emissive) { c.emissive = new THREE.Color(TINT[kind][0]); c.emissiveIntensity = TINT[kind][1]; } else c.color = c.color.clone().lerp(new THREE.Color(TINT[kind][0]), 0.3);
+    tintClones.set(key, c);
+  }
+  return tintClones.get(key);
+}
+function applyTints() {
+  for (const [mesh, m] of tintOrig) mesh.material = m;
+  tintOrig.clear();
+  const want = [];
+  if (bsel.hover && bsel.hover !== bsel.id) want.push([bsel.hover, 'hover']);
+  if (bsel.id) want.push([bsel.id, 'sel']);
+  for (const [id, kind] of want) for (const mesh of buildingMeshes(id)) {
+    tintOrig.set(mesh, mesh.material);
+    mesh.material = Array.isArray(mesh.material) ? mesh.material.map(x => tintMat(x, kind)) : tintMat(mesh.material, kind);
+  }
+  for (const el of document.querySelectorAll('.blabel')) { el.classList.toggle('sel', el.dataset.id === bsel.id); el.classList.toggle('hover', el.dataset.id === bsel.hover); }
+  for (const el of document.querySelectorAll('.campus-row')) el.classList.toggle('sel', el.dataset.id === bsel.id);
+  requestRender();
+}
+function cardFacts(id) {
+  const b = regById.get(id), inf = infoOf(id), out = [];
+  if (b.external) {
+    out.push(['line', b.kind || 'BIM twin']);
+    out.push(['note', b.note || 'Opens in its own viewer.']);
+    const r = nbShells.list.find(s => s.id === id);
+    out.push(['note', 'Exterior shown here: ' + (b.placementNote || 'placement approximate') + (r && r.status !== 'loaded' ? ' (not loaded: ' + r.status + ')' : '')]);
+  } else {
+    if (inf) out.push(['line', `${inf.floorCount} floors (${inf.floors.join(' ')}) · ${inf.rooms} numbered rooms`]);
+    out.push(['note', inf ? `${inf.status}; ${inf.heights}` : 'plan-derived model']);
+    if (!campusMode || id !== entry.id) out.push(['note', 'Shown here as its exterior shell; opening loads the full model with floors, rooms and walk mode.']);
+  }
+  return out;
+}
+function showBuildingCard(id) {
+  const b = regById.get(id), card = $('right');
+  card.replaceChildren();
+  card.append(h('div', { class: 'chdr' }, h('div', { class: 'id', text: b.external ? 'BIM twin' : 'plan-derived model' }), h('button', { type: 'button', title: 'Close (Esc)', text: '✕', onclick: () => clearBuilding() })));
+  card.append(h('div', { class: 'bcard-name', text: b.name }));
+  for (const [k, t] of cardFacts(id)) card.append(h('div', { class: k === 'line' ? 'bcard-line' : 'bcard-note', text: t }));
+  card.append(h('button', { class: 'open-btn', type: 'button', text: b.external ? 'Open the BIM viewer' : 'Open this building', onclick: () => openBuilding(id) }));
+  if (canHover) card.append(h('div', { class: 'tiny', text: 'Double-click a building to open it directly.' }));
+  card.dataset.building = id;
+  card.classList.add('show');
+}
+function refreshCards() {
+  if (bsel.id && $('right').dataset.building === bsel.id) showBuildingCard(bsel.id);
+  for (const [id, L] of labels) { const inf = infoOf(id), sm = L.el.querySelector('small'); if (inf && sm && !regById.get(id).external) sm.textContent = inf.floorCount + ' floors'; }
+  renderCampusList();
+}
+function selectBuilding(id, opts = {}) {
+  if (!regById.has(id)) return false;
+  if (selectedId) clearSelection();
+  bsel.id = id;
+  applyTints();
+  showBuildingCard(id);
+  if (opts.fly) flyToBuilding(id);
+  return true;
+}
+function clearBuilding() {
+  bsel.id = null;
+  delete $('right').dataset.building;
+  $('right').classList.remove('show');
+  applyTints();
+}
+function flyToBuilding(id) {
+  const bb = buildingBox(id);
+  if (!bb) return false;
+  const c = bb.getCenter(new THREE.Vector3()), s = bb.getSize(new THREE.Vector3());
+  const dir = camera.position.clone().sub(controls.target);
+  dir.y = Math.max(dir.y, 0.9 * Math.hypot(dir.x, dir.z));
+  dir.normalize();
+  flyTo(c.clone().addScaledVector(dir, Math.max(60, 1.9 * Math.max(s.x, s.z))), c);
+  return true;
+}
+// hover (desktop): throttled ray against the shells (and the own building, which can hide a shell behind it)
+const tip = $('hoverTip');
+let hoverPending = null;
+function hoverAt(cx, cy) {
+  if (walk.active) return null;
+  const r = canvas.getBoundingClientRect();
+  mouse.set((cx - r.left) / r.width * 2 - 1, -((cy - r.top) / r.height) * 2 + 1);
+  ray.setFromCamera(mouse, camera);
+  const pool = [];
+  if (ctx.group.visible) nbShells.group.traverse(o => { if (o.isMesh) pool.push(o); });
+  for (const rr of records) if (rr.mesh.visible && (rr.ext || campusMode)) pool.push(rr.mesh);
+  const hit = ray.intersectObjects(pool, false).find(hh => !sectionOn || hh.object.userData.neighbourShell || hh.point.y <= clipPlane.constant);
+  const id = hit ? buildingOfHit(hit) : null;
+  setHover(id, cx - r.left, cy - r.top);
+  return id;
+}
+function setHover(id, x, y) {
+  if (id !== bsel.hover) { bsel.hover = id; applyTints(); }
+  canvas.style.cursor = id ? 'pointer' : '';
+  if (id && x != null) {
+    const b = regById.get(id);
+    tip.replaceChildren(b.name, h('small', { text: b.external ? 'BIM twin · click' : 'click to select' }));
+    tip.style.left = (x + 14) + 'px'; tip.style.top = (y + 12) + 'px';
+    tip.hidden = false;
+  } else tip.hidden = true;
+}
+if (canHover) {
+  canvas.addEventListener('pointermove', e => {
+    if (e.pointerType !== 'mouse' || e.buttons || walk.active) { if (bsel.hover) setHover(null); return; }
+    const first = !hoverPending;
+    hoverPending = [e.clientX, e.clientY];
+    if (first) setTimeout(() => { const p = hoverPending; hoverPending = null; if (p) hoverAt(p[0], p[1]); }, 50);
+  });
+  canvas.addEventListener('pointerleave', () => { hoverPending = null; setHover(null); });
+}
+canvas.addEventListener('dblclick', e => {
+  if (walk.active) return;
+  const id = hoverAt(e.clientX, e.clientY);
+  if (id && id !== (campusMode ? null : entry.id)) openBuilding(id);
+});
+
+// campus labels: one per building, above its roof, nudged apart when they overlap; they live inside the viewer pane, so the top
+// bar is never covered
+const labelBox = $('labels');
+const labels = new Map();  // id -> {el, stalk, anchor: Vector3}
+function ensureLabel(id, anchor) {
+  if (!campusMode) return;
+  let L = labels.get(id);
+  if (!L) {
+    const b = regById.get(id), inf = infoOf(id);
+    const el = h('div', { class: 'blabel', 'data-id': id, role: 'button', tabindex: '0', title: b.external ? 'BIM twin: click to select, double-click to open its viewer' : 'Click to select, double-click to open' },
+      b.name, h('small', { text: b.external ? 'BIM twin' : inf ? inf.floorCount + ' floors' : 'plan model' }));
+    const stalk = h('div', { class: 'stalk' });
+    el.append(stalk);
+    el.addEventListener('click', ev => { ev.stopPropagation(); selectBuilding(id); });
+    el.addEventListener('dblclick', ev => { ev.stopPropagation(); openBuilding(id); });
+    el.addEventListener('keydown', ev => { if (ev.key === 'Enter') openBuilding(id); });
+    if (canHover) { el.addEventListener('pointerenter', () => setHover(id)); el.addEventListener('pointerleave', () => setHover(null)); }
+    labelBox.append(el);
+    L = { el, stalk, anchor: new THREE.Vector3() };
+    labels.set(id, L);
+  }
+  L.anchor.copy(anchor);
+  requestRender();
+}
+function labelAnchorOf(id) {
+  const bb = buildingBox(id);
+  if (bb) { const c = bb.getCenter(new THREE.Vector3()); c.y = bb.max.y + 1; return c; }
+  const r = nbShells.list.find(s => s.id === id);
+  if (r && r.ringCentre) return new THREE.Vector3(r.ringCentre[0], groundAt(r.ringCentre[0], r.ringCentre[1]) + 15, r.ringCentre[1]);
+  return null;
+}
+const _lp = new THREE.Vector3();
+function placeLabels() {
+  if (!labels.size) return;
+  const w = pane.clientWidth, hh = pane.clientHeight, placed = [];
+  const items = [];
+  for (const [id, L] of labels) {
+    _lp.copy(L.anchor).project(camera);
+    const vis = _lp.z < 1 && Math.abs(_lp.x) < 1.05 && Math.abs(_lp.y) < 1.05;
+    if (!vis) { L.el.style.display = 'none'; continue; }
+    L.el.style.display = '';
+    items.push({ L, x: (_lp.x + 1) / 2 * w, y: (1 - _lp.y) / 2 * hh, bw: L.el.offsetWidth || 100, bh: L.el.offsetHeight || 30 });
+  }
+  items.sort((a, b) => b.y - a.y);  // lowest on screen first; labels above it move up when they collide
+  for (const it of items) {
+    let top = it.y - 8 - it.bh;
+    for (let k = 0; k < 8; k++) {
+      const c = placed.find(p => Math.abs(p.x - it.x) < (p.bw + it.bw) / 2 + 4 && top < p.top + p.bh + 3 && top + it.bh > p.top - 3);
+      if (!c) break;
+      top = c.top - it.bh - 4;
+    }
+    top = Math.max(4, top);
+    placed.push({ x: it.x, top, bw: it.bw, bh: it.bh });
+    it.L.el.style.transform = `translate(${(it.x - it.bw / 2).toFixed(1)}px, ${top.toFixed(1)}px)`;
+    it.L.stalk.style.height = Math.max(0, it.y - top - it.bh).toFixed(1) + 'px';
+  }
+}
+if (campusMode) afterRender = placeLabels;
+onShellLoaded = rec => {
+  if (campusMode) ensureLabel(rec.id, labelAnchorOf(rec.id));
+  if (pendingSelect === rec.id) { pendingSelect = null; selectBuilding(rec.id, { fly: true }); }
+  if (bsel.id === rec.id || bsel.hover === rec.id) applyTints();
+  renderCampusList();
+};
+let pendingSelect = campusMode && extWanted ? extWanted.id : (params.get('sel') && regById.has(params.get('sel')) ? params.get('sel') : null);
+
+// campus side panel: a short list of the buildings (floors, rooms, one-line data status)
+function renderCampusList() {
+  if (!campusMode) return;
+  const box = $('campusList');
+  box.replaceChildren();
+  for (const b of registry.buildings) {
+    const inf = infoOf(b.id), r = nbShells.list.find(s => s.id === b.id);
+    const inScene = b.id === entry.id || (r && r.status === 'loaded');
+    const row = h('div', { class: 'campus-row' + (bsel.id === b.id ? ' sel' : ''), 'data-id': b.id, onclick: () => { selectBuilding(b.id, { fly: true }); if (innerWidth <= 820) document.body.classList.remove('panel-open'); } },
+      h('div', { class: 'cr-top' }, h('span', { class: 'cr-name', text: b.name }),
+        h('button', { class: 'mini', type: 'button', text: b.external ? 'viewer' : 'open', title: b.external ? 'Open its own BIM viewer' : 'Open this building', onclick: ev => { ev.stopPropagation(); openBuilding(b.id); } })),
+      h('div', { class: 'cr-line', text: b.external ? (b.kind || 'BIM twin') + ' · own viewer' : inf ? `${inf.floorCount} floors · ${inf.rooms} rooms` : 'plan-derived model' }),
+      h('div', { class: 'cr-note', text: b.external ? (b.placementNote || 'placement approximate') : inf ? `${inf.heights}; ${inf.status.replace('plan-derived, ', '')}` : '' }),
+      !inScene && r && r.status !== 'pending' ? h('div', { class: 'cr-note', text: 'not in the scene: ' + r.status }) : null);
+    box.append(row);
+  }
+  $('campusNote').textContent = 'Each building is placed from its own OpenStreetMap footprint fit and terrain estimate: adjoining models may overlap or leave a gap of a few metres. Exteriors are approximated; none is surveyed.';
+}
+
+// ---- switching pages ----------------------------------------------------------------------------------------
+function snapshotJpeg() {  // the current view without tints / labels, downscaled, as a data URL (null when it fails)
+  try {
+    const keep = [bsel.hover, bsel.id];
+    bsel.hover = null; bsel.id = null; applyTints();
+    if (aoActive()) { try { getComposer().render(); } catch (e) { renderer.render(scene, camera); } } else renderer.render(scene, camera);
+    const src = renderer.domElement, k = Math.min(1, 1400 / src.width);
+    const c = document.createElement('canvas');
+    c.width = Math.round(src.width * k); c.height = Math.round(src.height * k);
+    c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
+    [bsel.hover, bsel.id] = keep; applyTints();
+    return c.toDataURL('image/jpeg', 0.82);
+  } catch (e) { console.info('snapshot failed:', e && e.message); return null; }
+}
+function storeSnap(id, img) {
+  if (!SS || !img) return false;
+  let list = [];
+  try { list = JSON.parse(SS.getItem('nbk-snaps') || '[]'); } catch (e) { list = []; }
+  list = list.filter(x => x !== id);
+  for (let k = 0; k < 6; k++) {
+    try { SS.setItem('nbk-snap:' + id, img); list.push(id); break; } catch (e) { const old = list.shift(); if (!old) return false; SS.removeItem('nbk-snap:' + old); }
+  }
+  while (list.length > 6) SS.removeItem('nbk-snap:' + list.shift());
+  SS.setItem('nbk-snaps', JSON.stringify(list));
+  return true;
+}
+let leaving = false;
+function rememberHere() {  // camera (and its picture) into this history entry, for Back / Forward
+  const g = camToGeo();
+  const id = (history.state && history.state.snap) || Math.random().toString(36).slice(2, 10);
+  const ok = !!g && storeSnap(id, snapshotJpeg());
+  try { history.replaceState({ ...(history.state || {}), cam: g || undefined, snap: ok ? id : undefined }, ''); } catch (e) { /* rate limited */ }
+  return ok ? id : null;
+}
+function targetUrl(id, opts = {}) {
+  const b = id === '@campus' ? null : regById.get(id);
+  if (b && b.external) return b.viewerUrl ? new URL(b.viewerUrl, registryUrl).href : null;
+  const u = new URL(location.pathname, location.href);
+  if (b) u.searchParams.set('b', id); else u.searchParams.set('view', 'campus');
+  const g = camToGeo();
+  if (g) u.searchParams.set('cam', fmtCam(g));
+  if (opts.fit && g) u.searchParams.set('fit', '1');
+  if (params.get('debug')) u.searchParams.set('debug', params.get('debug'));
+  return u.href;
+}
+const switchLog = [];
+function go(url, carry) {
+  if (!url || leaving) return false;
+  leaving = true;
+  const t = Date.now();
+  const snap = rememberHere();
+  if (carry && snap && SS) SS.setItem('nbk-handoff', JSON.stringify({ to: url, snap, t }));
+  switchLog.push({ to: url, t });
+  location.assign(url);
+  return url;
+}
+function openBuilding(id) {
+  const b = regById.get(id);
+  if (!b) return false;
+  if (!b.external && !campusMode && id === entry.id) { clearBuilding(); return false; }
+  if (b.external && !b.viewerUrl) { console.warn('no viewerUrl for', id); return false; }
+  return go(targetUrl(id), !b.external);
+}
+// top bar: same view first (camera carried), then a short flight to that page's default framing
+$('switcher').addEventListener('click', e => {
+  const a = e.target.closest('a[data-nav]');
+  if (!a || e.metaKey || e.ctrlKey || e.shiftKey || e.button) return;  // new-tab clicks keep the plain link
+  const id = a.dataset.nav;
+  e.preventDefault();
+  if (id === '@campus') { if (!campusMode) go(targetUrl('@campus', { fit: true }), true); else campusFit(false); return; }
+  const b = regById.get(id);
+  if (b.external) { if (shellRec(id)) selectBuilding(id, { fly: true }); else go(targetUrl('@campus') + '&sel=' + encodeURIComponent(id), true); return; }
+  if (!campusMode && id === entry.id) { if (!walk.active) applyPreset(presets['photo-2'] ? 'photo-2' : 'top'); return; }
+  go(targetUrl(id, { fit: true }), true);
+});
+let saveT = 0;
+function saveSoon() { clearTimeout(saveT); saveT = setTimeout(() => { if (leaving || walk.active || tween) return; const g = camToGeo(); if (g) try { history.replaceState({ ...(history.state || {}), cam: g }, ''); } catch (e) { /* rate limited */ } }, 400); }
+controls.addEventListener('change', saveSoon);
+addEventListener('pagehide', () => { if (!leaving) rememberHere(); });
+addEventListener('pageshow', e => { if (e.persisted) { leaving = false; const s = $('handoffShot'); if (s) s.remove(); } });
+
+// campus framing: all buildings (their footprints, as placed here) from the south, looking down ~55 deg
+const campusPts = [], campusBox = new THREE.Box3();
+async function campusGeometry() {
+  if (!campusMode || !ctx.available) return;
+  const rings = await Promise.all(registry.buildings.map(async b => {
+    if (b.id === entry.id) return ctx.data.target && ctx.data.target.ring;
+    const base = new URL(b.base || '', registryUrl), nd = b.context && await fetchJson(new URL(b.context, base).href, true).catch(() => null);
+    if (!nd || !nd.origin || !nd.target || !nd.target.ring) return null;
+    const th = (nd.rotationDeg || 0) * Math.PI / 180;
+    return nd.target.ring.map(p => { const [la, lo] = sceneToLLOf(nd.origin, th, p[0], p[1]); return llToScene(la, lo); });
+  }));
+  for (const r of rings) if (r) for (const [x, z] of r) {
+    const y = groundAt(x, z);
+    campusPts.push(new THREE.Vector3(x, y, z), new THREE.Vector3(x, y + 22, z));
+  }
+  for (const p of campusPts) campusBox.expandByPoint(p);
+  if (campusBox.isEmpty()) return;
+  const c = campusBox.getCenter(new THREE.Vector3());
+  ctx.centre.set(c.x, c.z);  // imagery is centred on the campus, not on the anchor
+  shadowFocus = campusBox.clone().expandByScalar(5);
+  fitShadow(10);
+}
+const CAMPUS_DIR = new THREE.Vector3(0.18, 1.35, 0.95).normalize();
+function campusFit(instant) {
+  if (!campusPts.length) return false;
+  const c = campusBox.getCenter(new THREE.Vector3());
+  c.y = campusBox.min.y + 4;
+  const eye = fitEye(CAMPUS_DIR, 45, camera.aspect, 0.86, campusPts, c);
+  fitName = '@campus'; userMoved = false;
+  if (instant) { camera.fov = 45; camera.updateProjectionMatrix(); camera.position.copy(eye); controls.target.copy(c); controls.update(); requestRender(); }
+  else flyTo(eye, c, 45, 900);
+  return true;
+}
+if (campusMode) {
+  $('statusChip').textContent = 'Campus overview · plan-derived models + the Grimes BIM twin · exteriors approximated · not surveyed';
+  $('statusChip').title = 'Each plan-derived building is drawn as its exterior shell here; open one for floors, rooms and walk mode. Grimes is the BIM twin with its own viewer; its exterior here is a simplified context copy placed by an OpenStreetMap footprint fit.';
+  $('hint').textContent = canHover ? 'click a building: select · double-click: open · drag: orbit · Esc: clear' : 'tap a building, then Open';
+  ensureLabel(entry.id, labelAnchorOf(entry.id));
+  renderCampusList();
+  await campusGeometry();
+}
+
+// arrival: fade the carried picture out once this scene shows the same view with its tiles and neighbours in place
+const arrival = { readyMs: null, shownMs: null, fadedMs: null, waitedMs: null };
+function settleHandoff() {
+  const t0 = performance.now();
+  const since = () => (handoff && handoff.t ? Date.now() - handoff.t : null);
+  arrival.readyMs = since();
+  const done = () => {
+    arrival.waitedMs = Math.round(performance.now() - t0);
+    arrival.shownMs = since();
+    if (handoff && handoff.el) { handoff.el.classList.add('gone'); setTimeout(() => { handoff.el.remove(); arrival.fadedMs = since(); }, 400); }
+    document.body.classList.remove('handoff');
+    if (fitAfterArrival) setTimeout(() => { if (campusMode) campusFit(false); else applyPreset(presets['photo-2'] ? 'photo-2' : 'top'); }, handoff && handoff.el ? 380 : 0);
+  };
+  if (!handoff || !handoff.el) { done(); return; }
+  const check = () => {
+    const tilesOk = !ctx.group.visible || (ctx.started && ctx.tilesLoaded + ctx.tilesFailed >= 0.92 * ctx.tilesTotal);
+    if ((tilesOk && nbShells.done && edgesReady) || performance.now() - t0 > 4000) { requestRender(); setTimeout(done, aoActive() ? 260 : 60); }
+    else setTimeout(check, 50);
+  };
+  check();
+}
+
 // ---- ready ------------------------------------------------------------------------------------------------
 loadingEl.style.display = 'none';
-syncControls();
-applyPreset(presets['photo-2'] ? 'photo-2' : 'top', true);
+const readyAtMs = Math.round(performance.now());
+$('ctxOn').addEventListener('change', () => setContext($('ctxOn').checked));
+$('terrOn').addEventListener('change', () => setTerrain($('terrOn').checked));
+$('groundStyle').addEventListener('change', () => setGroundStyle($('groundStyle').value));
+$('edgesOn').addEventListener('change', () => setEdges($('edgesOn').checked));
+$('aoOn').addEventListener('change', () => setAO($('aoOn').checked));
+$('shadowsOn').addEventListener('change', () => setShadows($('shadowsOn').checked));
+if (isPhone) { $('aoOn').disabled = true; $('aoOn').title = 'Ambient occlusion is off on phones'; }
+applyVisibility();
+if (!camRestored) { if (!(campusMode && campusFit(true))) applyPreset(presets['photo-2'] ? 'photo-2' : 'top', true); }
 requestRender();
+buildEdges();  // time-sliced; edge lines appear a moment after the first frame
+setTimeout(() => loadNeighbourShells().catch(e => console.info('neighbour shells not loaded:', e && e.message)), 0);  // after the first frame
+if (!campusMode) {
+  const wp = params.get('walk');  // ?walk=L3 opens straight into walk mode on that level
+  const wf = wp == null ? null : floors.includes(wp) ? wp : floors.includes('L' + wp) ? 'L' + wp : null;
+  if (wf) enterWalk(wf);
+}
+settleHandoff();
 
 window.viewerState = {
-  get building() { return entry.id; },
+  get building() { return campusMode ? null : entry.id; },
+  get mode() { return campusMode ? 'campus' : 'building'; },
+  get anchor() { return entry.id; },
+  get buildingSelected() { return bsel.id; },
+  get buildingHover() { return bsel.hover; },
+  get labels() { return [...labels].map(([id, L]) => ({ id, shown: L.el.style.display !== 'none', rect: L.el.getBoundingClientRect().toJSON() })); },
+  get geoCam() { return camToGeo(); },
+  get camRestored() { return camRestored; },
+  get arrival() { return { ...arrival, from: handoff ? handoff.from : null, picture: !!(handoff && handoff.shown) }; },
+  get campusInfo() { return campusInfo; },
   get meshCount() { return meshCount; },
   get matched() { return matched; },
   get elementCount() { return Object.values(elements).filter(e => !NON_GEOMETRY.has(e.class)).length; },
@@ -584,9 +2624,18 @@ window.viewerState = {
   get selected() { return selectedId; },
   get routeCount() { return routeLines; },
   get shell() { return shellOn; },
+  get context() { return { on: ctx.available && ctx.on, available: ctx.available, terrain: terr.available && terr.on, terrainAvailable: terr.available, terrainY0: terr.available ? terr.y0 : null, tilesLoaded: ctx.tilesLoaded, tilesTotal: ctx.tilesTotal, tilesFailed: ctx.tilesFailed, groundStyle: ctx.groundStyle, groundDrawn: drawing(), trees: ctx.trees || 0, neighbours: ctx.neighbours, autoOff: ctx.autoOff }; },
+  get render() { return { ao: aoActive(), edges: rs.edges, shadows: rs.shadows, phone: isPhone, edgesReady }; },
+  get _debug() { return { gltfScene: gltf.scene, scene, camera, controls, nbShells, renderer, ctx, imgU, terr, terrSurf, terrRaw, ground, THREE, sun, skyTex, get composer() { return composer; }, get gtao() { return gtao; }, requestRender }; },
+  get readyAtMs() { return readyAtMs; },
+  get neighbourShells() { return nbShells.list.map(s => ({ id: s.id, status: s.status, distM: s.distM, dyM: s.dyM, meshes: s.meshes || 0, ms: s.ms, atMs: s.atMs, rotDeg: s.rotDeg, offset: s.offset, hides: s.hides })); },
   get section() { return sectionOn ? clipPlane.constant : null; },
   get glbMB() { return +fmtMB(glbBytes); },
   get chip() { return $('statusChip').textContent; },
+  get walk() { return { active: walk.active, floor: walk.active ? walk.floor : null, pos: [walk.x, walk.y, walk.z], yaw: walk.yaw, room: walk.room }; },
   api: { select: id => select(id, { reveal: true, fly: true }), soloFloor, showAllFloors, search: q => search(q).map(r => r.id), pickAt, applyPreset, clearSelection,
-    setClassOn: (c, on) => { classOn.set(c, on); applyVisibility(); }, setShell: on => { shellOn = on; applyVisibility(); } }
+    setClassOn: (c, on) => { classOn.set(c, on); applyVisibility(); }, setShell: on => { shellOn = on; applyVisibility(); },
+    setContext, setTerrain, setGroundStyle, setEdges, setAO, setShadows, enterWalk, exitWalk, walkTo, walkStep, walkFloor, walkTap,
+    selectBuilding, clearBuilding, openBuilding, hoverAt, campusFit, targetUrl, flyToBuilding,
+    buildingScreenPos: id => { const bb = buildingBox(id); if (!bb) return null; const c = bb.getCenter(new THREE.Vector3()); c.y = bb.min.y + 0.6 * (bb.max.y - bb.min.y); c.project(camera); const r = canvas.getBoundingClientRect(); return c.z < 1 ? [r.left + (c.x + 1) / 2 * r.width, r.top + (1 - c.y) / 2 * r.height] : null; }, walkLook: (yaw, pitch) => { walk.yaw = yaw; walk.pitch = pitch ?? walk.pitch; applyWalkCamera(); requestRender(); } }
 };
