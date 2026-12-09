@@ -142,6 +142,37 @@ body.planning #c{cursor:grab}
 .plabel.one span{display:none}
 .plabel span{display:block;font:500 9.5px/1.2 var(--font);color:#4b5160}
 body.walking #c{cursor:grab}
+/* look inside (whole-building view) */
+.walk-btn.on{background:rgba(253,181,21,.26);color:#ffd36b}
+#browseHud{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);width:min(700px,calc(100% - 120px));z-index:40;background:rgba(8,12,24,.86);backdrop-filter:blur(12px);border:1px solid rgba(253,181,21,.35);border-radius:8px;padding:8px 10px;display:flex;flex-direction:column;gap:6px}
+#browseHud .bh-top{display:flex;align-items:center;gap:8px;min-width:0}
+#browseHud .bh-level{font:700 12px/1 var(--mono);color:#0b1020;background:var(--gold);border-radius:4px;padding:4px 7px;white-space:nowrap}
+#browseHud .bh-sum{flex:1;min-width:0;font:600 12px/1.3 var(--font);color:#fff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#browseHud .bh-btns{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+#browseHud .tb-btn{padding:7px 10px}
+#browseHud .tb-btn:disabled{opacity:.35;cursor:default}
+#browseHud .tb-btn.on{background:rgba(253,181,21,.18);border-color:rgba(253,181,21,.6);color:var(--gold)}
+#browseHud .tb-btn.exit{margin-left:auto;border-color:rgba(248,113,113,.5);color:#fca5a5}
+#browseHud .tb-btn.exit:hover{background:rgba(248,113,113,.14);color:#fecaca}
+#browseHud .bh-help{font:10px/1.45 var(--mono);color:#8aa0c0}
+#browseHud .bh-note{font:9.5px/1.4 var(--mono);color:var(--amber)}
+#browseRail{position:absolute;left:10px;top:50%;transform:translateY(-50%);z-index:41;display:flex;flex-direction:column;gap:3px;padding:5px;background:rgba(8,12,24,.72);border:1px solid var(--border);border-radius:8px;max-height:calc(100% - 140px);overflow:hidden;touch-action:none;user-select:none}
+#browseRail .rl{min-width:40px;padding:6px 6px;border:1px solid rgba(148,163,184,.22);background:rgba(255,255,255,.03);color:#cbd5e1;border-radius:5px;cursor:pointer;font:600 11px/1 var(--mono);text-align:center}
+#browseRail .rl:hover{border-color:rgba(253,181,21,.5);color:#ffd36b}
+#browseRail .rl.on{background:var(--gold);border-color:var(--gold);color:#0b1020}
+#browseRail .rl:disabled{opacity:.3}
+#browseRail .rl.all{font-family:var(--font);font-weight:600;margin-bottom:3px}
+#browseLabels{position:absolute;inset:0;pointer-events:none;z-index:30;overflow:hidden}
+.lvlabel{position:absolute;left:0;top:0;pointer-events:auto;cursor:pointer;white-space:nowrap;font:700 11px/1.2 var(--mono);color:#fff;background:rgba(8,12,24,.72);border:1px solid rgba(148,163,184,.35);border-radius:4px;padding:2px 6px}
+.lvlabel span{font:500 9.5px/1.2 var(--font);color:#a8b6cc;margin-left:5px}
+.lvlabel.on{border-color:var(--gold);color:var(--gold)}
+.lvlabel:hover{border-color:rgba(253,181,21,.6)}
+body.browsing #hint{display:none !important}
+body.browse-closing #browseHud,body.browse-closing #browseRail,body.browse-closing #browseLabels{opacity:0;pointer-events:none;transition:opacity .3s ease}
+/* entering a building from the campus view */
+body.entering #labels,body.entering #hoverTip{opacity:0;transition:opacity .35s ease;pointer-events:none}
+body.entering #right,body.entering #hint{display:none !important}
+body.fly:not(.fly-slow) #loading{visibility:hidden}
 
 
 /* campus overview, building cards, labels, handoff */
@@ -171,7 +202,7 @@ body.walking #c{cursor:grab}
 .campus-row .cr-note{font:10px/1.4 var(--mono);color:#64748b}
 body.campus .bonly{display:none !important}
 body:not(.campus) .conly{display:none !important}
-#handoffShot{position:absolute;inset:0;width:100%;height:100%;z-index:8;pointer-events:none;transition:opacity .35s ease;object-fit:fill}
+#handoffShot{position:absolute;inset:0;width:100%;height:100%;z-index:8;pointer-events:none;transition:opacity .35s ease;object-fit:fill;transform-origin:50% 50%}
 #handoffShot.gone{opacity:0}
 #loading.compact{top:12px;transform:translateX(-50%);width:auto;min-width:220px;background:rgba(8,12,24,.85);border:1px solid var(--border);border-radius:6px;padding:7px 12px;z-index:12}
 #loading.compact .spinner{display:none}
@@ -191,6 +222,12 @@ body:not(.campus) .conly{display:none !important}
   #planHud .tb-btn{padding:7px 8px}
   body.planning #right{top:auto;bottom:10px}
   #walkHud .wh-clip{margin-left:0}
+  #browseHud{bottom:auto;top:8px;width:calc(100% - 16px);padding:7px 8px}
+  #browseHud .bh-help,#browseHud #bhDown,#browseHud #bhUp{display:none}
+  #browseHud .tb-btn{padding:7px 8px}
+  #browseRail{left:auto;right:8px;top:auto;bottom:34px;transform:none;max-height:calc(100% - 210px);gap:2px;padding:4px}
+  #browseRail .rl{min-width:42px;padding:7px 5px}
+  body.browsing #right{top:auto;bottom:10px;left:70px}
   #switcher{overflow-x:auto;min-width:0;flex:1 1 auto;scrollbar-width:none}
   #switcher::-webkit-scrollbar{display:none}
   .tb-spacer{display:none}
@@ -231,11 +268,11 @@ body:not(.campus) .conly{display:none !important}
     <div class="sec bonly">
       <div class="hdr"><span>Levels</span><span class="acts"><button class="mini" id="allFloors" type="button">Show all</button></span></div>
       <div class="mode-btns">
-        <button class="walk-btn" id="walkBtn" type="button" title="First-person walk through the soloed level (or L1)">Walk inside</button>
+        <button class="walk-btn" id="browseBtn" type="button" title="Whole building: the levels spread apart so all rooms show at once; step through them or take the tour (Esc closes)">Look inside</button>
         <button class="walk-btn plan-btn" id="planBtn" type="button" title="Floor-plan drawing of the soloed level (or L1); Esc leaves it">Plan</button>
       </div>
       <div id="floors"></div>
-      <div class="note">Click a level label for solo; checkbox toggles one level.</div>
+      <div class="note">Click a level label for solo (in Look inside: focus); checkbox toggles one level; walk: first-person on that level.</div>
     </div>
     <div class="sec bonly">
       <div class="hdr"><span>Layers</span></div>
@@ -287,6 +324,23 @@ body:not(.campus) .conly{display:none !important}
       <div class="ph-help">drag: pan · wheel / pinch: zoom · click a room: details · PgUp / PgDn: level · Esc: exit</div>
       <div class="ph-note" id="planNote"></div>
     </div>
+    <div id="browseRail" hidden aria-label="Levels"></div>
+    <div id="browseLabels" hidden></div>
+    <div id="browseHud" hidden>
+      <div class="bh-top"><span class="bh-level" id="bhLevel"></span><span class="bh-sum" id="bhSum"></span></div>
+      <div class="bh-btns">
+        <button class="tb-btn" id="bhDown" type="button" title="Level below (arrow down / PgDn)">Level down</button>
+        <button class="tb-btn" id="bhUp" type="button" title="Level above (arrow up / PgUp)">Level up</button>
+        <button class="tb-btn" id="bhAll" type="button" title="All levels (Home)">All levels</button>
+        <button class="tb-btn" id="bhTour" type="button" title="Step through every level with a slow orbit; any input stops it">Tour</button>
+        <button class="tb-btn" id="bhPause" type="button" hidden>Pause</button>
+        <button class="tb-btn" id="bhPlan" type="button" title="Floor-plan drawing of the level in focus">Plan</button>
+        <button class="tb-btn" id="bhWalk" type="button" title="First-person walk on the level in focus">Walk</button>
+        <button class="tb-btn exit" id="bhExit" type="button" title="Put the building back together (Esc)">Close</button>
+      </div>
+      <div class="bh-help">drag: orbit · wheel: zoom · arrows / PgUp / PgDn, Shift + wheel or the level list: step levels · click a level: focus · click a room: details · Esc: close</div>
+      <div class="bh-note" id="bhNote"></div>
+    </div>
     <div id="walkHud" hidden>
       <div class="wh-top"><span class="wh-floor" id="whFloor"></span><span class="wh-room" id="whRoom"></span></div>
       <div class="wh-btns">
@@ -303,23 +357,49 @@ body:not(.campus) .conly{display:none !important}
 </div>
 <script>
 // Runs during parsing, before the module graph (three.js) has loaded: shows the picture carried over from the previous page
-// (viewer.js "continuity between pages") so a building / campus switch never flashes an empty pane.
+// (viewer.js "continuity between pages") so a building / campus switch never flashes an empty pane. The page stays unpainted until the
+// picture is decoded, so the browser keeps the previous page's last frame up until then. Entered from the campus view (handoff.creep):
+// the picture keeps zooming at the rate the campus camera had when it left (a field-of-view change is an exact zoom about the centre),
+// so the view does not stand still while the building loads.
 (function () {
   try {
     var p = new URLSearchParams(location.search);
     if (p.get('view') === 'campus') document.body.classList.add('campus');
-    var SS = sessionStorage, st = history.state, ho = null, img = null, from = null;
+    var SS = sessionStorage, st = history.state, ho = null, img = null, from = null, bk = null;
     try { ho = JSON.parse(SS.getItem('nbk-handoff') || 'null'); } catch (e) { ho = null; }
     SS.removeItem('nbk-handoff');
-    if (st && st.snap && st.cam) { img = SS.getItem('nbk-snap:' + st.snap); from = 'history'; }
+    try { bk = JSON.parse(SS.getItem('nbk-back') || 'null'); } catch (e) { bk = null; }
+    if (st && st.snap && st.cam) {
+      from = 'history';
+      if (st.flyFrom && bk && bk.snap && Date.now() - bk.t < 8000) img = SS.getItem('nbk-snap:' + bk.snap);  // Back from a building entered from here
+      if (!img) img = SS.getItem('nbk-snap:' + st.snap);
+    }
     else if (ho && ho.to === location.href) { img = SS.getItem('nbk-snap:' + ho.snap); from = 'link'; }
-    window.__nbkHandoff = { from: from, t: from === 'link' ? ho.t : null, shown: !!img };
+    var link = from === 'link';
+    window.__nbkHandoff = { from: from, t: link ? ho.t : null, shown: !!img, creep: link && ho.creep ? ho.creep : null, fovDep: link ? ho.fovDep : null, cam: link ? ho.cam : null };
     if (img) {
       var el = document.createElement('img');
       el.id = 'handoffShot'; el.alt = ''; el.src = img;
       document.getElementById('viewerPane').prepend(el);
       document.body.classList.add('handoff');
       document.getElementById('loading').classList.add('compact');
+      var root = document.documentElement, shown = false, show = function () { if (!shown) { shown = true; root.style.visibility = ''; } };
+      root.style.visibility = 'hidden';
+      if (el.decode) el.decode().then(show, show); else show();
+      setTimeout(show, 400);
+      var c = window.__nbkHandoff.creep, fd = window.__nbkHandoff.fovDep;
+      if (c && fd) {
+        document.body.classList.add('fly');
+        setTimeout(function () { document.body.classList.add('fly-slow'); }, 3000);
+        var tDep = Math.tan(fd * Math.PI / 360), t0 = Math.tan(c.fov0 * Math.PI / 360);
+        var zoom = function () {
+          if (!el.isConnected) return;
+          var u = Math.max(0, Date.now() - c.t0) / c.tau, s = 1 + c.A * u * u / (1 + u * u);
+          el.style.transform = 'scale(' + (tDep / (t0 / s)).toFixed(5) + ')';
+          requestAnimationFrame(zoom);
+        };
+        zoom();
+      }
     }
   } catch (e) { window.__nbkHandoff = null; }
 })();

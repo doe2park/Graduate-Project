@@ -69,7 +69,14 @@ const SS = (() => { try { const s = sessionStorage; s.getItem('x'); return s; } 
 const handoff = (() => {  // set up by the inline script in index.html (it runs before this module has loaded)
   const ho = window.__nbkHandoff;
   if (!ho || !ho.from) return null;
-  return { from: ho.from, t: ho.t, shown: !!ho.shown, el: $('handoffShot') };
+  return { from: ho.from, t: ho.t, shown: !!ho.shown, el: $('handoffShot'), creep: ho.creep || null, fovDep: ho.fovDep ?? null, cam: ho.cam || null };
+})();
+// Back to the campus view from a building that was entered from it: that page leaves its last camera and picture here (nbk-back)
+const backRec = (() => {
+  if (!SS) return null;
+  let b = null;
+  try { b = JSON.parse(SS.getItem('nbk-back') || 'null'); } catch (e) { b = null; }
+  return b && Array.isArray(b.cam) && b.cam.length === 7 && Date.now() - b.t < 8000 ? b : null;
 })();
 
 // ---- registry ---------------------------------------------------------------------------------------------
@@ -237,8 +244,20 @@ let walkBusy = false;
 const planCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 300);
 const plan = { on: false, level: null, saved: null, cx: 0, cz: 0, half: 20, fitHalf: 20, cutY: 0, surfY: 0, ptrs: new Map(), pinch: null, labels: [], labelBox: null, drag: null };
 const activeCam = () => plan.on ? planCam : camera;
+// "Look inside" (whole-building view: the levels are spread apart vertically, see the section further down). Same reason again: frame()
+// drives its animation, so the state is declared before the data has loaded. active = open or closing; on = open.
+const browse = { on: false, active: false, closing: false, level: null, spread: 0, shell: 1, touring: false, paused: false, tour: null,
+  saved: null, anim: null, resume: null, hold: 0, levels: null, frames: 0 };
+// Entering a building from the campus view: after the camera has flown in, the view keeps narrowing very slowly (field of view only,
+// which on screen is an exact zoom about the centre) until the building page has drawn the same view; that page continues the same zoom on
+// the carried picture and in its own camera, so the hand-over never stands still. null when not running.
+let creep = null;  // { t0 (Date.now() ms), fov0, A, tau }
+const creepScale = (c, now) => { const u = Math.max(0, now - c.t0) / c.tau; return 1 + c.A * u * u / (1 + u * u); };
+const creepFov = (c, now) => 2 * Math.atan(Math.tan(c.fov0 * Math.PI / 360) / creepScale(c, now)) * 180 / Math.PI;
+let frameCount = 0;  // drawn frames (viewerState.frames): lets automated checks see that the loop sleeps
 function frame(t) {
   rafId = 0;
+  if (creep && !tween) { camera.fov = creepFov(creep, Date.now()); camera.updateProjectionMatrix(); lastMotion = performance.now(); needsRender = true; }
   if (tween) {
     const k = Math.min(1, (t - tween.t0) / tween.dur), e = k < .5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
     camera.position.lerpVectors(tween.p0, tween.p1, e);
@@ -252,10 +271,13 @@ function frame(t) {
   else if (controls.enabled && !walk.active && !plan.on) controls.update();  // damping glide: fires 'change' (-> next frame) until it has settled
   walkBusy = walk.active && walkTick(t);
   if (walkBusy) { needsRender = true; lastMotion = performance.now(); }
+  const browseBusy = browse.active && browseTick(t);
+  if (browseBusy) { needsRender = true; lastMotion = performance.now(); }
   if (needsRender) {
     needsRender = false;
+    frameCount++;
     if (imgUpdate) imgUpdate();
-    const resting = !tween && !walkBusy && performance.now() - lastMotion > 140;
+    const resting = !tween && !walkBusy && !browseBusy && !creep && performance.now() - lastMotion > 140;
     if (aoActive() && resting) {
       try { getComposer().render(); }
       catch (e) { aoFailed = true; console.warn('AO pass failed, falling back to the plain render:', e); renderer.render(scene, activeCam()); }
@@ -265,8 +287,9 @@ function frame(t) {
     }
     if (afterRender) afterRender();
     if (plan.on) placePlanLabels();
+    if (browse.active) placeBrowseLabels();
   }
-  if (tween || walkBusy) schedule();  // keep going only while an animation or a held key / glide runs; otherwise the loop sleeps
+  if (tween || walkBusy || browseBusy || creep) schedule();  // keep going only while an animation or a held key / glide runs; otherwise the loop sleeps
 }
 function updateNear() {  // orbit near plane follows the distance: keeps depth precision at 300 m and still allows close views
   if (walk.active) return;
@@ -339,10 +362,16 @@ function applyGeoCam(g) {
 }
 const stCam = history.state && Array.isArray(history.state.cam) && history.state.cam.length === 7 ? history.state.cam : null;
 const urlCam = parseCam(params.get('cam'));
-const incomingCam = stCam || urlCam;
+const flyBack = campusMode && history.state && Array.isArray(history.state.flyFrom) && history.state.flyFrom.length === 7 ? history.state.flyFrom : null;
+const incomingCam = (flyBack && stCam && backRec ? backRec.cam : null) || stCam || urlCam;
 const fitAfterArrival = !stCam && !!urlCam && params.get('fit') === '1';  // top-bar switch: same view first, then fly to the default framing
 let camRestored = false;
 if (incomingCam && geo) { applyGeoCam(incomingCam); camRestored = true; }
+if (handoff && handoff.creep && camRestored && !campusMode) {  // entered from the campus view: continue its slow zoom until the hand-over
+  creep = handoff.creep;
+  camera.fov = creepFov(creep, Date.now()); camera.updateProjectionMatrix();
+  controls.enabled = false;  // the view is under the carried picture until then
+}
 else if (incomingCam) console.info('camera in the URL ignored: this building has no context.json (no geographic frame)');
 const elements = sidecar.elements, meta = sidecar.meta || {};
 const extMeta = meta.exterior || {};
@@ -1268,7 +1297,7 @@ function setTerrain(on) {
 // Surroundings on/off: automatic off in walk mode, with a single level soloed and with the shell hidden (exterior view only);
 // the previous setting returns afterwards. A manual toggle always wins.
 function updateContext() {
-  const want = walk.active || plan.on || soloNow || !shellOn;
+  const want = walk.active || plan.on || (!browse.active && (soloNow || !shellOn));  // look inside: the building keeps standing on the campus
   if (want && !ctx.autoOff) { ctx.autoOff = true; ctx.prev = ctx.on; ctx.on = false; }
   else if (!want && ctx.autoOff) { ctx.autoOff = false; ctx.on = ctx.prev; }
   const vis = ctx.available && ctx.on && !plan.on;  // plan view: never any surroundings, whatever the manual toggle says
@@ -1355,6 +1384,7 @@ let soloNow = false;
 const isSolo = () => floors.length > 1 && floors.filter(f => floorOn.get(f)).length === 1;
 function visibleRec(r) {
   if (plan.on) return planVisible(r);
+  if (browse.active) return browseVisible(r);
   if (!((r.floor == null || floorOn.get(r.floor) !== false) && classOn.get(r.cls) !== false && (!r.ext || shellOn))) return false;
   return !((MARKER_CLASSES.has(r.cls) || OUTSIDE_SHELL.has(r.id)) && shellOn && !soloNow && !walk.active);
 }
@@ -1400,10 +1430,11 @@ function syncControls() {
 }
 function soloFloor(f) {
   if (plan.on) return setPlanLevel(f);  // in plan view the level switch is the solo
+  if (browse.on) return focusLevel(f);  // look inside: the level comes into focus instead
   for (const g of floors) floorOn.set(g, g === f);
   applyVisibility();
 }
-function showAllFloors() { if (plan.on) return; for (const g of floors) floorOn.set(g, true); applyVisibility(); }
+function showAllFloors() { if (plan.on) return; if (browse.on) { focusLevel(null); return; } for (const g of floors) floorOn.set(g, true); applyVisibility(); }
 
 // ---- left panel: levels / layers --------------------------------------------------------------------------
 for (const f of [...floors].reverse()) {
@@ -1454,7 +1485,8 @@ async function buildEdges() {
   for (const r of records) {
     if (!r.ext && r.cls !== 'wall' && r.cls !== 'column') continue;
     const eg = new THREE.EdgesGeometry(r.mesh.geometry, 35), p = eg.attributes.position, arr = new Float32Array(p.count * 3);
-    for (let i = 0; i < p.count; i++) { tmp.fromBufferAttribute(p, i).applyMatrix4(r.mesh.matrixWorld); arr[3 * i] = tmp.x; arr[3 * i + 1] = tmp.y; arr[3 * i + 2] = tmp.z; }
+    const dy = levelDy(r.floor);  // Look inside may already have moved the level: edges are kept in the unmoved frame
+    for (let i = 0; i < p.count; i++) { tmp.fromBufferAttribute(p, i).applyMatrix4(r.mesh.matrixWorld); arr[3 * i] = tmp.x; arr[3 * i + 1] = tmp.y - dy; arr[3 * i + 2] = tmp.z; }
     eg.dispose();
     r.edge = arr;
     if (performance.now() - t0 > 12) { await new Promise(res => setTimeout(res, 0)); t0 = performance.now(); }
@@ -1467,7 +1499,7 @@ function rebuildEdges() {
   const groups = new Map();
   for (const r of records) {
     if (!r.edge || !r.mesh.visible) continue;
-    const k = r.floor ?? '_';
+    const k = (browse.active && r.ext ? 'x:' : '') + (r.floor ?? '_');  // look inside: shell edges apart, they fade with the shell
     if (!groups.has(k)) groups.set(k, []);
     groups.get(k).push(r.edge);
   }
@@ -1487,6 +1519,7 @@ function rebuildEdges() {
     ln.geometry.setAttribute('position', new THREE.BufferAttribute(buf, 3));
     ln.visible = rs.edges;
   }
+  if (browse.active) browseApply(true);
   requestRender();
 }
 function setEdges(on) {
@@ -1560,7 +1593,7 @@ function applyPreset(name, instant) {
   else flyTo(eye, tgt, p.fov);
   return true;
 }
-refitFn = () => { if (fitName && !userMoved && !walk.active && !plan.on && !tween) { if (fitName === '@campus') campusFit(true); else applyPreset(fitName, true); } };
+refitFn = () => { if (fitName && !userMoved && !walk.active && !plan.on && !browse.active && !tween) { if (fitName === '@campus') campusFit(true); else applyPreset(fitName, true); } };
 for (const k of Object.keys(presets)) $('presets').append(h('button', { class: 'tb-btn', type: 'button', text: presetName[k] || k, title: presets[k].label, onclick: () => applyPreset(k) }));
 if (!camRestored) {
   camera.position.copy(centre).add(new THREE.Vector3(-0.7, 0.9, 0.9).multiplyScalar(span));
@@ -1721,6 +1754,10 @@ function select(id, opts = {}) {
   if (!elements[id] || !elementMeshes.has(id)) return false;
   clearSelection();
   const el = elements[id];
+  if (browse.active && !plan.on && (opts.reveal || opts.fly)) {  // look inside: bring its level into focus; the stack stays as it is
+    if (browse.on && el.floor != null && el.floor !== browse.level) focusLevel(el.floor);
+    opts = {};
+  }
   if (opts.reveal && plan.on) { if (el.floor != null && el.floor !== plan.level) setPlanLevel(el.floor); }  // plan view: switch level only; the view keeps its own state
   else if (opts.reveal) {  // search / API: make sure the element is actually visible
     if (el.floor != null) soloFloor(el.floor);
@@ -1776,6 +1813,10 @@ function pickAt(cx, cy) {
   if (bid) { selectBuilding(bid); return '@' + bid; }  // a modelled neighbour (or, in the campus view, any building): building card
   if (!hit) { clearSelection(); return null; }
   const id = idOf(hit.object);
+  if (id && browse.on && !plan.on) {  // look inside: the first click on another level brings it into focus, the next one picks
+    const fl = elements[id].floor;
+    if (fl != null && fl !== browse.level) { focusLevel(fl); return '@level:' + fl; }
+  }
   if (id) select(id);
   return id;
 }
@@ -1818,6 +1859,7 @@ function renderResults() {
   });
 }
 function pickResult(id) {
+  if (browse.on) { select(id, { reveal: true }); $('q').blur(); if (innerWidth <= 820) document.body.classList.remove('panel-open'); return; }
   if (walk.active) { walkToElement(id); $('q').blur(); if (innerWidth <= 820) document.body.classList.remove('panel-open'); return; }
   select(id, { reveal: true, fly: true });  // plan view: switches level and pans there (see select)
   $('q').blur();
@@ -2127,7 +2169,8 @@ function defaultWalkFloor() {
   return on.length === 1 ? on[0] : (floors.find(f => floorElev.get(f) === 0) ?? floors[0]);
 }
 function enterWalk(f) {
-  if (plan.on) { if (f == null) f = plan.level; exitPlan(); }  // Plan -> Walk: the plan view is closed (state restored) before the walk saves its own
+  if (browse.active) { if (f == null) f = browse.level ?? undefined; browseDetour(f); }  // Look inside -> Walk: the stack closes instantly, reopens after
+  if (plan.on) { if (f == null) f = plan.level; browse.hold++; exitPlan(); browse.hold--; }  // Plan -> Walk: the plan view is closed (state restored) before the walk saves its own
   if (f == null) f = defaultWalkFloor();
   if (!floorElev.has(f)) return false;
   if (!walk.active) {
@@ -2177,6 +2220,7 @@ function exitWalk() {
   document.body.classList.remove('walking');
   $('walkHud').hidden = true;
   requestRender();
+  browseResume();
   return true;
 }
 function walkStep(forwardM, rightM) {  // one collision-checked step (for automated checks)
@@ -2230,7 +2274,6 @@ addEventListener('keydown', e => {
 });
 addEventListener('keyup', e => { walk.shift = e.shiftKey; walk.keys.delete(e.code); });
 addEventListener('blur', () => { walk.keys.clear(); walk.shift = false; });
-$('walkBtn').addEventListener('click', () => enterWalk());
 $('whUp').addEventListener('click', () => walkFloor(1));
 $('whDown').addEventListener('click', () => walkFloor(-1));
 $('whExit').addEventListener('click', exitWalk);
@@ -2450,7 +2493,8 @@ function setPlanLevel(f) {
 function enterPlan(f) {
   if (campusMode) return false;
   f = normLevel(f);
-  if (walk.active) { if (f == null) f = walk.floor; exitWalk(); }  // Walk -> Plan: walk state is put back first, then the plan starts from it
+  if (browse.active) { if (f == null) f = browse.level; browseDetour(f); }  // Look inside -> Plan: the stack closes instantly, reopens on exit
+  if (walk.active) { if (f == null) f = walk.floor; browse.hold++; exitWalk(); browse.hold--; }  // Walk -> Plan: walk state is put back first, then the plan starts from it
   if (f == null) f = plan.on ? plan.level : defaultPlanLevel();
   if (f == null || !floorElev.has(f)) return false;
   if (!plan.on) {
@@ -2496,6 +2540,7 @@ function exitPlan() {
   applyVisibility();  // surroundings, environment, edges, shadows and the panel controls follow the restored state
   planSync();
   requestRender();
+  browseResume();
   return true;
 }
 
@@ -2546,6 +2591,555 @@ $('phUp').addEventListener('click', () => setPlanLevel(floors[floors.indexOf(pla
 $('phDown').addEventListener('click', () => setPlanLevel(floors[floors.indexOf(plan.level) - 1]));
 $('phLevel').addEventListener('change', () => setPlanLevel($('phLevel').value));
 $('phExit').addEventListener('click', exitPlan);
+
+// ---- look inside (whole-building view) -----------------------------------------------------------------------------
+// The main way into a building: instead of walking one level at a time through empty plan-derived rooms, the exterior shell fades
+// out and the levels spread apart vertically (an exploded stack), so every level's rooms, walls, stairs and lifts are visible at once
+// from an oblique view. One level can be brought into focus (the levels above it lift further, the others are drawn paler), and a tour
+// steps through all levels with a slow orbit. The GLB already groups elements per level (one storey node per level, no transforms),
+// so a level moves by giving its storey node a vertical translation: no geometry is copied, picking follows the moved matrices, and
+// the per-level edge lines get the same translation. Materials are swapped for per-level copies (colour only, used to draw the other
+// levels paler) and put back on close. While the stack is open: sun shadows off (floating floors would shade each other), section cut
+// off, surroundings stay on. Plan and walk work on the closed building: the stack closes instantly and opens again when they end.
+const BROWSE = { openMs: 2100, closeMs: 1500, focusMs: 1150, resumeMs: 900, elevOverview: 0.58, elevFocus: 0.68, dimMix: 0.6, edgeOpacity: isPhone ? 0.12 : 0.2,
+  dimColor: new THREE.Color(0xe4e8ee), tourMoveMs: 1500, tourDwellMs: 2600, tourOrbit: 0.075, ghost: 0 };
+const easeIO = k => (k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2);
+function browseInit() {
+  if (browse.levels) return;
+  const L = new Map();
+  for (const f of floors) L.set(f, { f, movers: new Set(), box: new THREE.Box3(), rooms: 0, spaces: 0, stairs: 0, lifts: 0, off: 0, dim: 0, appOff: 0, appDim: 0, mats: new Map(), edgeMat: null, label: null, chip: null });
+  const storeyOf = o => {
+    for (let n = o.parent; n && n !== gltf.scene; n = n.parent) { const nm = (n.userData && n.userData.name) || n.name; if (elements[nm] && elements[nm].class === 'storey') return n; }
+    return null;
+  };
+  for (const r of records) {
+    const lv = r.floor != null && L.get(r.floor);
+    if (!lv) continue;
+    lv.movers.add(storeyOf(r.mesh) || r.mesh);  // the storey node; a mesh outside any storey node moves on its own
+    if (!r.ext) lv.box.expandByObject(r.mesh);
+  }
+  for (const lv of L.values()) {
+    lv.movers = [...lv.movers].map(o => ({ o, base: o.matrix.clone() }));
+    if (lv.box.isEmpty()) { const e = floorElev.get(lv.f); lv.box.set(new THREE.Vector3(bbox0.min.x, e, bbox0.min.z), new THREE.Vector3(bbox0.max.x, e + 3, bbox0.max.z)); }
+  }
+  for (const el of Object.values(elements)) {
+    const lv = el.floor != null && L.get(el.floor);
+    if (!lv) continue;
+    if (el.class === 'room') lv.rooms++; else if (el.class === 'space') lv.spaces++; else if (el.class === 'stair') lv.stairs++; else if (el.class === 'elevator') lv.lifts++;
+  }
+  browse.levels = L;
+  browse.ghosts = new Map();
+  browseBuildUi();
+}
+function levelDy(f) {  // vertical offset currently applied to a level's storey node (0 when the stack is closed)
+  const lv = browse.levels && f != null && browse.levels.get(f), m = lv && lv.movers[0];
+  return m ? m.o.matrix.elements[13] - m.base.elements[13] : 0;
+}
+function browseVisible(r) {  // look inside: every level (unless unticked), every interior class (markers too), the shell only while it fades
+  if ((r.floor != null && floorOn.get(r.floor) === false) || classOn.get(r.cls) === false) return false;
+  return !r.ext || browse.shell > 0.004;
+}
+function levelMat(lv, m) {
+  let c = lv.mats.get(m);
+  if (!c) { c = m.clone(); c.clippingPlanes = sectionPlanes; c.userData = { base: m.color ? m.color.clone() : new THREE.Color(1, 1, 1) }; lv.mats.set(m, c); }
+  return c;
+}
+function ghostMat(m) {
+  let c = browse.ghosts.get(m);
+  if (!c) { c = m.clone(); c.clippingPlanes = sectionPlanes; if (!m.transparent) c.depthWrite = true; c.userData = { baseOpacity: m.opacity ?? 1, wasTransparent: !!m.transparent }; browse.ghosts.set(m, c); }
+  return c;
+}
+// surroundings stay, but calm: modelled neighbours are drawn as pale massing (their dark glass and roofs read like part of the stack
+// otherwise), OSM masses get lighter, their edge lines fainter
+// The change is gradual (k = 0..1, driven by the shell fade) so opening the stack does not pop the whole scene at once.
+const CALM = new THREE.Color(0xd5d8dc), calmClones = new Map();
+const shellEdgeMat = edgeMat.clone(); shellEdgeMat.clippingPlanes = sectionPlanes;
+const calmEdgeMat = new THREE.LineBasicMaterial({ color: 0x5b6472, transparent: true, opacity: 0.18, depthWrite: false });
+let calmK = 0;
+function calmClone(m) {
+  let c = calmClones.get(m);
+  if (!c) { c = m.clone(); c.userData = { ...m.userData, calm: { color: m.color ? m.color.clone() : null, rough: m.roughness, metal: m.metalness, emis: m.emissive ? m.emissive.clone() : null, ei: m.emissiveIntensity } }; calmClones.set(m, c); setCalmMat(c, calmK); }
+  return c;
+}
+function setCalmMat(c, k) {
+  const o = c.userData.calm;
+  if (o.color) c.color.copy(o.color).lerp(CALM, 0.8 * k);
+  if (o.rough != null) c.roughness = o.rough + (0.95 - o.rough) * k;
+  if (o.metal != null) c.metalness = o.metal * (1 - k);
+  if (o.emis) { c.emissive.copy(o.emis).lerp(CALM, k); c.emissiveIntensity = (o.ei ?? 1) * (1 - k) + 0.75 * k; }  // emissive washes out textures (a texture cannot be faded away)
+}
+function calmShell(rec, on) {
+  for (const m of rec.meshList || []) {
+    if (on && !m.userData.calmOrig) { m.userData.calmOrig = m.material; m.material = Array.isArray(m.material) ? m.material.map(calmClone) : calmClone(m.material); }
+    else if (!on && m.userData.calmOrig) { m.material = m.userData.calmOrig; delete m.userData.calmOrig; }
+  }
+  if (rec.edges) rec.edges.material = on ? calmEdgeMat : nbEdgeMat;
+}
+function calmSurroundings(k) {  // k: 0 = as usual, 1 = fully calm (true / false accepted)
+  k = k === true ? 1 : k === false ? 0 : Math.max(0, Math.min(1, k));
+  const on = k > 0, was = calmK > 0;
+  if (on && !was && (bsel.hover || bsel.id)) { bsel.hover = null; if (bsel.id) clearBuilding(); else applyTints(); }  // tints keep material references: clear them first
+  calmK = k;
+  for (const c of calmClones.values()) setCalmMat(c, k);
+  for (const rec of nbShells.list) if (rec.status === 'loaded') calmShell(rec, on);
+  calmEdgeMat.opacity = nbEdgeMat.opacity + (0.18 - nbEdgeMat.opacity) * k;
+  for (const o of ctx.dyn.children) if (o.userData.masses) {
+    if (o.isMesh) { o.material.emissive.setHex(0x8a8c90).multiplyScalar(k); o.material.emissiveIntensity = 1 - 0.5 * k; }
+    else if (o.material) o.material.opacity = 0.3 - 0.16 * k;
+  }
+  requestRender();
+}
+function browseSwapIn() {
+  for (const r of records) {
+    const lv = r.floor != null ? browse.levels.get(r.floor) : null;
+    if (!r.ext && !lv) continue;
+    r.bmat = r.mesh.material;
+    const sw = r.ext ? ghostMat : m => levelMat(lv, m);
+    r.mesh.material = Array.isArray(r.bmat) ? r.bmat.map(sw) : sw(r.bmat);
+  }
+}
+function browseSwapOut() {
+  for (const r of records) if (r.bmat) { r.mesh.material = r.bmat; r.bmat = null; }
+}
+// level offsets (metres up) and paleness for the open stack. focus: a level id, or null for the whole building
+function browseLayout(focus) {
+  const n = floors.length, span = Math.max(size.x, size.z), L = browse.levels;
+  const e0 = floorElev.get(floors[0]), lift0 = e0 < -1 ? -e0 : 0;  // a basement comes up to ground level, so it is not hidden in the ground
+  const sumH = floorElev.get(floors[n - 1]) - e0;
+  const tall = span * Math.min(1.8, Math.max(0.8, 1.4 / (camera.aspect || 1.4)));  // overview height of the whole stack: taller on a narrow (portrait) pane
+  const g = n > 1 ? Math.min(0.3 * span, Math.max(4, (tall - sumH) / (n - 1))) : 0;
+  const k = focus == null ? -1 : floors.indexOf(focus);
+  let gs = g, G = 0;
+  if (k >= 0) {  // focus: the others close up a little, and the levels above lift clear of the line of sight into the focused level
+    gs = Math.min(g, Math.max(2.5, 0.07 * span));
+    const d = browseDir(BROWSE.elevFocus), b = L.get(focus).box, hz = Math.hypot(d.x, d.z) || 1;
+    const depth = Math.abs(d.x / hz) * (b.max.x - b.min.x) + Math.abs(d.z / hz) * (b.max.z - b.min.z);
+    const storeyH = k < n - 1 ? floorElev.get(floors[k + 1]) - floorElev.get(focus) : 4;
+    G = Math.max(0, 0.8 * depth * Math.tan(BROWSE.elevFocus) - storeyH - gs);
+  }
+  const off = new Map(), dim = new Map();
+  floors.forEach((f, i) => { off.set(f, lift0 + i * gs + (k >= 0 && i > k ? G : 0)); dim.set(f, k >= 0 && i !== k ? 1 : 0); });
+  return { off, dim };
+}
+function browseDir(elev) {  // view direction from the target: the current compass direction of the camera at the given elevation
+  const d = camera.position.clone().sub(controls.target);
+  let hx = d.x, hz = d.z;
+  if (hx * hx + hz * hz < 1e-6) { hx = aerialDir.x; hz = aerialDir.z; }
+  const l = Math.hypot(hx, hz) || 1;
+  return new THREE.Vector3(hx / l * Math.cos(elev), Math.sin(elev), hz / l * Math.cos(elev));
+}
+function browsePose(focus, lay) {
+  const pts = [], L = browse.levels;
+  const add = f => {
+    const b = L.get(f).box, o = lay.off.get(f);
+    for (const x of [b.min.x, b.max.x]) for (const y of [b.min.y + o, b.max.y + o]) for (const z of [b.min.z, b.max.z]) pts.push(new THREE.Vector3(x, y, z));
+  };
+  if (focus != null) add(focus); else for (const f of floors) if (floorOn.get(f) !== false) add(f);
+  if (!pts.length) for (const f of floors) add(f);
+  const bb = new THREE.Box3().setFromPoints(pts), c = bb.getCenter(new THREE.Vector3());
+  if (focus != null) c.y = floorElev.get(focus) + lay.off.get(focus) + 1;
+  const dir = browseDir(focus == null ? BROWSE.elevOverview : BROWSE.elevFocus), fov = 45;
+  // fit into the part of the pane the bar does not cover (bottom; top on phones), then shift the view so it sits in that part
+  const hud = $('browseHud'), ph = pane.clientHeight, pw = pane.clientWidth;
+  let barPx = 0, atTop = false;
+  if (hud && !hud.hidden && ph > 0) { const r = hud.getBoundingClientRect(), pr = pane.getBoundingClientRect(); atTop = r.top - pr.top < ph / 2; barPx = Math.min(r.height + 12, ph * 0.35); }
+  const fh = ph > 0 ? (ph - barPx) / ph : 1, fovFit = 2 * Math.atan(Math.tan(fov * Math.PI / 360) * fh) * 180 / Math.PI;
+  const eye = fitEye(dir, fovFit, pw > 0 && ph > barPx ? pw / (ph - barPx) : camera.aspect, focus == null ? 0.9 : 0.86, pts, c);
+  if (barPx) {
+    const dist = eye.distanceTo(c), wy = (atTop ? -1 : 1) * barPx / ph * dist * Math.tan(fov * Math.PI / 360);
+    const fwd = c.clone().sub(eye).normalize(), right = fwd.clone().cross(new THREE.Vector3(0, 1, 0)).normalize(), up = right.clone().cross(fwd);
+    eye.addScaledVector(up, -wy); c.addScaledVector(up, -wy);
+  }
+  return { eye, target: c, fov };
+}
+function browseAnimate(to, ms, done) {
+  const L = browse.levels;
+  const from = { off: new Map([...L].map(([f, lv]) => [f, lv.off])), dim: new Map([...L].map(([f, lv]) => [f, lv.dim])), shell: browse.shell, spread: browse.spread };
+  browse.anim = { t0: performance.now(), ms: Math.max(0, ms || 0), from, to, done };
+  if (!ms) browseTick(performance.now());
+  schedule();
+}
+function browseTick() {
+  let busy = false;
+  const a = browse.anim;
+  if (a) {
+    const k = a.ms ? Math.min(1, (performance.now() - a.t0) / a.ms) : 1, e = easeIO(k), lerp = (x, y) => x + (y - x) * e;
+    for (const [f, lv] of browse.levels) { lv.off = lerp(a.from.off.get(f), a.to.off.get(f)); lv.dim = lerp(a.from.dim.get(f), a.to.dim.get(f)); }
+    if (a.to.shell != null) browse.shell = lerp(a.from.shell, a.to.shell);
+    if (a.to.spread != null) browse.spread = lerp(a.from.spread, a.to.spread);
+    browseApply();
+    if (k >= 1) { browse.anim = null; if (a.done) a.done(); } else busy = true;
+  }
+  if (browse.touring && !browse.paused && tourTick()) busy = true;
+  return busy;
+}
+const _bT = new THREE.Matrix4();
+function browseApply(force) {
+  const L = browse.levels;
+  if (!L) return;
+  for (const [f, lv] of L) {
+    if (force || lv.appOff !== lv.off) {
+      _bT.makeTranslation(0, lv.off, 0);
+      for (const m of lv.movers) { m.o.matrix.multiplyMatrices(_bT, m.base); m.o.updateMatrixWorld(true); }
+      if (routeGroup) for (const ln of routeGroup.children) if (ln.userData.floor === f) { ln.matrix.copy(_bT); ln.updateMatrixWorld(true); }
+      lv.appOff = lv.off;
+    }
+    const ln = edgeLines.get(f);
+    if (ln) {
+      if (!lv.edgeMat) { lv.edgeMat = edgeMat.clone(); lv.edgeMat.clippingPlanes = sectionPlanes; }  // fainter than usual (see browseApply): seen from further away, dense wall edges read as hatching
+      ln.material = lv.edgeMat;
+      ln.matrix.makeTranslation(0, lv.off, 0); ln.updateMatrixWorld(true);
+    }
+    const lx = edgeLines.get('x:' + f);
+    if (lx) { lx.material = shellEdgeMat; lx.matrix.makeTranslation(0, lv.off, 0); lx.updateMatrixWorld(true); }
+    if (force || lv.appDim !== lv.dim) {
+      const k = lv.dim * BROWSE.dimMix;
+      for (const c of lv.mats.values()) if (c.color) c.color.copy(c.userData.base).lerp(BROWSE.dimColor, k);
+      lv.appDim = lv.dim;
+    }
+  }
+  // shell fade: the ghost copies keep writing depth even when transparent (without it, shell pieces and the interior draw over each
+  // other in arbitrary order and the roof looks gone at full opacity); glass that was see-through already keeps its own settings
+  const sh = browse.shell, OP = 0.85, solid = sh >= OP;
+  // while solid the ghosts are drawn opaque, so they stay in the AO pass like the real shell; AO blends to zero exactly where they
+  // turn transparent (and leave that pass), so neither switch shows as a jump
+  if (browse.ghostSolid !== solid) {
+    browse.ghostSolid = solid;
+    for (const g of browse.ghosts.values()) if (!g.userData.wasTransparent) { g.transparent = !solid; g.needsUpdate = true; }
+  }
+  for (const g of browse.ghosts.values()) g.opacity = g.userData.baseOpacity * (solid ? 1 : sh / OP);
+  if (gtao) gtao.blendIntensity = solid ? (sh - OP) / (1 - OP) : (OP - sh) / OP;
+  const ck = 1 - sh;
+  if (Math.abs(ck - calmK) > 1e-4 || force) calmSurroundings(ck);
+  for (const [f, lv] of L) if (lv.edgeMat) lv.edgeMat.opacity = BROWSE.edgeOpacity * (1 - 0.6 * lv.dim) * Math.min(1, ck / (1 - OP));
+  // sun shadows fade out with the solid shell (the open stack has none: levels move, the map would need a redraw every frame).
+  // castShadow itself is left alone: toggling it recompiles every material (a visible hitch mid-animation)
+  sun.shadow.intensity = solid ? (sh - OP) / (1 - OP) : 0;
+  if (solid && sun.castShadow && browse.anim) shadowDirty();
+  const extOn = browse.shell > 0.004;
+  if (browse.extOn !== extOn) { browse.extOn = extOn; for (const r of records) if (r.ext) r.mesh.visible = browseVisible(r); }
+  shellEdgeMat.opacity = edgeMat.opacity * (solid ? 1 : sh / OP);
+  for (const [k, ln] of edgeLines) if (typeof k === 'string' && k.startsWith('x:')) { ln.material = shellEdgeMat; ln.visible = rs.edges && extOn && groupHasMeshes(ln); }
+  if (hlBox && selectedId && elementMeshes.has(selectedId)) { hlBox.box.makeEmpty(); for (const m of elementMeshes.get(selectedId)) hlBox.box.expandByObject(m); }
+}
+function browseResetPlaced() {  // exact original matrices (no float residue from the last animation step)
+  for (const lv of browse.levels.values()) {
+    for (const m of lv.movers) { m.o.matrix.copy(m.base); m.o.updateMatrixWorld(true); }
+    lv.off = lv.dim = lv.appOff = lv.appDim = 0;
+    for (const c of lv.mats.values()) if (c.color) c.color.copy(c.userData.base);
+  }
+  for (const ln of edgeLines.values()) { ln.material = edgeMat; ln.matrix.identity(); ln.updateMatrixWorld(true); }
+  if (routeGroup) for (const ln of routeGroup.children) { ln.matrix.identity(); ln.updateMatrixWorld(true); }
+}
+function setCamPose(p) {
+  tween = null;
+  camera.position.copy(p.eye ?? p.pos); controls.target.copy(p.target); camera.fov = p.fov; camera.updateProjectionMatrix(); controls.update(); requestRender();
+}
+function enterBrowse(opts = {}) {
+  if (campusMode || !floors.length) return false;
+  if (browse.on) { if (opts.level !== undefined) focusLevel(opts.level); return { level: browse.level }; }
+  if (browse.closing) browseFinish(true);
+  const rs0 = browse.resume; browse.resume = null;
+  const saved0 = opts.saved || (rs0 && rs0.saved) || null;
+  if (walk.active || plan.on) { browse.hold++; if (walk.active) exitWalk(); if (plan.on) exitPlan(); browse.hold--; }
+  browseInit();
+  clearSelection();
+  if (browse.touring) stopTour();
+  creep = null; tween = null;
+  browse.saved = saved0 || { pos: camera.position.clone(), target: controls.target.clone(), fov: camera.fov, floorOn: new Map(floorOn), shellOn,
+    section: $('sectionOn').checked, fitName, userMoved };
+  for (const g of floors) floorOn.set(g, true);
+  if ($('sectionOn').checked) { $('sectionOn').checked = false; setSection(); }
+  $('sectionOn').disabled = true; $('sectionY').disabled = true; if (shellBox) shellBox.disabled = true;
+  browse.on = true; browse.active = true; browse.closing = false; browse.camTaken = false; browse.shell = 1; browse.spread = 0; browse.extOn = null;
+  for (const lv of browse.levels.values()) { lv.off = lv.dim = 0; lv.appOff = lv.appDim = -1; }
+  browse.ghostSolid = null;
+  browseSwapIn();
+  document.body.classList.add('browsing'); document.body.classList.remove('panel-open', 'browse-closing');
+  $('browseHud').hidden = false; $('browseRail').hidden = false; $('browseLabels').hidden = false;
+  applyVisibility();  // all levels, stairs / lifts, surroundings; edges without the shell (offsets follow in rebuildEdges)
+  const lvl = opts.level == null || opts.level === true ? null : normLevel(opts.level);
+  browse.level = lvl;
+  const lay = browseLayout(lvl), ms = opts.instant ? 0 : (opts.ms ?? BROWSE.openMs);
+  const pose = browsePose(lvl, lay);
+  browseAnimate({ ...lay, shell: BROWSE.ghost, spread: 1 }, ms, () => { applyVisibility(); syncBrowseUi(); });
+  if (ms) flyTo(pose.eye, pose.target, pose.fov, ms); else setCamPose(pose);
+  syncBrowseUi();
+  return { level: lvl, ms };
+}
+function exitBrowse(opts = {}) {
+  if (!browse.active) return false;
+  if (browse.touring) stopTour();
+  if (opts.instant) { browseFinish(!!opts.keepCamera); if (opts.then) opts.then(); return true; }
+  if (browse.closing) return true;
+  clearSelection();
+  browse.on = false; browse.closing = true; browse.camTaken = false;
+  document.body.classList.add('browse-closing');  // bar, level list and labels fade at once; the stack closes under them
+  const ms = opts.ms ?? BROWSE.closeMs, zero = new Map(floors.map(f => [f, 0]));
+  browse.anim = null;
+  for (const r of records) if (r.ext) r.mesh.visible = false;  // the shell fades back in from fully transparent
+  browse.extOn = null;
+  browseAnimate({ off: zero, dim: zero, shell: 1, spread: 0 }, ms, () => { browseFinish(browse.camTaken); if (opts.then) opts.then(); });
+  const s = browse.saved;
+  flyTo(s.pos, s.target, s.fov, ms);
+  syncBrowseUi();
+  return true;
+}
+function browseFinish(keepCamera) {
+  const s = browse.saved;
+  browse.anim = null;
+  clearSelection();
+  browseResetPlaced();
+  browseSwapOut();
+  calmSurroundings(false);
+  browse.on = false; browse.active = false; browse.closing = false; browse.level = null; browse.saved = null; browse.shell = 1; browse.spread = 0;
+  if (s) {
+    for (const [g, on] of s.floorOn) floorOn.set(g, on);
+    shellOn = s.shellOn;
+  }
+  $('sectionOn').disabled = false; if (shellBox) shellBox.disabled = false;
+  if (s && s.section) { $('sectionOn').checked = true; setSection(); }
+  sun.castShadow = rs.shadows && !plan.on; sun.shadow.intensity = 1; shadowDirty(); if (gtao) gtao.blendIntensity = 1;
+  document.body.classList.remove('browsing', 'browse-closing');
+  $('browseHud').hidden = true; $('browseRail').hidden = true; $('browseLabels').hidden = true;
+  applyVisibility();
+  if (s && !keepCamera) { setCamPose(s); fitName = s.fitName; userMoved = s.userMoved; }
+  syncBrowseUi();
+  requestRender();
+}
+function focusLevel(f, opts = {}) {
+  if (!browse.on) return false;
+  const lvl = f == null || f === 'all' ? null : normLevel(f);
+  if (f != null && f !== 'all' && lvl == null) return false;
+  if (!opts.fromTour && browse.touring) stopTour();
+  browse.level = lvl;
+  const ms = opts.instant ? 0 : (opts.ms ?? BROWSE.focusMs);
+  const lay = browseLayout(lvl), pose = browsePose(lvl, lay);
+  browseAnimate({ ...lay, shell: browse.anim && browse.anim.to.shell != null ? browse.anim.to.shell : browse.shell, spread: 1 }, ms);
+  if (ms) flyTo(pose.eye, pose.target, pose.fov, ms); else setCamPose(pose);
+  syncBrowseUi();
+  return { level: lvl };
+}
+function stepLevel(dir) {
+  if (!browse.on) return false;
+  const vis = floors.filter(f => floorOn.get(f) !== false);
+  if (!vis.length) return false;
+  const i = vis.indexOf(browse.level);
+  const next = i < 0 ? (dir > 0 ? vis[0] : vis[vis.length - 1]) : vis[i + dir];
+  if (next == null) return false;
+  return focusLevel(next);
+}
+function browseDetour(f) {  // plan / walk asked for while the stack is open: close it at once (camera stays), open it again when they end
+  if (!browse.active) return;
+  const r = { level: f != null ? normLevel(f) : browse.level, saved: browse.saved };
+  if (browse.touring) stopTour();
+  browseFinish(true);
+  browse.resume = r;
+}
+function browseResume() {
+  if (browse.hold || !browse.resume || walk.active || plan.on) return;
+  const r = browse.resume;
+  browse.resume = null;
+  enterBrowse({ saved: r.saved, level: r.level, ms: BROWSE.resumeMs });
+}
+
+// tour: every level in turn, bottom to top, with a slow orbit; ends on the whole building. Any input stops it.
+function startTour() {
+  if (campusMode) return false;
+  if (!browse.on) enterBrowse({ ms: 1400 });
+  browse.touring = true; browse.paused = false;
+  browse.tour = { i: -1, clock: 0, last: null, until: 0, end: false };
+  tourNext();
+  syncBrowseUi();
+  schedule();
+  return true;
+}
+function tourNext() {
+  const T = browse.tour, ms = BROWSE.tourMoveMs;
+  T.i++;
+  const vis = floors.filter(f => floorOn.get(f) !== false);
+  if (T.i >= vis.length) { T.end = true; focusLevel(null, { fromTour: true, ms }); T.until = T.clock + ms + 300; return; }
+  focusLevel(vis[T.i], { fromTour: true, ms });
+  T.until = T.clock + ms + BROWSE.tourDwellMs;
+}
+const _tv = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0);
+function tourTick() {
+  const T = browse.tour;
+  if (!T) return false;
+  const now = performance.now(), dt = T.last == null ? 0 : Math.min(100, now - T.last);
+  T.last = now;
+  T.clock += dt;
+  if (!tween && dt) {  // slow orbit around the target
+    _tv.copy(camera.position).sub(controls.target).applyAxisAngle(_up, BROWSE.tourOrbit * dt / 1000);
+    camera.position.copy(controls.target).add(_tv);
+    controls.update();
+  }
+  if (T.clock >= T.until) { if (T.end) { stopTour(); return false; } tourNext(); }
+  syncTourText();
+  return true;
+}
+function stopTour() {
+  if (!browse.touring) return false;
+  browse.touring = false; browse.paused = false; browse.tour = null;
+  syncBrowseUi();
+  return true;
+}
+function pauseTour(p) {
+  if (!browse.touring) return false;
+  browse.paused = p ?? !browse.paused;
+  if (!browse.paused && browse.tour) { browse.tour.last = null; schedule(); }
+  syncBrowseUi();
+  return browse.paused;
+}
+
+// UI: bar (level, summary, buttons), level list on the left edge of the pane (click, wheel, drag), level names next to the plates
+const levelSummary = f => {
+  const lv = browse.levels && browse.levels.get(f);
+  if (!lv) return '';
+  return [`${lv.rooms} room${lv.rooms === 1 ? '' : 's'}`, lv.spaces ? `${lv.spaces} other space${lv.spaces === 1 ? '' : 's'}` : null,
+    lv.stairs ? `${lv.stairs} stair${lv.stairs === 1 ? '' : 's'}` : null, lv.lifts ? `${lv.lifts} lift${lv.lifts === 1 ? '' : 's'}` : null,
+    'floor ' + fmtM(floorElev.get(f))].filter(Boolean).join(' · ');
+};
+function browseBuildUi() {
+  const rail = $('browseRail'), box = $('browseLabels');
+  rail.replaceChildren(h('button', { class: 'rl all', type: 'button', 'data-level': '', text: 'All', title: 'Whole building' }));
+  for (const f of [...floors].reverse()) {
+    const lv = browse.levels.get(f);
+    lv.chip = h('button', { class: 'rl', type: 'button', 'data-level': f, text: f, title: f + ' · ' + levelSummary(f) });
+    rail.append(lv.chip);
+    lv.label = h('div', { class: 'lvlabel', 'data-level': f, title: 'Bring ' + f + ' into focus' }, h('b', { text: f }), h('span', { text: lv.rooms + ' rooms' }));
+    lv.label.addEventListener('click', ev => { ev.stopPropagation(); focusLevel(f); });
+    box.append(lv.label);
+  }
+  // the list: click = focus; drag along it = sweep through the levels; wheel over it = one level per notch
+  let drag = null, acc = 0;
+  const levelAt = (x, y) => { const el = document.elementFromPoint(x, y); const c = el && el.closest && el.closest('.rl'); return c ? (c.dataset.level || null) : undefined; };
+  rail.addEventListener('pointerdown', e => {
+    const lv = levelAt(e.clientX, e.clientY);
+    if (lv === undefined) return;
+    drag = { id: e.pointerId, lv };
+    try { rail.setPointerCapture(e.pointerId); } catch (err) { /* synthetic pointer */ }
+    e.preventDefault();
+    focusLevel(lv);
+  });
+  rail.addEventListener('pointermove', e => {
+    if (!drag || drag.id !== e.pointerId) return;
+    const lv = levelAt(e.clientX, e.clientY);
+    if (lv !== undefined && lv !== drag.lv) { drag.lv = lv; focusLevel(lv); }
+  });
+  const endDrag = e => { if (drag && drag.id === e.pointerId) drag = null; };
+  rail.addEventListener('pointerup', endDrag); rail.addEventListener('pointercancel', endDrag);
+  rail.addEventListener('wheel', e => {
+    e.preventDefault();
+    acc += (e.deltaY || e.deltaX) * (e.deltaMode === 1 ? 16 : 1);
+    if (Math.abs(acc) >= 40) { stepLevel(acc < 0 ? 1 : -1); acc = 0; }
+  }, { passive: false });
+}
+function syncTourText() {
+  const lvl = browse.level;
+  $('bhLevel').textContent = lvl ?? 'All';
+  $('bhSum').textContent = lvl ? levelSummary(lvl) : `${entry.name} · ${floors.length} levels · ${[...(browse.levels || new Map()).values()].reduce((s, lv) => s + lv.rooms, 0)} rooms`;
+}
+function syncBrowseUi() {
+  const b = $('browseBtn');
+  if (b) { b.textContent = browse.on ? 'Close look inside' : 'Look inside'; b.classList.toggle('on', browse.on); }
+  if (!browse.levels) return;
+  syncTourText();
+  const vis = floors.filter(f => floorOn.get(f) !== false), i = vis.indexOf(browse.level);
+  $('bhDown').disabled = !browse.on || (i === 0); $('bhUp').disabled = !browse.on || (i >= 0 && i === vis.length - 1);
+  $('bhTour').textContent = browse.touring ? 'Stop tour' : 'Tour';
+  $('bhTour').classList.toggle('on', browse.touring);
+  $('bhPause').hidden = !browse.touring;
+  $('bhPause').textContent = browse.paused ? 'Resume' : 'Pause';
+  $('bhNote').textContent = 'Levels spread apart for viewing · plan-derived model, not surveyed · ' + heightsText();
+  for (const [f, lv] of browse.levels) {
+    lv.chip.classList.toggle('on', f === browse.level);
+    lv.label.classList.toggle('on', f === browse.level);
+    lv.chip.disabled = floorOn.get(f) === false;
+  }
+  $('browseRail').querySelector('.rl.all').classList.toggle('on', browse.level == null);
+  requestRender();
+}
+const _bl = new THREE.Vector3();
+function placeBrowseLabels() {
+  const L = browse.levels;
+  if (!L) return;
+  const w = pane.clientWidth, hh = pane.clientHeight, items = [];
+  // keep clear of the level list: on its right when it sits at the left (desktop), on its left when it sits at the right (phones)
+  let minL = 4, maxR = w - 4;
+  if (!$('browseRail').hidden) {
+    const rr = $('browseRail').getBoundingClientRect(), pl = pane.getBoundingClientRect().left;
+    if (rr.left - pl < w / 2) minL = rr.right - pl + 6; else maxR = rr.left - pl - 6;
+  }
+  const show = browse.spread > 0.45 && !plan.on && !walk.active;
+  for (const [f, lv] of L) {
+    const el = lv.label;
+    if (!show || floorOn.get(f) === false) { el.style.display = 'none'; continue; }
+    const b = lv.box, y = floorElev.get(f) + lv.off + 0.3;
+    let best = null;
+    for (const x of [b.min.x, b.max.x]) for (const z of [b.min.z, b.max.z]) {
+      _bl.set(x, y, z).project(camera);
+      if (_bl.z >= 1) continue;
+      const sx = (_bl.x + 1) / 2 * w, sy = (1 - _bl.y) / 2 * hh;
+      if (!best || sx < best[0]) best = [sx, sy];
+    }
+    if (!best || best[1] < -20 || best[1] > hh + 20) { el.style.display = 'none'; continue; }
+    el.style.display = '';
+    items.push({ el, x: best[0], y: best[1], bw: el.offsetWidth || 60, bh: el.offsetHeight || 18 });
+  }
+  items.sort((a, b) => b.y - a.y);  // lowest first; a label that would overlap the one below moves up
+  let lastTop = Infinity;
+  for (const it of items) {
+    let top = Math.min(it.y - it.bh / 2, lastTop - it.bh - 3);
+    lastTop = top;
+    const left = Math.max(minL, Math.min(maxR - it.bw, it.x - it.bw - 8));
+    it.el.style.transform = `translate(${left.toFixed(1)}px, ${top.toFixed(1)}px)`;
+    it.el.style.visibility = top < 2 ? 'hidden' : '';
+  }
+}
+$('browseBtn').addEventListener('click', () => { if (browse.on) exitBrowse(); else enterBrowse(); });
+$('bhUp').addEventListener('click', () => stepLevel(1));
+$('bhDown').addEventListener('click', () => stepLevel(-1));
+$('bhAll').addEventListener('click', () => focusLevel(null));
+$('bhTour').addEventListener('click', () => { if (browse.touring) stopTour(); else startTour(); });
+$('bhPause').addEventListener('click', () => pauseTour());
+$('bhPlan').addEventListener('click', () => enterPlan(browse.level ?? undefined));
+$('bhWalk').addEventListener('click', () => enterWalk(browse.level ?? undefined));
+$('bhExit').addEventListener('click', () => exitBrowse());
+// keys (capture, so Escape is seen before the selection handler): arrows / PgUp / PgDn step levels, Home = whole building, Esc stops the
+// tour, else clears a selection (the usual handler), else closes the view
+addEventListener('keydown', e => {
+  if (!browse.active || plan.on || walk.active) return;
+  if (typing(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.key === 'Escape') {
+    if (browse.touring) { stopTour(); e.stopImmediatePropagation(); return; }
+    if (!selectedId && browse.on) exitBrowse();
+    return;
+  }
+  if (!browse.on) return;
+  const up = e.code === 'ArrowUp' || e.code === 'PageUp', dn = e.code === 'ArrowDown' || e.code === 'PageDown';
+  if (up || dn) { e.preventDefault(); stepLevel(up ? 1 : -1); }
+  else if (e.code === 'Home') { e.preventDefault(); focusLevel(null); }
+  else if (browse.touring && e.key !== 'Shift') stopTour();
+}, true);
+// input on the view stops the tour and takes the camera from a running flight; Shift + wheel over the view steps levels
+pane.addEventListener('pointerdown', e => { if (browse.touring && !e.target.closest('#browseHud')) stopTour(); }, true);
+pane.addEventListener('wheel', e => {
+  if (!browse.on || plan.on || walk.active) return;
+  if (browse.touring && e.target === canvas) stopTour();
+  if (e.shiftKey && e.target === canvas) {
+    e.preventDefault(); e.stopPropagation();
+    const d = (e.deltaY || e.deltaX) * (e.deltaMode === 1 ? 16 : 1);
+    browse.wheelAcc = (browse.wheelAcc || 0) + d;
+    if (Math.abs(browse.wheelAcc) >= 40) { stepLevel(browse.wheelAcc < 0 ? 1 : -1); browse.wheelAcc = 0; }
+  }
+}, { capture: true, passive: false });
+controls.addEventListener('start', () => {
+  if (!browse.active) return;
+  if (tween) tween = null;
+  if (browse.closing) browse.camTaken = true;
+  if (browse.touring) stopTour();
+});
 
 // ---- buildings as objects: campus view, modelled neighbours, switching ------------------------------------------
 // Every registry building other than this page's own model is a view-only shell (loadNeighbourShells). Clicking / tapping one
@@ -2753,6 +3347,7 @@ function placeLabels() {
 }
 if (campusMode) afterRender = placeLabels;
 onShellLoaded = rec => {
+  if (browse.active) calmSurroundings(calmK);
   if (campusMode) ensureLabel(rec.id, labelAnchorOf(rec.id));
   if (pendingSelect === rec.id) { pendingSelect = null; selectBuilding(rec.id, { fly: true }); }
   if (bsel.id === rec.id || bsel.hover === rec.id) applyTints();
@@ -2785,7 +3380,7 @@ function snapshotJpeg() {  // the current view without tints / labels, downscale
   try {
     const keep = [bsel.hover, bsel.id];
     bsel.hover = null; bsel.id = null; applyTints();
-    if (aoActive()) { try { getComposer().render(); } catch (e) { renderer.render(scene, camera); } } else renderer.render(scene, camera);
+    if (aoActive() && !creep) { try { getComposer().render(); } catch (e) { renderer.render(scene, camera); } } else renderer.render(scene, camera);  // moving view: plain frame, like the frames around it
     const src = renderer.domElement, k = Math.min(1, 1400 / src.width);
     const c = document.createElement('canvas');
     c.width = Math.round(src.width * k); c.height = Math.round(src.height * k);
@@ -2822,16 +3417,18 @@ function targetUrl(id, opts = {}) {
   const g = camToGeo();
   if (g) u.searchParams.set('cam', fmtCam(g));
   if (opts.fit && g) u.searchParams.set('fit', '1');
+  if (opts.browse) u.searchParams.set('browse', '1');
   if (params.get('debug')) u.searchParams.set('debug', params.get('debug'));
   return u.href;
 }
 const switchLog = [];
-function go(url, carry) {
+function go(url, carry, extra) {
   if (!url || leaving) return false;
   leaving = true;
   const t = Date.now();
   const snap = rememberHere();
-  if (carry && snap && SS) SS.setItem('nbk-handoff', JSON.stringify({ to: url, snap, t }));
+  noteBack(snap);
+  if (carry && snap && SS) SS.setItem('nbk-handoff', JSON.stringify({ to: url, snap, t, ...(extra || {}) }));
   switchLog.push({ to: url, t });
   location.assign(url);
   return url;
@@ -2841,6 +3438,7 @@ function openBuilding(id) {
   if (!b) return false;
   if (!b.external && !campusMode && id === entry.id) { clearBuilding(); return false; }
   if (b.external && !b.viewerUrl) { console.warn('no viewerUrl for', id); return false; }
+  if (campusMode) return enterFromCampus(id);
   return go(targetUrl(id), !b.external);
 }
 // top bar: same view first (camera carried), then a short flight to that page's default framing
@@ -2849,7 +3447,7 @@ $('switcher').addEventListener('click', e => {
   if (!a || e.metaKey || e.ctrlKey || e.shiftKey || e.button) return;  // new-tab clicks keep the plain link
   const id = a.dataset.nav;
   e.preventDefault();
-  if (id === '@campus') { if (!campusMode) go(targetUrl('@campus', { fit: true }), true); else campusFit(false); return; }
+  if (id === '@campus') { if (!campusMode) leaveToCampus(); else campusFit(false); return; }
   const b = regById.get(id);
   if (b.external) { if (shellRec(id)) selectBuilding(id, { fly: true }); else go(targetUrl('@campus') + '&sel=' + encodeURIComponent(id), true); return; }
   if (!campusMode && id === entry.id) { if (!walk.active && !plan.on) applyPreset(presets['photo-2'] ? 'photo-2' : 'top'); return; }
@@ -2858,8 +3456,166 @@ $('switcher').addEventListener('click', e => {
 let saveT = 0;
 function saveSoon() { clearTimeout(saveT); saveT = setTimeout(() => { if (leaving || walk.active || tween) return; const g = camToGeo(); if (g) try { history.replaceState({ ...(history.state || {}), cam: g }, ''); } catch (e) { /* rate limited */ } }, 400); }
 controls.addEventListener('change', saveSoon);
-addEventListener('pagehide', () => { if (!leaving) rememberHere(); });
-addEventListener('pageshow', e => { if (e.persisted) { leaving = false; const s = $('handoffShot'); if (s) s.remove(); } });
+addEventListener('pagehide', () => { if (!leaving) noteBack(rememberHere()); });
+addEventListener('pageshow', e => {
+  if (!e.persisted) return;
+  leaving = false;
+  const s = $('handoffShot'); if (s) s.remove();
+  if (released) { location.reload(); return; }  // phone: this page gave its GPU memory back when it was left
+  if (campusMode) campusReturn();
+  else if (browse.closing) browseFinish(false);
+});
+// Phones: a page kept for Back / Forward holds all its GPU buffers and textures while the next page builds its own scene. On a phone the
+// WebGL context of the page being left is released (the page reloads from its history entry when it is shown again).
+let released = false;
+addEventListener('pagehide', e => { if (isPhone && e.persisted) { try { renderer.forceContextLoss(); released = true; } catch (err) { /* no extension */ } } });
+
+// ---- entering a building from the campus view --------------------------------------------------------------------
+// One continuous move instead of a cut: the camera flies to a view of the building (its shell fitted in the frame, compass direction
+// kept, about 35 degrees down) while the building's files are fetched into the HTTP cache; then the view narrows slowly (creep, above)
+// until the files are there, and the page is switched with that exact camera (cam parameter) and its last frame (sessionStorage). The
+// building page shows that frame, keeps narrowing it at the same rate, draws its own scene from the identical camera underneath, fades
+// the picture out and goes straight into Look inside. Back (or the Campus button there) plays the reverse: the stack closes, the camera
+// returns to the arrival view, and this page flies back to where it was before (history.state.flyFrom).
+const ENTRY = { A: 0.14, tau: 2600, maxWaitMs: 6000, elev: 0.62, margin: 0.74 };
+const entering = { id: null, phase: null, pre: null, t0: 0, flightMs: 0, flownMs: null, waitedMs: null, depart: null };
+function prefetchBuilding(b) {  // every file the building page asks for first; bodies are read and dropped (only the HTTP cache keeps them)
+  const base = new URL(b.base || '', registryUrl), at = p => new URL(p, base).href;
+  const st = { files: 0, bytes: 0, done: false, ms: null, t0: performance.now() };
+  const one = async u => {
+    const r = await fetch(u);
+    if (!r.ok || !r.body) return;
+    const rd = r.body.getReader();
+    for (;;) { const { done, value } = await rd.read(); if (done) break; st.bytes += value.length; }
+    st.files++;
+  };
+  const tjUrl = b.terrain === false ? null : at(typeof b.terrain === 'string' ? b.terrain : 'terrain.json');
+  const terrain = tjUrl ? fetch(tjUrl).then(r => (r.ok ? r.json() : null)).then(j => { st.files++; return j && j.grid ? one(new URL(j.grid.file || 'terrain.bin', tjUrl).href) : null; }) : null;
+  const urls = [b.glb, b.sidecar, b.config || 'model-config.json', b.context, b.ground === false ? null : (typeof b.ground === 'string' ? b.ground : 'ground.json'), ...(b.routes || [])].filter(Boolean).map(at);
+  st.p = Promise.all([...urls.map(u => one(u).catch(() => {})), terrain && terrain.catch(() => {})]).then(() => { st.done = true; st.ms = Math.round(performance.now() - st.t0); });
+  return st;
+}
+function shellSample(id) {  // a sample of the building's shell vertices as placed in this scene (for fitting it in the frame)
+  const meshes = buildingMeshes(id), pts = [], v = new THREE.Vector3();
+  let total = 0;
+  for (const m of meshes) total += m.geometry.attributes.position.count;
+  const step = Math.max(1, Math.floor(total / 4000));
+  let k = 0;
+  for (const m of meshes) {
+    const p = m.geometry.attributes.position;
+    m.updateWorldMatrix(true, false);
+    for (let i = 0; i < p.count; i++) if (k++ % step === 0) pts.push(v.fromBufferAttribute(p, i).applyMatrix4(m.matrixWorld).clone());
+  }
+  return pts;
+}
+function entryPose(id) {
+  const bb = buildingBox(id), pts = bb ? shellSample(id) : [];
+  if (!bb || !pts.length) return null;
+  const c = bb.getCenter(new THREE.Vector3());
+  const d = camera.position.clone().sub(controls.target), hz = Math.hypot(d.x, d.z) || 1;
+  const dir = new THREE.Vector3(d.x / hz * Math.cos(ENTRY.elev), Math.sin(ENTRY.elev), d.z / hz * Math.cos(ENTRY.elev));
+  if (hz < 1e-3) dir.set(0, Math.sin(ENTRY.elev), Math.cos(ENTRY.elev));
+  const eye = fitEye(dir, 45, camera.aspect, ENTRY.margin, pts, c);
+  if (terr.on) eye.y = Math.max(eye.y, terrSurf(eye.x, eye.z) + 3);
+  return { eye, target: c, fov: 45 };
+}
+function enterFromCampus(id) {
+  const b = regById.get(id);
+  if (!b || leaving || entering.id) return false;
+  const pose = entryPose(id);
+  if (!pose || !geo) return go(b.external ? targetUrl(id) : targetUrl(id, { browse: true }), !b.external);  // not drawn here: plain switch
+  if (walk.active || plan.on) return false;
+  const from = camToGeo();
+  try { history.replaceState({ ...(history.state || {}), flyFrom: from, cam: from }, ''); } catch (e) { /* rate limited */ }
+  Object.assign(entering, { id, phase: 'fly', t0: performance.now(), pre: b.external ? null : prefetchBuilding(b), flownMs: null, waitedMs: null, depart: null });
+  clearBuilding(); setHover(null);
+  document.body.classList.add('entering'); document.body.classList.remove('panel-open');
+  controls.enabled = false; creep = null;
+  const ms = Math.round(Math.min(2000, Math.max(1100, 900 + 2.2 * camera.position.distanceTo(pose.eye))));
+  entering.flightMs = ms;
+  flyTo(pose.eye, pose.target, pose.fov, ms);
+  const leave = () => {
+    entering.phase = 'go';
+    entering.waitedMs = creep ? Date.now() - creep.t0 : 0;
+    const g = camToGeo();
+    entering.depart = { cam: g, fov: camera.fov, t: Date.now() };
+    go(b.external ? targetUrl(id) : targetUrl(id, { browse: true }), !b.external, creep ? { creep, fovDep: camera.fov, cam: g } : null);
+  };
+  const poll = () => {
+    if (entering.id !== id) return;  // cancelled (page shown again from the history)
+    if (tween) { setTimeout(poll, 30); return; }
+    if (entering.phase === 'fly') {
+      entering.phase = 'wait'; entering.flownMs = Math.round(performance.now() - entering.t0);
+      if (b.external) { leave(); return; }
+      creep = { t0: Date.now(), fov0: camera.fov, A: ENTRY.A, tau: ENTRY.tau };
+      schedule();
+    }
+    if (!entering.pre || entering.pre.done || Date.now() - creep.t0 > ENTRY.maxWaitMs) { leave(); return; }
+    setTimeout(poll, 30);
+  };
+  setTimeout(poll, ms);
+  return true;
+}
+function noteBack(snap) {  // building page being left: its camera and picture, for a campus page that is shown again by Back
+  if (campusMode || !SS) return;
+  const g = camToGeo();
+  if (g) try { SS.setItem('nbk-back', JSON.stringify({ t: Date.now(), cam: g, snap: snap || null, from: entry.id })); } catch (e) { /* storage full */ }
+}
+const campusBack = { ms: null, from: null, to: null };
+function campusReturn() {  // campus page shown again by Back after entering a building: show where that building's view was, fly back out
+  entering.id = null; entering.phase = null; creep = null;
+  controls.enabled = true;
+  document.body.classList.remove('entering');
+  const st = history.state || {};
+  if (!Array.isArray(st.flyFrom) || st.flyFrom.length !== 7 || !geo) return false;
+  let bk = null;
+  try { bk = JSON.parse(SS.getItem('nbk-back') || 'null'); } catch (e) { bk = null; }
+  if (!(bk && Array.isArray(bk.cam) && Date.now() - bk.t < 8000)) bk = null;
+  if (bk) {
+    applyGeoCam(bk.cam);
+    renderer.render(scene, camera);
+    const img = bk.snap && SS.getItem('nbk-snap:' + bk.snap);
+    if (img) {  // the building's last frame over this view, faded out
+      const el = h('img', { id: 'handoffShot', alt: '', src: img });
+      pane.prepend(el);
+      requestAnimationFrame(() => requestAnimationFrame(() => { el.classList.add('gone'); setTimeout(() => el.remove(), 400); }));
+    }
+  }
+  SS.removeItem('nbk-back');
+  flyOut(st.flyFrom, bk ? 420 : 0);
+  return true;
+}
+function flyOut(g, delay) {
+  const st = history.state || {};
+  campusBack.from = camToGeo(); campusBack.to = g;
+  setTimeout(() => {
+    const t0 = performance.now();
+    flyTo(geoToScene(g[0], g[1], g[2]), geoToScene(g[3], g[4], g[5]), g[6], 1300);
+    const end = () => { if (tween) { setTimeout(end, 40); return; } campusBack.ms = Math.round(performance.now() - t0); campusBack.at = camToGeo(); };
+    setTimeout(end, 1300);
+  }, delay || 0);
+  try { history.replaceState({ ...st, flyFrom: undefined, cam: g }, ''); } catch (e) { /* rate limited */ }
+}
+// building page: the Campus button plays the way in backwards when this page was entered from the campus view (that page is the history
+// entry behind this one): the stack closes, the camera returns to the arrival view, then Back. Otherwise: close, then the usual switch.
+function leaveToCampus() {
+  if (leaving) return false;
+  const st = history.state || {}, arrive = Array.isArray(st.arrivalCam) && st.arrivalCam.length === 7 ? st.arrivalCam : null;
+  const finish = () => {
+    if (!(st.fromCampus && arrive)) { go(targetUrl('@campus', { fit: true }), true); return; }
+    const eye = geoToScene(arrive[0], arrive[1], arrive[2]), tg = geoToScene(arrive[3], arrive[4], arrive[5]);
+    const back = () => { leaving = true; history.back(); };
+    if (camera.position.distanceTo(eye) + controls.target.distanceTo(tg) > 0.3 || Math.abs(camera.fov - arrive[6]) > 0.05) {
+      flyTo(eye, tg, arrive[6], 800);
+      const wait = () => { if (tween) setTimeout(wait, 30); else back(); };
+      setTimeout(wait, 800);
+    } else back();
+  };
+  if (walk.active || plan.on) { browse.hold++; if (walk.active) exitWalk(); if (plan.on) exitPlan(); browse.hold--; }
+  if (browse.resume) { const r = browse.resume; browse.resume = null; enterBrowse({ saved: r.saved, level: r.level, instant: true }); }
+  if (browse.active) exitBrowse({ then: finish }); else finish();
+  return true;
+}
 
 // campus framing: all buildings (their footprints, as placed here) from the south, looking down ~55 deg
 const campusPts = [], campusBox = new THREE.Box3();
@@ -2912,9 +3668,26 @@ function settleHandoff() {
   const done = () => {
     arrival.waitedMs = Math.round(performance.now() - t0);
     arrival.shownMs = since();
+    if (creep && handoff && handoff.cam && geo) {  // the hand-over frame: this camera against the one the campus page left with
+      const c = handoff.cam, now = Date.now(), el = handoff.el;
+      const sc = el && el.style.transform ? parseFloat(el.style.transform.replace('scale(', '')) : null;
+      arrival.camCheck = { eyeDeltaM: +camera.position.distanceTo(geoToScene(c[0], c[1], c[2])).toFixed(4), targetDeltaM: +controls.target.distanceTo(geoToScene(c[3], c[4], c[5])).toFixed(4),
+        fovDepart: handoff.fovDep, fovNow: +camera.fov.toFixed(4), fovCreep: +creepFov(creep, now).toFixed(4), pictureScale: sc,
+        pictureScaleFromFov: +(Math.tan(handoff.fovDep * Math.PI / 360) / Math.tan(camera.fov * Math.PI / 360)).toFixed(5), sinceDepartMs: now - handoff.t };
+    }
     if (handoff && handoff.el) { handoff.el.classList.add('gone'); setTimeout(() => { handoff.el.remove(); arrival.fadedMs = since(); }, 400); }
-    document.body.classList.remove('handoff');
-    if (fitAfterArrival) setTimeout(() => { if (campusMode) campusFit(false); else applyPreset(presets['photo-2'] ? 'photo-2' : 'top'); }, handoff && handoff.el ? 380 : 0);
+    document.body.classList.remove('handoff', 'fly', 'fly-slow');
+    const after = handoff && handoff.el ? 380 : 0;
+    if (fitAfterArrival) setTimeout(() => { if (campusMode) campusFit(false); else applyPreset(presets['photo-2'] ? 'photo-2' : 'top'); }, after);
+    setTimeout(() => {
+      if (creep && !campusMode) {  // hand-over done: from here the building page moves the camera itself
+        creep = null; controls.enabled = true;
+        try { history.replaceState({ ...(history.state || {}), fromCampus: true, arrivalCam: camToGeo() }, ''); } catch (e) { /* rate limited */ }
+      }
+      if (campusMode && flyBack) flyOut(flyBack, 0);
+      if (browseWanted !== undefined && !walk.active && !plan.on) enterBrowse({ level: browseWanted });
+      arrival.doneMs = since();
+    }, after);
   };
   if (!handoff || !handoff.el) { done(); return; }
   const check = () => {
@@ -2940,6 +3713,9 @@ if (!camRestored) { if (!(campusMode && campusFit(true))) applyPreset(presets['p
 requestRender();
 buildEdges();  // time-sliced; edge lines appear a moment after the first frame
 setTimeout(() => loadNeighbourShells().catch(e => console.info('neighbour shells not loaded:', e && e.message)), 0);  // after the first frame
+// ?browse=1 (or ?browse=L3: that level in focus) opens Look inside once the page has settled (after the carried picture has faded)
+const browseWanted = campusMode || params.get('walk') || params.has('plan') || !params.has('browse') ? undefined
+  : (/^(1|true|)$/i.test(params.get('browse')) ? null : normLevel(params.get('browse')));
 if (!campusMode) {
   const wp = params.get('walk');  // ?walk=L3 opens straight into walk mode on that level
   const wf = wp == null ? null : floors.includes(wp) ? wp : floors.includes('L' + wp) ? 'L' + wp : null;
@@ -2978,9 +3754,15 @@ window.viewerState = {
   get chip() { return $('statusChip').textContent; },
   get plan() { return { on: plan.on, level: plan.on ? plan.level : null, cutY: plan.on ? plan.cutY : null, cutM: PLAN_CUT_M, view: plan.on ? { cx: plan.cx, cz: plan.cz, half: plan.half, fitHalf: plan.fitHalf } : null, labels: plan.labels.length, labelsShown: plan.on ? (plan.labelsShown || 0) : 0 }; },
   get walk() { return { active: walk.active, floor: walk.active ? walk.floor : null, pos: [walk.x, walk.y, walk.z], yaw: walk.yaw, room: walk.room }; },
+  get browse() { return { on: browse.on, active: browse.active, closing: browse.closing, level: browse.level, spread: +browse.spread.toFixed(4), touring: browse.touring, paused: browse.paused,
+    animating: !!browse.anim, shell: +browse.shell.toFixed(4), resumePending: !!browse.resume,
+    offsets: browse.levels ? Object.fromEntries([...browse.levels].map(([f, lv]) => [f, +lv.movers.reduce((m, x) => Math.max(m, Math.abs(x.o.matrixWorld.elements[13] - (x.o.parent ? x.o.parent.matrixWorld.elements[13] : 0) - x.base.elements[13])), 0).toFixed(4)])) : {} }; },
+  get frames() { return frameCount; },
+  get entering() { return { ...entering, pre: entering.pre ? { files: entering.pre.files, bytes: entering.pre.bytes, done: entering.pre.done, ms: entering.pre.ms } : null, creep: creep ? { ...creep } : null, back: { ...campusBack } }; },
   api: { select: id => select(id, { reveal: true, fly: true }), soloFloor, showAllFloors, search: q => search(q).map(r => r.id), pickAt, applyPreset, clearSelection,
     setClassOn: (c, on) => { classOn.set(c, on); applyVisibility(); }, setShell: on => { shellOn = on; applyVisibility(); },
     setContext, setTerrain, setGroundStyle, setEdges, setAO, setShadows, enterWalk, exitWalk, enterPlan, exitPlan, setPlanLevel, walkTo, walkStep, walkFloor, walkTap,
+    enterBrowse, exitBrowse, focusLevel, stepLevel, startTour, stopTour, pauseTour, leaveToCampus, enterFromCampus,
     selectBuilding, clearBuilding, openBuilding, hoverAt, campusFit, targetUrl, flyToBuilding,
     buildingScreenPos: id => { const bb = buildingBox(id); if (!bb) return null; const c = bb.getCenter(new THREE.Vector3()); c.y = bb.min.y + 0.6 * (bb.max.y - bb.min.y); c.project(camera); const r = canvas.getBoundingClientRect(); return c.z < 1 ? [r.left + (c.x + 1) / 2 * r.width, r.top + (1 - c.y) / 2 * r.height] : null; }, walkLook: (yaw, pitch) => { walk.yaw = yaw; walk.pitch = pitch ?? walk.pitch; applyWalkCamera(); requestRender(); } }
 };

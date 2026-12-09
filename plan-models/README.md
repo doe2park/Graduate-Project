@@ -5,6 +5,10 @@ Hall, O'Brien Hall and the campus view on 8 Dec 2026, by the owner's decision.
 
 - One building: `plan-models/index.html?b=davis|mclaughlin|soda|hesse|obrien`
   (also opened from the campus map, "Open 3D plan model").
+- Look inside: the main button fades the exterior and spreads the levels apart
+  so the whole building can be looked through; "Tour" sweeps level by level.
+  `&browse=1` or `&browse=<level>` opens it directly. First-person walking
+  stays as the small per-level "walk" buttons.
 - Floor-plan view: the "Plan" button, or `&plan=<level>` in the address, shows
   one level from above with room labels (north up, walls cut 1.2 m above the
   floor).
