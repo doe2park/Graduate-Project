@@ -137,6 +137,21 @@ const camera = new THREE.PerspectiveCamera(45, 1, 0.5, 4000);
 const controls = new OrbitControls(camera, canvas);
 controls.maxPolarAngle = Math.PI * 0.495;  // never below the ground
 controls.maxDistance = 1500;
+// Feel of the orbit camera: the view glides to a stop after a drag (damping), turns and zooms in smaller steps, zooms towards the
+// pointer and pans along the ground like a map. Holding Alt / Option while dragging or scrolling moves at a third of the speed for fine
+// adjustment. frame() keeps calling controls.update() while the glide lasts, then the render loop sleeps again.
+const ORBIT_FEEL = { rotate: 0.55, zoom: 0.6, pan: 0.9, fine: 0.33 };
+controls.enableDamping = true;
+controls.dampingFactor = 0.14;
+controls.rotateSpeed = ORBIT_FEEL.rotate;
+controls.zoomSpeed = ORBIT_FEEL.zoom;
+controls.panSpeed = ORBIT_FEEL.pan;
+controls.zoomToCursor = true;
+controls.screenSpacePanning = false;
+function orbitFine(on) { const k = on ? ORBIT_FEEL.fine : 1; controls.rotateSpeed = ORBIT_FEEL.rotate * k; controls.zoomSpeed = ORBIT_FEEL.zoom * k; controls.panSpeed = ORBIT_FEEL.pan * k; }
+addEventListener('keydown', e => { if (e.key === 'Alt') orbitFine(true); });
+addEventListener('keyup', e => { if (e.key === 'Alt') orbitFine(false); });
+addEventListener('blur', () => orbitFine(false));
 const SUN_DIR = new THREE.Vector3(0.45, 1.0, 0.75).normalize();  // from the south-south-east, ~49 deg elevation
 const pmrem = new THREE.PMREMGenerator(renderer);
 const envRoom = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
@@ -234,6 +249,7 @@ function frame(t) {
     needsRender = true;
     if (k >= 1) tween = null;
   }
+  else if (controls.enabled && !walk.active && !plan.on) controls.update();  // damping glide: fires 'change' (-> next frame) until it has settled
   walkBusy = walk.active && walkTick(t);
   if (walkBusy) { needsRender = true; lastMotion = performance.now(); }
   if (needsRender) {
@@ -2881,7 +2897,7 @@ function campusFit(instant) {
 if (campusMode) {
   $('statusChip').textContent = 'Campus overview · plan-derived models + the Grimes BIM twin · exteriors approximated · not surveyed';
   $('statusChip').title = 'Each plan-derived building is drawn as its exterior shell here; open one for floors, rooms and walk mode. Grimes is the BIM twin with its own viewer; its exterior here is a simplified context copy placed by an OpenStreetMap footprint fit.';
-  $('hint').textContent = canHover ? 'click a building: select · double-click: open · drag: orbit · Esc: clear' : 'tap a building, then Open';
+  $('hint').textContent = canHover ? 'click a building: select · double-click: open · drag: orbit · right-drag: move · wheel: zoom to pointer · Alt: fine' : 'tap a building, then Open';
   ensureLabel(entry.id, labelAnchorOf(entry.id));
   renderCampusList();
   await campusGeometry();
