@@ -1,33 +1,39 @@
 {
-  "generated_at": "2026-12-09 13:46:31",
+  "generated_at": "2026-12-09 14:01:51",
   "update_interval_min": 15,
   "buildings_total": 37,
   "buildings_online": 32,
-  "total_kw": 3363.9,
-  "total_daily_kwh": 80734,
-  "total_daily_cost": 12110.04,
-  "total_daily_co2_kg": 16954.1,
-  "anomaly_count": 2,
+  "total_kw": 3392.8,
+  "total_daily_kwh": 81427,
+  "total_daily_cost": 12214.08,
+  "total_daily_co2_kg": 17099.7,
+  "anomaly_count": 3,
   "anomalies": {
-    "grimes": {
+    "boalt": {
       "type": "high",
-      "current": 153.3,
-      "avg": 79.0,
-      "ratio": 1.94
+      "current": 91.1,
+      "avg": 51.1,
+      "ratio": 1.78
+    },
+    "chavez": {
+      "type": "high",
+      "current": 147.0,
+      "avg": 94.8,
+      "ratio": 1.55
     },
     "bww": {
       "type": "high",
-      "current": 318.6,
-      "avg": 154.9,
-      "ratio": 2.06
+      "current": 327.0,
+      "avg": 182.1,
+      "ratio": 1.8
     }
   },
   "buildings": {
     "grimes": {
       "name": "Grimes Engineering Center",
-      "kw": 153.3,
+      "kw": 58.1,
       "status": "online",
-      "timestamp": "2026-12-09 05:45:01",
+      "timestamp": "2026-12-09 06:00:01",
       "mac": "001EC6000C5A",
       "meter": "3+76+77",
       "meters_configured": [
@@ -42,16 +48,9 @@
       ],
       "partial": false,
       "partial_runs": 0,
-      "predicted_kw": 137.6,
-      "anomaly": {
-        "type": "high",
-        "current": 153.3,
-        "avg": 79.0,
-        "ratio": 1.94
-      },
+      "predicted_kw": 101.7,
+      "anomaly": null,
       "sparkline": [
-        37.0,
-        41.0,
         35.0,
         41.0,
         36.0,
@@ -73,24 +72,26 @@
         39.1,
         104.9,
         171.4,
-        153.3
+        153.3,
+        102.3,
+        58.1
       ],
-      "est_daily_kwh": 3679,
-      "est_daily_cost": 551.88,
-      "est_daily_co2_kg": 772.6,
+      "est_daily_kwh": 1394,
+      "est_daily_cost": 209.16,
+      "est_daily_co2_kg": 292.8,
       "flow": {
         "water_gpm": 0.0,
         "steam_lb_hr": null,
         "condensate_gpm": 0.0,
         "irrigation_gpm": 0.0,
-        "ts": "2026-12-09 05:45:01"
+        "ts": "2026-12-09 06:00:01"
       }
     },
     "cory": {
       "name": "Cory Hall",
       "kw": 0.0,
       "status": "online",
-      "timestamp": "2026-12-09 05:30:38",
+      "timestamp": "2026-12-09 05:46:16",
       "mac": "001EC6001885",
       "meter": "29",
       "meters_configured": [
@@ -135,11 +136,11 @@
       "est_daily_cost": 0.0,
       "est_daily_co2_kg": 0.0,
       "flow": {
-        "water_gpm": 3.25,
+        "water_gpm": 3.21,
         "steam_lb_hr": 0.0,
-        "condensate_gpm": 2.13,
+        "condensate_gpm": 1.65,
         "irrigation_gpm": 0.0,
-        "ts": "2026-12-09 05:30:42"
+        "ts": "2026-12-09 05:45:50"
       }
     },
     "soda": {
@@ -169,38 +170,38 @@
           "column": "Electric Main#1 (#...213) Demand (kW)",
           "unit": "kW",
           "kw": 173.524,
-          "timestamp": "2026-12-09 05:45:00",
+          "timestamp": "2026-12-09 06:00:00",
           "timezone": "America/Los_Angeles",
           "source": "https://www.buildingmanageronline.com/members/mbdev_export.php/001EC600187F_250.csv",
           "status": "observed",
-          "last_observed_at": "2026-12-09 05:45:00"
+          "last_observed_at": "2026-12-09 06:00:00"
         },
         {
           "device_id": "250",
           "column": "Electric Main#2 (#...378) Demand (kW)",
           "unit": "kW",
           "kw": 166.14,
-          "timestamp": "2026-12-09 05:45:00",
+          "timestamp": "2026-12-09 06:00:00",
           "timezone": "America/Los_Angeles",
           "source": "https://www.buildingmanageronline.com/members/mbdev_export.php/001EC600187F_250.csv",
           "status": "observed",
-          "last_observed_at": "2026-12-09 05:45:00"
+          "last_observed_at": "2026-12-09 06:00:00"
         }
       ],
       "electricity_scope": "Separate demand channels; feeder overlap unverified; not summed",
       "flow": {
         "water_gpm": 0.0,
-        "steam_lb_hr": 612.0,
+        "steam_lb_hr": 772.0,
         "condensate_gpm": null,
         "irrigation_gpm": null,
-        "ts": "2026-12-09 05:45:00"
+        "ts": "2026-12-09 06:00:00"
       }
     },
     "davis": {
       "name": "Davis Hall",
-      "kw": 187.0,
+      "kw": 180.5,
       "status": "online",
-      "timestamp": "2026-12-09 05:45:00",
+      "timestamp": "2026-12-09 06:00:00",
       "mac": "001EC6000CD2",
       "meter": "1+2",
       "meters_configured": [
@@ -213,10 +214,9 @@
       ],
       "partial": false,
       "partial_runs": 0,
-      "predicted_kw": 183.8,
+      "predicted_kw": 182.9,
       "anomaly": null,
       "sparkline": [
-        161.4,
         167.6,
         168.6,
         168.9,
@@ -239,24 +239,25 @@
         176.7,
         189.6,
         178.1,
-        187.0
+        187.0,
+        180.5
       ],
-      "est_daily_kwh": 4488,
-      "est_daily_cost": 673.2,
-      "est_daily_co2_kg": 942.5,
+      "est_daily_kwh": 4332,
+      "est_daily_cost": 649.8,
+      "est_daily_co2_kg": 909.7,
       "flow": {
         "water_gpm": null,
         "steam_lb_hr": null,
-        "condensate_gpm": 4.2,
+        "condensate_gpm": 5.53,
         "irrigation_gpm": null,
-        "ts": "2026-12-09 05:45:01"
+        "ts": "2026-12-09 06:00:01"
       }
     },
     "etch": {
       "name": "Etcheverry Hall",
-      "kw": 312.1,
+      "kw": 313.2,
       "status": "online",
-      "timestamp": "2026-12-09 05:45:00",
+      "timestamp": "2026-12-09 06:00:00",
       "mac": "001EC600077A",
       "meter": "76+77",
       "meters_configured": [
@@ -270,10 +271,9 @@
       ],
       "partial": false,
       "partial_runs": 0,
-      "predicted_kw": 311.1,
+      "predicted_kw": 311.9,
       "anomaly": null,
       "sparkline": [
-        317.6,
         318.7,
         310.8,
         315.5,
@@ -296,24 +296,25 @@
         311.9,
         310.4,
         309.9,
-        312.1
+        312.1,
+        313.2
       ],
-      "est_daily_kwh": 7490,
-      "est_daily_cost": 1123.56,
-      "est_daily_co2_kg": 1573.0,
+      "est_daily_kwh": 7517,
+      "est_daily_cost": 1127.52,
+      "est_daily_co2_kg": 1578.5,
       "flow": {
-        "water_gpm": 2.49,
+        "water_gpm": 1.99,
         "steam_lb_hr": null,
-        "condensate_gpm": 7.27,
+        "condensate_gpm": 5.33,
         "irrigation_gpm": null,
-        "ts": "2026-12-09 05:45:01"
+        "ts": "2026-12-09 06:00:01"
       }
     },
     "hmm": {
       "name": "Hearst Memorial Mining",
-      "kw": 488.5,
+      "kw": 500.0,
       "status": "online",
-      "timestamp": "2026-12-09 05:45:00",
+      "timestamp": "2026-12-09 06:00:00",
       "mac": "001EC6000450",
       "meter": "76+77",
       "meters_configured": [
@@ -327,10 +328,9 @@
       ],
       "partial": false,
       "partial_runs": 0,
-      "predicted_kw": 483.7,
+      "predicted_kw": 490.8,
       "anomaly": null,
       "sparkline": [
-        494.6,
         481.2,
         488.7,
         478.2,
@@ -353,24 +353,25 @@
         478.7,
         482.7,
         479.7,
-        488.5
+        488.5,
+        500.0
       ],
-      "est_daily_kwh": 11724,
-      "est_daily_cost": 1758.6,
-      "est_daily_co2_kg": 2462.0,
+      "est_daily_kwh": 12000,
+      "est_daily_cost": 1800.0,
+      "est_daily_co2_kg": 2520.0,
       "flow": {
-        "water_gpm": 6.67,
+        "water_gpm": 0.0,
         "steam_lb_hr": null,
-        "condensate_gpm": 2332.8,
+        "condensate_gpm": 1911.6,
         "irrigation_gpm": null,
-        "ts": "2026-12-09 05:45:01"
+        "ts": "2026-12-09 06:00:01"
       }
     },
     "hesse": {
       "name": "Hesse & O'Brien Hall",
-      "kw": 121.0,
+      "kw": 142.0,
       "status": "online",
-      "timestamp": "2026-12-09 05:45:00",
+      "timestamp": "2026-12-09 06:00:00",
       "mac": "001EC6001CE7",
       "meter": "76+77",
       "meters_configured": [
@@ -384,10 +385,9 @@
       ],
       "partial": false,
       "partial_runs": 0,
-      "predicted_kw": 123.8,
+      "predicted_kw": 130.4,
       "anomaly": null,
       "sparkline": [
-        138.0,
         145.0,
         132.0,
         125.0,
@@ -410,24 +410,25 @@
         130.0,
         129.0,
         122.0,
-        121.0
+        121.0,
+        142.0
       ],
-      "est_daily_kwh": 2904,
-      "est_daily_cost": 435.6,
-      "est_daily_co2_kg": 609.8,
+      "est_daily_kwh": 3408,
+      "est_daily_cost": 511.2,
+      "est_daily_co2_kg": 715.7,
       "flow": {
         "water_gpm": null,
         "steam_lb_hr": null,
         "condensate_gpm": null,
         "irrigation_gpm": null,
-        "ts": "2026-12-09 05:45:00"
+        "ts": "2026-12-09 06:00:00"
       }
     },
     "sutardja": {
       "name": "Sutardja Dai Hall",
-      "kw": 478.0,
+      "kw": 479.0,
       "status": "online",
-      "timestamp": "2026-12-09 05:45:00",
+      "timestamp": "2026-12-09 06:00:00",
       "mac": "001EC6001B32",
       "meter": "76",
       "meters_configured": [
@@ -441,10 +442,9 @@
       ],
       "partial": false,
       "partial_runs": 0,
-      "predicted_kw": 478.5,
+      "predicted_kw": 479.0,
       "anomaly": null,
       "sparkline": [
-        483.0,
         475.0,
         481.0,
         481.0,
@@ -467,17 +467,18 @@
         476.0,
         474.0,
         483.0,
-        478.0
+        478.0,
+        479.0
       ],
-      "est_daily_kwh": 11472,
-      "est_daily_cost": 1720.8,
-      "est_daily_co2_kg": 2409.1
+      "est_daily_kwh": 11496,
+      "est_daily_cost": 1724.4,
+      "est_daily_co2_kg": 2414.2
     },
     "mclaughlin": {
       "name": "McLaughlin Hall",
       "kw": 13.0,
       "status": "online",
-      "timestamp": "2026-12-09 05:45:00",
+      "timestamp": "2026-12-09 06:00:00",
       "mac": "001EC6001C79",
       "meter": "76",
       "meters_configured": [
@@ -493,7 +494,6 @@
       "predicted_kw": 13.0,
       "anomaly": null,
       "sparkline": [
-        14.0,
         13.0,
         13.0,
         13.0,
@@ -516,24 +516,25 @@
         13.0,
         13.0,
         13.0,
+        13.0,
         13.0
       ],
       "est_daily_kwh": 312,
       "est_daily_cost": 46.8,
       "est_daily_co2_kg": 65.5,
       "flow": {
-        "water_gpm": 0.9,
+        "water_gpm": 0.75,
         "steam_lb_hr": 0.0,
-        "condensate_gpm": 1134.0,
+        "condensate_gpm": 1069.2,
         "irrigation_gpm": null,
-        "ts": "2026-12-09 05:45:00"
+        "ts": "2026-12-09 06:00:00"
       }
     },
     "stanley": {
       "name": "Stanley Hall",
-      "kw": 39.4,
+      "kw": 38.4,
       "status": "online",
-      "timestamp": "2026-12-09 05:30:02",
+      "timestamp": "2026-12-09 05:45:02",
       "mac": "001EC600009A",
       "meter": "48",
       "meters_configured": [
@@ -549,7 +550,6 @@
       "predicted_kw": 38.7,
       "anomaly": null,
       "sparkline": [
-        49.3,
         49.3,
         43.9,
         42.0,
@@ -572,17 +572,18 @@
         37.5,
         37.8,
         38.9,
-        39.4
+        39.4,
+        38.4
       ],
-      "est_daily_kwh": 946,
-      "est_daily_cost": 141.84,
-      "est_daily_co2_kg": 198.6
+      "est_daily_kwh": 922,
+      "est_daily_cost": 138.24,
+      "est_daily_co2_kg": 193.5
     },
     "tan": {
       "name": "Tan Hall",
-      "kw": 107.1,
+      "kw": 104.5,
       "status": "online",
-      "timestamp": "2026-12-09 05:45:00",
+      "timestamp": "2026-12-09 06:00:00",
       "mac": "001EC6001473",
       "meter": "29+30",
       "meters_configured": [
@@ -595,10 +596,9 @@
       ],
       "partial": false,
       "partial_runs": 0,
-      "predicted_kw": 108.3,
+      "predicted_kw": 106.5,
       "anomaly": null,
       "sparkline": [
-        107.6,
         113.2,
         109.7,
         108.6,
@@ -621,17 +621,18 @@
         110.9,
         109.2,
         108.3,
-        107.1
+        107.1,
+        104.5
       ],
-      "est_daily_kwh": 2570,
-      "est_daily_cost": 385.56,
-      "est_daily_co2_kg": 539.8
+      "est_daily_kwh": 2508,
+      "est_daily_cost": 376.2,
+      "est_daily_co2_kg": 526.7
     },
     "latimer": {
       "name": "Latimer & Pimentel Hall",
       "kw": 6.0,
       "status": "online",
-      "timestamp": "2026-12-09 05:45:01",
+      "timestamp": "2026-12-09 06:00:01",
       "mac": "0050C230ECE6",
       "meter": "77",
       "meters_configured": [
@@ -676,11 +677,11 @@
       "est_daily_cost": 21.6,
       "est_daily_co2_kg": 30.2,
       "flow": {
-        "water_gpm": 26.8,
+        "water_gpm": 26.89,
         "steam_lb_hr": 0.0,
         "condensate_gpm": null,
         "irrigation_gpm": null,
-        "ts": "2026-12-09 05:45:01"
+        "ts": "2026-12-09 06:00:01"
       }
     },
     "birge": {
@@ -733,18 +734,18 @@
       "est_daily_cost": 0.0,
       "est_daily_co2_kg": 0.0,
       "flow": {
-        "water_gpm": 0.88,
+        "water_gpm": 0.86,
         "steam_lb_hr": null,
-        "condensate_gpm": 912.27,
+        "condensate_gpm": 1705.83,
         "irrigation_gpm": null,
-        "ts": "2026-12-09 05:30:23"
+        "ts": "2026-12-09 05:45:29"
       }
     },
     "hilde": {
       "name": "Hildebrand Hall",
-      "kw": 143.8,
+      "kw": 155.6,
       "status": "online",
-      "timestamp": "2026-12-09 05:45:00",
+      "timestamp": "2026-12-09 06:00:01",
       "mac": "001EC600077D",
       "meter": "76+77",
       "meters_configured": [
@@ -758,10 +759,9 @@
       ],
       "partial": false,
       "partial_runs": 0,
-      "predicted_kw": 145.0,
+      "predicted_kw": 148.8,
       "anomaly": null,
       "sparkline": [
-        146.0,
         146.9,
         148.1,
         142.9,
@@ -784,17 +784,18 @@
         150.4,
         144.9,
         144.8,
-        143.8
+        143.8,
+        155.6
       ],
-      "est_daily_kwh": 3451,
-      "est_daily_cost": 517.68,
-      "est_daily_co2_kg": 724.8,
+      "est_daily_kwh": 3734,
+      "est_daily_cost": 560.16,
+      "est_daily_co2_kg": 784.2,
       "flow": {
-        "water_gpm": 4.99,
+        "water_gpm": 0.0,
         "steam_lb_hr": null,
-        "condensate_gpm": 5.73,
+        "condensate_gpm": 5.61,
         "irrigation_gpm": null,
-        "ts": "2026-12-09 05:45:01"
+        "ts": "2026-12-09 06:00:00"
       }
     },
     "lksc": {
@@ -819,18 +820,18 @@
       "est_daily_cost": null,
       "est_daily_co2_kg": null,
       "flow": {
-        "water_gpm": 7.98,
+        "water_gpm": 8.48,
         "steam_lb_hr": null,
         "condensate_gpm": null,
         "irrigation_gpm": 0.0,
-        "ts": "2026-12-09 05:45:00"
+        "ts": "2026-12-09 06:00:00"
       }
     },
     "koshland": {
       "name": "Koshland Hall",
-      "kw": 227.5,
+      "kw": 230.4,
       "status": "online",
-      "timestamp": "2026-12-09 05:45:03",
+      "timestamp": "2026-12-09 06:00:02",
       "mac": "001EC6002AFC",
       "meter": "1+2+3+91+92+93+94",
       "meters_configured": [
@@ -853,10 +854,9 @@
       ],
       "partial": false,
       "partial_runs": 0,
-      "predicted_kw": 229.4,
+      "predicted_kw": 230.3,
       "anomaly": null,
       "sparkline": [
-        222.6,
         235.1,
         235.6,
         228.7,
@@ -879,17 +879,18 @@
         223.3,
         225.4,
         236.7,
-        227.5
+        227.5,
+        230.4
       ],
-      "est_daily_kwh": 5460,
-      "est_daily_cost": 819.0,
-      "est_daily_co2_kg": 1146.6
+      "est_daily_kwh": 5530,
+      "est_daily_cost": 829.44,
+      "est_daily_co2_kg": 1161.2
     },
     "wheeler": {
       "name": "Wheeler Hall",
-      "kw": 14.1,
+      "kw": 14.4,
       "status": "online",
-      "timestamp": "2026-12-09 05:45:00",
+      "timestamp": "2026-12-09 06:00:00",
       "mac": "001EC6000C8C",
       "meter": "76",
       "meters_configured": [
@@ -902,10 +903,9 @@
       ],
       "partial": false,
       "partial_runs": 0,
-      "predicted_kw": 13.5,
+      "predicted_kw": 13.9,
       "anomaly": null,
       "sparkline": [
-        13.8,
         15.2,
         14.2,
         13.5,
@@ -928,24 +928,25 @@
         12.9,
         13.0,
         13.2,
-        14.1
+        14.1,
+        14.4
       ],
-      "est_daily_kwh": 338,
-      "est_daily_cost": 50.76,
-      "est_daily_co2_kg": 71.1,
+      "est_daily_kwh": 346,
+      "est_daily_cost": 51.84,
+      "est_daily_co2_kg": 72.6,
       "flow": {
         "water_gpm": 0.0,
         "steam_lb_hr": null,
-        "condensate_gpm": 745.2,
+        "condensate_gpm": 486.0,
         "irrigation_gpm": null,
-        "ts": "2026-12-09 05:45:00"
+        "ts": "2026-12-09 06:00:00"
       }
     },
     "dwinelle": {
       "name": "Dwinelle Hall",
-      "kw": 81.7,
+      "kw": 81.9,
       "status": "online",
-      "timestamp": "2026-12-09 05:45:01",
+      "timestamp": "2026-12-09 06:00:00",
       "mac": "001EC600045C",
       "meter": "76+77",
       "meters_configured": [
@@ -963,10 +964,9 @@
       ],
       "partial": false,
       "partial_runs": 0,
-      "predicted_kw": 82.5,
+      "predicted_kw": 82.2,
       "anomaly": null,
       "sparkline": [
-        87.8,
         86.6,
         83.3,
         85.7,
@@ -989,17 +989,18 @@
         84.4,
         80.9,
         84.1,
-        81.7
+        81.7,
+        81.9
       ],
-      "est_daily_kwh": 1961,
-      "est_daily_cost": 294.12,
-      "est_daily_co2_kg": 411.8,
+      "est_daily_kwh": 1966,
+      "est_daily_cost": 294.84,
+      "est_daily_co2_kg": 412.8,
       "flow": {
-        "water_gpm": 2.0,
+        "water_gpm": 1.57,
         "steam_lb_hr": 0.0,
         "condensate_gpm": null,
         "irrigation_gpm": null,
-        "ts": "2026-12-09 05:45:10"
+        "ts": "2026-12-09 06:00:10"
       }
     },
     "barrows": {
@@ -1025,17 +1026,17 @@
       "est_daily_co2_kg": null,
       "flow": {
         "water_gpm": 0.0,
-        "steam_lb_hr": 2898.75,
+        "steam_lb_hr": 2776.25,
         "condensate_gpm": null,
         "irrigation_gpm": null,
-        "ts": "2026-12-09 05:45:00"
+        "ts": "2026-12-09 06:00:00"
       }
     },
     "moses": {
       "name": "Moses Hall",
-      "kw": 7.3,
+      "kw": 7.2,
       "status": "online",
-      "timestamp": "2026-12-09 05:45:00",
+      "timestamp": "2026-12-09 06:00:00",
       "mac": "001EC6001BC1",
       "meter": "76",
       "meters_configured": [
@@ -1051,7 +1052,6 @@
       "predicted_kw": 7.2,
       "anomaly": null,
       "sparkline": [
-        7.8,
         7.5,
         7.6,
         7.5,
@@ -1074,24 +1074,25 @@
         7.3,
         7.2,
         7.2,
-        7.3
+        7.3,
+        7.2
       ],
-      "est_daily_kwh": 175,
-      "est_daily_cost": 26.28,
-      "est_daily_co2_kg": 36.8,
+      "est_daily_kwh": 173,
+      "est_daily_cost": 25.92,
+      "est_daily_co2_kg": 36.3,
       "flow": {
         "water_gpm": 0.0,
         "steam_lb_hr": null,
         "condensate_gpm": null,
         "irrigation_gpm": null,
-        "ts": "2026-12-09 05:45:00"
+        "ts": "2026-12-09 06:00:00"
       }
     },
     "stephens": {
       "name": "Stephens Hall",
-      "kw": 12.0,
+      "kw": 13.4,
       "status": "online",
-      "timestamp": "2026-12-09 05:45:00",
+      "timestamp": "2026-12-09 06:00:00",
       "mac": "001EC6000CB6",
       "meter": "76",
       "meters_configured": [
@@ -1107,7 +1108,6 @@
       "predicted_kw": 13.1,
       "anomaly": null,
       "sparkline": [
-        19.1,
         11.1,
         10.2,
         11.2,
@@ -1130,24 +1130,25 @@
         13.7,
         15.2,
         13.1,
-        12.0
+        12.0,
+        13.4
       ],
-      "est_daily_kwh": 288,
-      "est_daily_cost": 43.2,
-      "est_daily_co2_kg": 60.5,
+      "est_daily_kwh": 322,
+      "est_daily_cost": 48.24,
+      "est_daily_co2_kg": 67.5,
       "flow": {
         "water_gpm": 0.0,
         "steam_lb_hr": null,
         "condensate_gpm": null,
         "irrigation_gpm": null,
-        "ts": "2026-12-09 05:45:00"
+        "ts": "2026-12-09 06:00:00"
       }
     },
     "wurster": {
       "name": "Wurster Hall",
       "kw": 1.9,
       "status": "online",
-      "timestamp": "2026-12-09 05:45:00",
+      "timestamp": "2026-12-09 06:00:00",
       "mac": "001EC6000B5F",
       "meter": "3",
       "meters_configured": [
@@ -1167,7 +1168,6 @@
         1.9,
         1.9,
         1.9,
-        1.9,
         2.0,
         2.0,
         2.0,
@@ -1183,6 +1183,7 @@
         2.0,
         2.0,
         2.0,
+        1.9,
         1.9,
         1.9,
         1.9,
@@ -1192,18 +1193,18 @@
       "est_daily_cost": 6.84,
       "est_daily_co2_kg": 9.6,
       "flow": {
-        "water_gpm": 0.07,
+        "water_gpm": 0.0,
         "steam_lb_hr": 0.0,
         "condensate_gpm": null,
         "irrigation_gpm": null,
-        "ts": "2026-12-09 05:45:13"
+        "ts": "2026-12-09 06:00:13"
       }
     },
     "giannini": {
       "name": "Giannini Hall",
-      "kw": 24.3,
+      "kw": 24.7,
       "status": "online",
-      "timestamp": "2026-12-09 05:45:00",
+      "timestamp": "2026-12-09 06:00:00",
       "mac": "001EC6000CCA",
       "meter": "76",
       "meters_configured": [
@@ -1216,10 +1217,9 @@
       ],
       "partial": false,
       "partial_runs": 0,
-      "predicted_kw": 24.3,
+      "predicted_kw": 24.5,
       "anomaly": null,
       "sparkline": [
-        22.5,
         23.3,
         27.5,
         23.4,
@@ -1242,24 +1242,25 @@
         25.4,
         21.7,
         25.8,
-        24.3
+        24.3,
+        24.7
       ],
-      "est_daily_kwh": 583,
-      "est_daily_cost": 87.48,
-      "est_daily_co2_kg": 122.5,
+      "est_daily_kwh": 593,
+      "est_daily_cost": 88.92,
+      "est_daily_co2_kg": 124.5,
       "flow": {
         "water_gpm": 0.0,
         "steam_lb_hr": 0.0,
-        "condensate_gpm": 874.8,
+        "condensate_gpm": 259.2,
         "irrigation_gpm": null,
-        "ts": "2026-12-09 05:45:00"
+        "ts": "2026-12-09 06:00:00"
       }
     },
     "morgan": {
       "name": "Morgan Hall",
-      "kw": 95.0,
+      "kw": 96.0,
       "status": "online",
-      "timestamp": "2026-12-09 05:45:00",
+      "timestamp": "2026-12-09 06:00:00",
       "mac": "001EC6000C90",
       "meter": "76",
       "meters_configured": [
@@ -1272,10 +1273,9 @@
       ],
       "partial": false,
       "partial_runs": 0,
-      "predicted_kw": 94.4,
+      "predicted_kw": 94.8,
       "anomaly": null,
       "sparkline": [
-        91.0,
         94.0,
         96.0,
         97.0,
@@ -1298,24 +1298,25 @@
         98.0,
         95.0,
         92.0,
-        95.0
+        95.0,
+        96.0
       ],
-      "est_daily_kwh": 2280,
-      "est_daily_cost": 342.0,
-      "est_daily_co2_kg": 478.8,
+      "est_daily_kwh": 2304,
+      "est_daily_cost": 345.6,
+      "est_daily_co2_kg": 483.8,
       "flow": {
         "water_gpm": 0.0,
-        "steam_lb_hr": 1016.0,
+        "steam_lb_hr": 1020.0,
         "condensate_gpm": null,
         "irrigation_gpm": null,
-        "ts": "2026-12-09 05:45:00"
+        "ts": "2026-12-09 06:00:00"
       }
     },
     "boalt": {
       "name": "Law Building (Boalt & Simon)",
-      "kw": 44.1,
+      "kw": 91.1,
       "status": "online",
-      "timestamp": "2026-12-09 05:45:00",
+      "timestamp": "2026-12-09 06:00:00",
       "mac": "001EC6002AA3",
       "meter": "76+77",
       "meters_configured": [
@@ -1328,10 +1329,14 @@
       ],
       "partial": false,
       "partial_runs": 0,
-      "predicted_kw": 44.5,
-      "anomaly": null,
+      "predicted_kw": 63.1,
+      "anomaly": {
+        "type": "high",
+        "current": 91.1,
+        "avg": 51.1,
+        "ratio": 1.78
+      },
       "sparkline": [
-        51.9,
         51.2,
         46.1,
         49.1,
@@ -1354,17 +1359,18 @@
         43.5,
         47.1,
         43.7,
-        44.1
+        44.1,
+        91.1
       ],
-      "est_daily_kwh": 1058,
-      "est_daily_cost": 158.76,
-      "est_daily_co2_kg": 222.3
+      "est_daily_kwh": 2186,
+      "est_daily_cost": 327.96,
+      "est_daily_co2_kg": 459.1
     },
     "mlk": {
       "name": "ML King, Eshleman & 2401 Bancroft",
-      "kw": 88.1,
+      "kw": 89.5,
       "status": "online",
-      "timestamp": "2026-12-09 05:45:00",
+      "timestamp": "2026-12-09 06:00:00",
       "mac": "001EC600222C",
       "meter": "1",
       "meters_configured": [
@@ -1375,10 +1381,9 @@
       ],
       "partial": false,
       "partial_runs": 0,
-      "predicted_kw": 78.7,
+      "predicted_kw": 85.0,
       "anomaly": null,
       "sparkline": [
-        88.6,
         63.6,
         59.3,
         59.3,
@@ -1401,17 +1406,18 @@
         64.7,
         56.9,
         85.4,
-        88.1
+        88.1,
+        89.5
       ],
-      "est_daily_kwh": 2114,
-      "est_daily_cost": 317.16,
-      "est_daily_co2_kg": 444.0
+      "est_daily_kwh": 2148,
+      "est_daily_cost": 322.2,
+      "est_daily_co2_kg": 451.1
     },
     "rsf": {
       "name": "Rec Sports Facility",
-      "kw": 118.0,
+      "kw": 120.0,
       "status": "online",
-      "timestamp": "2026-12-09 05:45:00",
+      "timestamp": "2026-12-09 06:00:00",
       "mac": "001EC6000CA0",
       "meter": "76",
       "meters_configured": [
@@ -1424,10 +1430,9 @@
       ],
       "partial": false,
       "partial_runs": 0,
-      "predicted_kw": 116.7,
+      "predicted_kw": 118.2,
       "anomaly": null,
       "sparkline": [
-        100.0,
         98.0,
         99.0,
         98.0,
@@ -1450,24 +1455,25 @@
         115.0,
         116.0,
         116.0,
-        118.0
+        118.0,
+        120.0
       ],
-      "est_daily_kwh": 2832,
-      "est_daily_cost": 424.8,
-      "est_daily_co2_kg": 594.7,
+      "est_daily_kwh": 2880,
+      "est_daily_cost": 432.0,
+      "est_daily_co2_kg": 604.8,
       "flow": {
         "water_gpm": 0.0,
         "steam_lb_hr": null,
         "condensate_gpm": 0.0,
         "irrigation_gpm": 0.0,
-        "ts": "2026-12-09 05:45:00"
+        "ts": "2026-12-09 06:00:00"
       }
     },
     "chavez": {
       "name": "Chavez Center",
-      "kw": 126.0,
+      "kw": 147.0,
       "status": "online",
-      "timestamp": "2026-12-09 05:45:02",
+      "timestamp": "2026-12-09 06:00:03",
       "mac": "001EC6000BB9",
       "meter": "76+77",
       "meters_configured": [
@@ -1481,10 +1487,14 @@
       ],
       "partial": false,
       "partial_runs": 0,
-      "predicted_kw": 100.8,
-      "anomaly": null,
+      "predicted_kw": 121.7,
+      "anomaly": {
+        "type": "high",
+        "current": 147.0,
+        "avg": 94.8,
+        "ratio": 1.55
+      },
       "sparkline": [
-        79.0,
         80.0,
         75.0,
         91.0,
@@ -1507,17 +1517,18 @@
         86.0,
         83.0,
         84.0,
-        126.0
+        126.0,
+        147.0
       ],
-      "est_daily_kwh": 3024,
-      "est_daily_cost": 453.6,
-      "est_daily_co2_kg": 635.0,
+      "est_daily_kwh": 3528,
+      "est_daily_cost": 529.2,
+      "est_daily_co2_kg": 740.9,
       "flow": {
-        "water_gpm": 0.5,
-        "steam_lb_hr": 721.28,
+        "water_gpm": 0.99,
+        "steam_lb_hr": 743.91,
         "condensate_gpm": null,
         "irrigation_gpm": null,
-        "ts": "2026-12-09 05:45:05"
+        "ts": "2026-12-09 06:00:01"
       }
     },
     "anthony": {
@@ -1571,9 +1582,9 @@
     },
     "sproul": {
       "name": "Sproul Hall",
-      "kw": 69.9,
+      "kw": 67.8,
       "status": "online",
-      "timestamp": "2026-12-09 05:45:00",
+      "timestamp": "2026-12-09 06:00:00",
       "mac": "001EC6000CAE",
       "meter": "76",
       "meters_configured": [
@@ -1586,10 +1597,9 @@
       ],
       "partial": false,
       "partial_runs": 0,
-      "predicted_kw": 69.1,
+      "predicted_kw": 68.5,
       "anomaly": null,
       "sparkline": [
-        71.3,
         68.8,
         74.1,
         72.2,
@@ -1612,24 +1622,25 @@
         69.1,
         71.1,
         66.7,
-        69.9
+        69.9,
+        67.8
       ],
-      "est_daily_kwh": 1678,
-      "est_daily_cost": 251.64,
-      "est_daily_co2_kg": 352.3,
+      "est_daily_kwh": 1627,
+      "est_daily_cost": 244.08,
+      "est_daily_co2_kg": 341.7,
       "flow": {
-        "water_gpm": 0.0,
+        "water_gpm": 6.73,
         "steam_lb_hr": null,
-        "condensate_gpm": 1.27,
+        "condensate_gpm": 1.0,
         "irrigation_gpm": null,
-        "ts": "2026-12-09 05:45:00"
+        "ts": "2026-12-09 06:00:00"
       }
     },
     "doe": {
       "name": "Doe Library",
-      "kw": 18.4,
+      "kw": 18.3,
       "status": "online",
-      "timestamp": "2026-12-09 05:45:00",
+      "timestamp": "2026-12-09 06:00:00",
       "mac": "001EC6000C54",
       "meter": "76+77",
       "meters_configured": [
@@ -1643,10 +1654,9 @@
       ],
       "partial": false,
       "partial_runs": 0,
-      "predicted_kw": 18.9,
+      "predicted_kw": 18.7,
       "anomaly": null,
       "sparkline": [
-        17.7,
         18.4,
         18.3,
         18.3,
@@ -1669,17 +1679,18 @@
         18.4,
         19.0,
         19.6,
-        18.4
+        18.4,
+        18.3
       ],
-      "est_daily_kwh": 442,
-      "est_daily_cost": 66.24,
-      "est_daily_co2_kg": 92.7,
+      "est_daily_kwh": 439,
+      "est_daily_cost": 65.88,
+      "est_daily_co2_kg": 92.2,
       "flow": {
         "water_gpm": 0.0,
         "steam_lb_hr": null,
-        "condensate_gpm": 3.4,
+        "condensate_gpm": 3.47,
         "irrigation_gpm": null,
-        "ts": "2026-12-09 05:45:01"
+        "ts": "2026-12-09 06:00:01"
       }
     },
     "moffitt": {
@@ -1708,7 +1719,7 @@
         "steam_lb_hr": null,
         "condensate_gpm": null,
         "irrigation_gpm": null,
-        "ts": "2026-12-09 05:45:00"
+        "ts": "2026-12-09 06:00:00"
       }
     },
     "uhall": {
@@ -1733,9 +1744,9 @@
     },
     "northgate": {
       "name": "North Gate Hall",
-      "kw": 5.2,
+      "kw": 5.3,
       "status": "online",
-      "timestamp": "2026-12-09 05:45:01",
+      "timestamp": "2026-12-09 06:00:01",
       "mac": "001EC6070132",
       "meter": "3",
       "meters_configured": [
@@ -1751,7 +1762,6 @@
       "predicted_kw": 5.2,
       "anomaly": null,
       "sparkline": [
-        6.0,
         6.1,
         6.1,
         5.9,
@@ -1774,24 +1784,25 @@
         5.2,
         5.2,
         5.2,
-        5.2
+        5.2,
+        5.3
       ],
-      "est_daily_kwh": 125,
-      "est_daily_cost": 18.72,
-      "est_daily_co2_kg": 26.2,
+      "est_daily_kwh": 127,
+      "est_daily_cost": 19.08,
+      "est_daily_co2_kg": 26.7,
       "flow": {
         "water_gpm": 0.0,
         "steam_lb_hr": null,
         "condensate_gpm": null,
         "irrigation_gpm": null,
-        "ts": "2026-12-09 05:45:00"
+        "ts": "2026-12-09 06:00:00"
       }
     },
     "donner": {
       "name": "Donner Laboratory",
-      "kw": 23.0,
+      "kw": 27.0,
       "status": "online",
-      "timestamp": "2026-12-09 05:45:00",
+      "timestamp": "2026-12-09 06:00:00",
       "mac": "001EC6000C24",
       "meter": "76",
       "meters_configured": [
@@ -1804,10 +1815,9 @@
       ],
       "partial": false,
       "partial_runs": 0,
-      "predicted_kw": 21.2,
+      "predicted_kw": 23.7,
       "anomaly": null,
       "sparkline": [
-        22.0,
         21.0,
         21.0,
         25.0,
@@ -1830,24 +1840,25 @@
         20.0,
         20.0,
         20.0,
-        23.0
+        23.0,
+        27.0
       ],
-      "est_daily_kwh": 552,
-      "est_daily_cost": 82.8,
-      "est_daily_co2_kg": 115.9,
+      "est_daily_kwh": 648,
+      "est_daily_cost": 97.2,
+      "est_daily_co2_kg": 136.1,
       "flow": {
         "water_gpm": 0.67,
         "steam_lb_hr": 0.0,
         "condensate_gpm": null,
         "irrigation_gpm": null,
-        "ts": "2026-12-09 05:45:00"
+        "ts": "2026-12-09 06:00:00"
       }
     },
     "bww": {
       "name": "Berkeley Way West",
-      "kw": 318.6,
+      "kw": 327.0,
       "status": "online",
-      "timestamp": "2026-12-09 05:45:01",
+      "timestamp": "2026-12-09 06:00:04",
       "mac": "001EC600282B",
       "meter": "76",
       "meters_configured": [
@@ -1860,15 +1871,14 @@
       ],
       "partial": false,
       "partial_runs": 0,
-      "predicted_kw": 241.8,
+      "predicted_kw": 291.7,
       "anomaly": {
         "type": "high",
-        "current": 318.6,
-        "avg": 154.9,
-        "ratio": 2.06
+        "current": 327.0,
+        "avg": 182.1,
+        "ratio": 1.8
       },
       "sparkline": [
-        152.9,
         149.5,
         151.4,
         119.6,
@@ -1891,24 +1901,25 @@
         105.6,
         115.6,
         269.0,
-        318.6
+        318.6,
+        327.0
       ],
-      "est_daily_kwh": 7646,
-      "est_daily_cost": 1146.96,
-      "est_daily_co2_kg": 1605.7,
+      "est_daily_kwh": 7848,
+      "est_daily_cost": 1177.2,
+      "est_daily_co2_kg": 1648.1,
       "flow": {
         "water_gpm": 0.0,
         "steam_lb_hr": null,
         "condensate_gpm": null,
         "irrigation_gpm": null,
-        "ts": "2026-12-09 05:45:02"
+        "ts": "2026-12-09 06:00:06"
       }
     },
     "mulford": {
       "name": "Mulford Hall",
       "kw": 36.0,
       "status": "online",
-      "timestamp": "2026-12-09 05:45:00",
+      "timestamp": "2026-12-09 06:00:00",
       "mac": "001EC6000CB2",
       "meter": "76",
       "meters_configured": [
@@ -1924,7 +1935,6 @@
       "predicted_kw": 36.0,
       "anomaly": null,
       "sparkline": [
-        35.0,
         35.0,
         35.0,
         34.0,
@@ -1947,6 +1957,7 @@
         35.0,
         38.0,
         35.0,
+        36.0,
         36.0
       ],
       "est_daily_kwh": 864,
@@ -1957,7 +1968,7 @@
         "steam_lb_hr": 16.0,
         "condensate_gpm": null,
         "irrigation_gpm": null,
-        "ts": "2026-12-09 05:45:00"
+        "ts": "2026-12-09 06:00:00"
       }
     }
   }
