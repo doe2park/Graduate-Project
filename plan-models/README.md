@@ -5,9 +5,12 @@ Hall, O'Brien Hall and the campus view on 8 Dec 2026, by the owner's decision.
 
 - One building: `plan-models/index.html?b=davis|mclaughlin|soda|hesse|obrien`
   (also opened from the campus map, "Open 3D plan model").
+- Floor-plan view: the "Plan" button, or `&plan=<level>` in the address, shows
+  one level from above with room labels (north up, walls cut 1.2 m above the
+  floor).
 - Campus view: `plan-models/index.html?view=campus`. All five buildings and
   Grimes stand on the same ground; double-click a building to open it. Grimes
-  opens its own BIM viewer (`grimes-bim-viewer.html`).
+  opens the walkable 29 Nov 2026 scan with the BIM overlay (`doe2park.github.io/grimes-walk/`).
 
 ## What the models are
 

@@ -103,6 +103,8 @@ input[type=range]{width:100%;accent-color:var(--cyan)}
 
 /* walk mode */
 [hidden]{display:none !important}
+.mode-btns{display:flex;gap:6px;margin:0 0 7px}
+.mode-btns .walk-btn{flex:1 1 0;width:auto;margin:0;min-width:0}
 .walk-btn{width:100%;margin:0 0 7px;padding:9px 10px;border:1px solid rgba(253,181,21,.55);background:rgba(253,181,21,.12);color:var(--gold);border-radius:6px;cursor:pointer;font:600 12.5px/1 var(--font);letter-spacing:.2px;transition:all .15s}
 .walk-btn:hover{background:rgba(253,181,21,.22);color:#ffd36b}
 .mini.walkrow{color:var(--gold);border-color:rgba(253,181,21,.4)}
@@ -121,6 +123,24 @@ input[type=range]{width:100%;accent-color:var(--cyan)}
 #walkHud .wh-help{font:10px/1.45 var(--mono);color:#8aa0c0}
 #walkHud .wh-note{font:9.5px/1.4 var(--mono);color:var(--amber)}
 body.walking #hint,body.walking #right{display:none !important}
+/* plan view (floor-plan drawing) */
+.walk-btn.plan-btn.on{background:rgba(34,211,238,.16);border-color:rgba(34,211,238,.6);color:var(--cyan)}
+#planHud{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);width:min(560px,calc(100% - 20px));z-index:40;background:rgba(8,12,24,.88);backdrop-filter:blur(12px);border:1px solid rgba(34,211,238,.4);border-radius:8px;padding:8px 10px;display:flex;flex-direction:column;gap:6px}
+#planHud .ph-row{display:flex;align-items:center;gap:6px;min-width:0}
+#planHud .tb-btn{padding:7px 10px}
+#planHud .tb-btn:disabled{opacity:.35;cursor:default}
+#planHud .tb-btn.exit{margin-left:auto;border-color:rgba(248,113,113,.5);color:#fca5a5}
+#planHud .tb-btn.exit:hover{background:rgba(248,113,113,.14);color:#fecaca}
+#planHud select{flex:0 1 auto;min-width:0;font:600 12px var(--mono);color:#e0e7f1;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);border-radius:5px;padding:6px 6px}
+#planHud .ph-help{font:10px/1.45 var(--mono);color:#8aa0c0}
+#planHud .ph-note{font:9.5px/1.4 var(--mono);color:var(--amber)}
+body.planning #hint,body.planning #attrib{display:none !important}
+body.planning #c{cursor:grab}
+#planLabels{position:absolute;inset:0;pointer-events:none;z-index:30;overflow:hidden}
+.plabel{position:absolute;left:0;top:0;text-align:center;white-space:nowrap;font:600 10.5px/1.2 var(--font);color:#242831;text-shadow:0 0 3px #f2eee3,0 0 3px #f2eee3,0 0 2px #f2eee3;pointer-events:none}
+.plabel b{display:block;font:700 10.5px/1.2 var(--mono)}
+.plabel.one span{display:none}
+.plabel span{display:block;font:500 9.5px/1.2 var(--font);color:#4b5160}
 body.walking #c{cursor:grab}
 
 
@@ -166,6 +186,10 @@ body:not(.campus) .conly{display:none !important}
   #hint{display:none}
   #attrib{max-width:calc(100% - 16px);font-size:8px}
   #walkHud{bottom:8px;padding:7px 8px}
+  #planHud{bottom:auto;top:8px;padding:7px 8px}
+  #planHud .ph-help{display:none}
+  #planHud .tb-btn{padding:7px 8px}
+  body.planning #right{top:auto;bottom:10px}
   #walkHud .wh-clip{margin-left:0}
   #switcher{overflow-x:auto;min-width:0;flex:1 1 auto;scrollbar-width:none}
   #switcher::-webkit-scrollbar{display:none}
@@ -206,7 +230,10 @@ body:not(.campus) .conly{display:none !important}
     </div>
     <div class="sec bonly">
       <div class="hdr"><span>Levels</span><span class="acts"><button class="mini" id="allFloors" type="button">Show all</button></span></div>
-      <button class="walk-btn" id="walkBtn" type="button" title="First-person walk through the soloed level (or L1)">Walk inside</button>
+      <div class="mode-btns">
+        <button class="walk-btn" id="walkBtn" type="button" title="First-person walk through the soloed level (or L1)">Walk inside</button>
+        <button class="walk-btn plan-btn" id="planBtn" type="button" title="Floor-plan drawing of the soloed level (or L1); Esc leaves it">Plan</button>
+      </div>
       <div id="floors"></div>
       <div class="note">Click a level label for solo; checkbox toggles one level.</div>
     </div>
@@ -250,6 +277,16 @@ body:not(.campus) .conly{display:none !important}
     <div id="hint">drag: orbit · right-drag: pan · wheel: zoom · click: select · Esc: clear</div>
     <div id="right"></div>
     <div id="attrib" hidden></div>
+    <div id="planHud" hidden>
+      <div class="ph-row">
+        <button class="tb-btn" id="phDown" type="button" title="Level below (PgDn)">Level down</button>
+        <select id="phLevel" aria-label="Level"></select>
+        <button class="tb-btn" id="phUp" type="button" title="Level above (PgUp)">Level up</button>
+        <button class="tb-btn exit" id="phExit" type="button" title="Leave plan view (Esc)">Exit plan</button>
+      </div>
+      <div class="ph-help">drag: pan · wheel / pinch: zoom · click a room: details · PgUp / PgDn: level · Esc: exit</div>
+      <div class="ph-note" id="planNote"></div>
+    </div>
     <div id="walkHud" hidden>
       <div class="wh-top"><span class="wh-floor" id="whFloor"></span><span class="wh-room" id="whRoom"></span></div>
       <div class="wh-btns">

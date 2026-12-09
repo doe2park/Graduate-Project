@@ -203,7 +203,7 @@ function getComposer() {
   composer.addPass(new OutputPass());
   return composer;
 }
-function aoActive() { return rs.ao && !isPhone && !aoFailed; }
+function aoActive() { return rs.ao && !isPhone && !aoFailed && !plan.on; }  // plan view: flat drawing, no ambient occlusion
 
 let needsRender = true;
 const requestRender = () => { needsRender = true; schedule(); };
@@ -217,6 +217,11 @@ let tween = null;
 const walk = { active: false, floor: null, x: 0, y: 0, z: 0, surfY: 0, yaw: 0, pitch: 0, noclip: false, keys: new Set(), shift: false,
   glide: null, lastT: null, saved: null, room: null, roomT: 0, ptr: null, ceiling: true };
 let walkBusy = false;
+// Plan view (floor-plan drawing of one level): own orthographic camera, the perspective camera and OrbitControls stay untouched while it is on.
+// Same reason as walk: frame() can run before the data has loaded, so the state lives up here.
+const planCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 300);
+const plan = { on: false, level: null, saved: null, cx: 0, cz: 0, half: 20, fitHalf: 20, cutY: 0, surfY: 0, ptrs: new Map(), pinch: null, labels: [], labelBox: null, drag: null };
+const activeCam = () => plan.on ? planCam : camera;
 function frame(t) {
   rafId = 0;
   if (tween) {
@@ -237,12 +242,13 @@ function frame(t) {
     const resting = !tween && !walkBusy && performance.now() - lastMotion > 140;
     if (aoActive() && resting) {
       try { getComposer().render(); }
-      catch (e) { aoFailed = true; console.warn('AO pass failed, falling back to the plain render:', e); renderer.render(scene, camera); }
+      catch (e) { aoFailed = true; console.warn('AO pass failed, falling back to the plain render:', e); renderer.render(scene, activeCam()); }
     } else {
-      renderer.render(scene, camera);
+      renderer.render(scene, activeCam());
       if (aoActive()) { clearTimeout(settleT); settleT = setTimeout(requestRender, 170); }  // draw the AO frame once the motion stops
     }
     if (afterRender) afterRender();
+    if (plan.on) placePlanLabels();
   }
   if (tween || walkBusy) schedule();  // keep going only while an animation or a held key / glide runs; otherwise the loop sleeps
 }
@@ -263,6 +269,7 @@ function resize() {
   if (composer) { composer.setPixelRatio(pixelRatio()); composer.setSize(w, hgt); }
   camera.aspect = w / hgt;
   camera.updateProjectionMatrix();
+  if (plan.on) planFrame(true);
   if (refitFn) refitFn();
   requestRender();
 }
@@ -271,7 +278,7 @@ addEventListener('resize', resize);
 resize();
 
 function flyTo(eye, target, fov, ms = 650) {
-  if (walk.active) return;  // the walk camera is driven by walkTick, not by orbit tweens
+  if (walk.active || plan.on) return;  // the walk camera is driven by walkTick, the plan camera by its own pan / zoom; no orbit tweens
   tween = { t0: performance.now(), dur: ms, p0: camera.position.clone(), p1: eye.clone(), c0: controls.target.clone(), c1: target.clone(), f0: camera.fov, f1: fov ?? null };
   schedule();
 }
@@ -1245,16 +1252,16 @@ function setTerrain(on) {
 // Surroundings on/off: automatic off in walk mode, with a single level soloed and with the shell hidden (exterior view only);
 // the previous setting returns afterwards. A manual toggle always wins.
 function updateContext() {
-  const want = walk.active || soloNow || !shellOn;
+  const want = walk.active || plan.on || soloNow || !shellOn;
   if (want && !ctx.autoOff) { ctx.autoOff = true; ctx.prev = ctx.on; ctx.on = false; }
   else if (!want && ctx.autoOff) { ctx.autoOff = false; ctx.on = ctx.prev; }
-  const vis = ctx.available && ctx.on;
+  const vis = ctx.available && ctx.on && !plan.on;  // plan view: never any surroundings, whatever the manual toggle says
   ctx.group.visible = vis;
   if (vis) startTiles();
   if (vis) {  // far ground plane under everything: below the lowest terrain when terrain is on
     ground.material.color.setHex(GROUND.far); ground.scale.setScalar(7.5); ground.visible = true;
     ground.position.y = terr.on ? terr.minY - 1 : groundY - 0.03;
-  } else { ground.material.color.setHex(0x1c2533); ground.scale.setScalar(1); ground.position.y = groundY - 0.03; ground.visible = shellOn; }
+  } else { ground.material.color.setHex(0x1c2533); ground.scale.setScalar(1); ground.position.y = groundY - 0.03; ground.visible = shellOn && !plan.on; }
   syncAttribution();
 }
 function setContext(on) {
@@ -1263,6 +1270,8 @@ function setContext(on) {
   applyVisibility();
 }
 function applyEnvironment() {
+  if (plan.on) { scene.background = PLAN_PAPER; scene.fog = null; renderer.toneMapping = THREE.NoToneMapping; return; }  // flat paper, unlit materials, no tone curve
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
   const outdoor = ctx.available && ctx.on && !walk.active;
   scene.background = outdoor ? skyBg : BG_DARK;
   scene.fog = outdoor ? FOG : null;
@@ -1329,6 +1338,7 @@ const OUTSIDE_SHELL = new Set(extMeta.outsideShell || []);
 let soloNow = false;
 const isSolo = () => floors.length > 1 && floors.filter(f => floorOn.get(f)).length === 1;
 function visibleRec(r) {
+  if (plan.on) return planVisible(r);
   if (!((r.floor == null || floorOn.get(r.floor) !== false) && classOn.get(r.cls) !== false && (!r.ext || shellOn))) return false;
   return !((MARKER_CLASSES.has(r.cls) || OUTSIDE_SHELL.has(r.id)) && shellOn && !soloNow && !walk.active);
 }
@@ -1373,10 +1383,11 @@ function syncControls() {
   $('shadowsOn').checked = rs.shadows;
 }
 function soloFloor(f) {
+  if (plan.on) return setPlanLevel(f);  // in plan view the level switch is the solo
   for (const g of floors) floorOn.set(g, g === f);
   applyVisibility();
 }
-function showAllFloors() { for (const g of floors) floorOn.set(g, true); applyVisibility(); }
+function showAllFloors() { if (plan.on) return; for (const g of floors) floorOn.set(g, true); applyVisibility(); }
 
 // ---- left panel: levels / layers --------------------------------------------------------------------------
 for (const f of [...floors].reverse()) {
@@ -1386,8 +1397,9 @@ for (const f of [...floors].reverse()) {
   lbl.addEventListener('click', () => soloFloor(f));
   const solo = h('button', { class: 'mini', type: 'button', text: 'solo', onclick: () => soloFloor(f) });
   const walkBtn = h('button', { class: 'mini walkrow', type: 'button', text: 'walk', title: 'Walk inside this level', onclick: () => enterWalk(f) });
+  const planBtn = h('button', { class: 'mini walkrow', type: 'button', text: 'plan', title: 'Floor-plan drawing of this level', onclick: () => enterPlan(f) });
   const row = h('div', { class: 'row floor' }, box, lbl, h('span', { class: 'elev', text: fmtM(floorElev.get(f)), title: 'Storey elevation relative to L1' }),
-    h('span', { class: 'n', text: String(floorCount.get(f) || 0) + ' el.', style: 'flex:1' }), solo, walkBtn);
+    h('span', { class: 'n', text: String(floorCount.get(f) || 0) + ' el.', style: 'flex:1' }), solo, walkBtn, planBtn);
   $('floors').append(row);
   floorRows.set(f, { row, box });
 }
@@ -1476,7 +1488,7 @@ function setAO(on) {
   requestRender();
   return rs.ao;
 }
-function setShadows(on) { rs.shadows = !!on; sun.castShadow = rs.shadows; shadowDirty(); syncControls(); }
+function setShadows(on) { rs.shadows = !!on; sun.castShadow = rs.shadows && !plan.on; shadowDirty(); syncControls(); }
 
 // ---- camera presets ---------------------------------------------------------------------------------------
 const presets = {};
@@ -1523,7 +1535,7 @@ function fitEye(dir, fov, aspect, margin = 0.92, pts = fitPts, centre = bbox0.ge
 let fitName = null;
 function applyPreset(name, instant) {
   const p = presets[name];
-  if (!p) return false;
+  if (!p || plan.on) return false;
   let eye, tgt;
   if (p.fitDir) { eye = fitEye(p.fitDir, p.fov, camera.aspect); tgt = centre.clone(); fitName = name; userMoved = false; }
   else { eye = new THREE.Vector3().fromArray(p.eye); tgt = new THREE.Vector3().fromArray(p.target); fitName = null; }
@@ -1532,7 +1544,7 @@ function applyPreset(name, instant) {
   else flyTo(eye, tgt, p.fov);
   return true;
 }
-refitFn = () => { if (fitName && !userMoved && !walk.active && !tween) { if (fitName === '@campus') campusFit(true); else applyPreset(fitName, true); } };
+refitFn = () => { if (fitName && !userMoved && !walk.active && !plan.on && !tween) { if (fitName === '@campus') campusFit(true); else applyPreset(fitName, true); } };
 for (const k of Object.keys(presets)) $('presets').append(h('button', { class: 'tb-btn', type: 'button', text: presetName[k] || k, title: presets[k].label, onclick: () => applyPreset(k) }));
 if (!camRestored) {
   camera.position.copy(centre).add(new THREE.Vector3(-0.7, 0.9, 0.9).multiplyScalar(span));
@@ -1693,7 +1705,8 @@ function select(id, opts = {}) {
   if (!elements[id] || !elementMeshes.has(id)) return false;
   clearSelection();
   const el = elements[id];
-  if (opts.reveal) {  // search / API: make sure the element is actually visible
+  if (opts.reveal && plan.on) { if (el.floor != null && el.floor !== plan.level) setPlanLevel(el.floor); }  // plan view: switch level only; the view keeps its own state
+  else if (opts.reveal) {  // search / API: make sure the element is actually visible
     if (el.floor != null) soloFloor(el.floor);
     classOn.set(el.class, true);
     if (EXTERIOR.has(el.class)) shellOn = true; else shellOn = false;
@@ -1708,9 +1721,11 @@ function select(id, opts = {}) {
   const bb = new THREE.Box3();
   for (const m of meshes) bb.expandByObject(m);
   hlBox = new THREE.Box3Helper(bb, 0xFDB515);
+  hlBox.visible = !plan.on;  // a 3D box makes no sense on a drawing: the room itself is tinted
   scene.add(hlBox);
   showCard(id);
-  if (opts.fly) {
+  if (opts.fly && plan.on) planPanTo(bb);
+  else if (opts.fly) {
     const c = bb.getCenter(new THREE.Vector3()), s = bb.getSize(new THREE.Vector3());
     const dist = Math.max(16, Math.max(s.x, s.y, s.z) * 2.5);
     const dir = camera.position.clone().sub(controls.target);
@@ -1736,11 +1751,11 @@ canvas.addEventListener('pointerup', e => {
 function pickAt(cx, cy) {
   const r = canvas.getBoundingClientRect();
   mouse.set((cx - r.left) / r.width * 2 - 1, -((cy - r.top) / r.height) * 2 + 1);
-  ray.setFromCamera(mouse, camera);
+  ray.setFromCamera(mouse, activeCam());
   const pool = records.filter(x => x.mesh.visible).map(x => x.mesh);
   if (ctx.group.visible) nbShells.group.traverse(o => { if (o.isMesh) pool.push(o); });  // modelled neighbours only block the ray
   const hits = ray.intersectObjects(pool, false);
-  const hit = hits.find(hh => !sectionOn || hh.object.userData.neighbourShell || hh.point.y <= clipPlane.constant);
+  const hit = hits.find(hh => plan.on ? hh.point.y <= plan.cutY : (!sectionOn || hh.object.userData.neighbourShell || hh.point.y <= clipPlane.constant));
   const bid = hit && buildingOfHit(hit);
   if (bid) { selectBuilding(bid); return '@' + bid; }  // a modelled neighbour (or, in the campus view, any building): building card
   if (!hit) { clearSelection(); return null; }
@@ -1788,7 +1803,7 @@ function renderResults() {
 }
 function pickResult(id) {
   if (walk.active) { walkToElement(id); $('q').blur(); if (innerWidth <= 820) document.body.classList.remove('panel-open'); return; }
-  select(id, { reveal: true, fly: true });
+  select(id, { reveal: true, fly: true });  // plan view: switches level and pans there (see select)
   $('q').blur();
   if (innerWidth <= 820) document.body.classList.remove('panel-open');
 }
@@ -2096,6 +2111,7 @@ function defaultWalkFloor() {
   return on.length === 1 ? on[0] : (floors.find(f => floorElev.get(f) === 0) ?? floors[0]);
 }
 function enterWalk(f) {
+  if (plan.on) { if (f == null) f = plan.level; exitPlan(); }  // Plan -> Walk: the plan view is closed (state restored) before the walk saves its own
   if (f == null) f = defaultWalkFloor();
   if (!floorElev.has(f)) return false;
   if (!walk.active) {
@@ -2204,6 +2220,316 @@ $('whDown').addEventListener('click', () => walkFloor(-1));
 $('whExit').addEventListener('click', exitWalk);
 $('whNoclip').addEventListener('change', () => { walk.noclip = $('whNoclip').checked; });
 $('whCeil').addEventListener('change', () => { walk.ceiling = $('whCeil').checked; updateCeiling(); });
+
+// ---- plan view (floor-plan drawing of one level) ----------------------------------------------------------------
+// One level at a time, seen like a drawing: orthographic camera straight down (model +x to the right, model +y = scene -z up the
+// screen), walls cut horizontally PLAN_CUT_M above the level's walking surface (same clipping-plane mechanism as the section cut: the
+// shared sectionPlanes array holds the cut while the view is on), flat unlit colours on paper, no tone curve, no AO, no shadows.
+// Everything outside the level (shell, roofs, other levels, surroundings, sky) is hidden through the usual visibility path. Interior
+// meshes are re-skinned with a handful of shared plan materials (originals put back on exit); crisp outlines for doors, glazing and
+// markers and fine room boundaries are small merged line sets built once per level from the same geometry; wall / column edges are the
+// existing edge lines. The perspective camera, OrbitControls and the walk cache are never touched, so leaving restores the view exactly.
+const PLAN_CUT_M = 1.2, PLAN_PAPER = new THREE.Color(0xf2eee3);
+const PLAN_CLASSES = new Set(INTERIOR_ORDER);  // room space circulation wall door glazing column stair elevator
+const PLAN_SLAB = new Set(['room', 'space', 'circulation']);
+const PLAN_OUTLINED = new Set(['door', 'glazing', 'stair', 'elevator']);
+const planPlane = new THREE.Plane(new THREE.Vector3(0, -1, 0), 0);  // keeps y <= cut height (same convention as the section cut)
+const planMat = (() => {
+  const mk = (color, off) => new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, clippingPlanes: sectionPlanes, polygonOffset: true, polygonOffsetFactor: off, polygonOffsetUnits: off });
+  // negative offsets pull a cut solid in front of the floor it stands on (its bottom cap lies in the floor plane); floors keep a tie-break order
+  return { wall: mk(0x1a1d25, -3), column: mk(0x1a1d25, -3), door: mk(0xe3cf9c, -2), glazing: mk(0x8fb6cf, -2), stair: mk(0xd5dbe6, -2), elevator: mk(0xe2d8c0, -2),
+    room: mk(0xfdfcf9, 2), space: mk(0xf8f6f0, 3), circulation: mk(0xf6f4ed, 3) };
+})();
+const planLineMat = new THREE.LineBasicMaterial({ color: 0x20242d, clippingPlanes: sectionPlanes });
+const planRoomLineMat = new THREE.LineBasicMaterial({ color: 0xb4afa1, clippingPlanes: sectionPlanes });
+const planGroup = new THREE.Group();
+planGroup.name = 'plan-lines';
+const planCache = new Map();  // level -> { box, surfY, cutY, rooms, lines }
+const planVisible = r => !r.ext && r.floor === plan.level && PLAN_CLASSES.has(r.cls) && classOn.get(r.cls) !== false;
+const normLevel = f => (f == null || f === true || f === '' ? null : floors.includes(f) ? f : floors.includes('L' + f) ? 'L' + f : null);
+const defaultPlanLevel = () => (isSolo() ? floors.find(f => floorOn.get(f)) : floors.includes('L1') ? 'L1' : floors[0]);  // soloed level, else main entrance level
+const _pa = new THREE.Vector3(), _pb = new THREE.Vector3(), _pc = new THREE.Vector3();
+function slabInfo(mesh) {  // label anchor, extent and area of a floor slab from its upward-facing triangles (world metres, x / z)
+  const g = mesh.geometry, p = g.attributes.position, idx = g.index, cnt = idx ? idx.count : p.count, tris = [];
+  let A = 0, cx = 0, cz = 0;
+  for (let i = 0; i < cnt; i += 3) {
+    _pa.fromBufferAttribute(p, idx ? idx.getX(i) : i).applyMatrix4(mesh.matrixWorld);
+    _pb.fromBufferAttribute(p, idx ? idx.getX(i + 1) : i + 1).applyMatrix4(mesh.matrixWorld);
+    _pc.fromBufferAttribute(p, idx ? idx.getX(i + 2) : i + 2).applyMatrix4(mesh.matrixWorld);
+    const cr = (_pb.x - _pa.x) * (_pc.z - _pa.z) - (_pb.z - _pa.z) * (_pc.x - _pa.x);  // y component of the face normal (x2 area)
+    if (Math.abs(cr) < 1e-9) continue;
+    const up = (_pb.z - _pa.z) * (_pc.x - _pa.x) - (_pb.x - _pa.x) * (_pc.z - _pa.z);
+    if (up <= 0) continue;  // keep the face that looks up (the other orientation is the slab bottom)
+    const a = Math.abs(cr) / 2, tx = (_pa.x + _pb.x + _pc.x) / 3, tz = (_pa.z + _pb.z + _pc.z) / 3;
+    tris.push([_pa.x, _pa.z, _pb.x, _pb.z, _pc.x, _pc.z, a, tx, tz]);
+    A += a; cx += a * tx; cz += a * tz;
+  }
+  if (!tris.length) return null;
+  cx /= A; cz /= A;
+  const inside = ([ax, az, bx, bz, qx, qz]) => {
+    const d1 = (cx - bx) * (az - bz) - (ax - bx) * (cz - bz), d2 = (cx - qx) * (bz - qz) - (bx - qx) * (cz - qz), d3 = (cx - ax) * (qz - az) - (qx - ax) * (cz - az);
+    return !((d1 < 0 || d2 < 0 || d3 < 0) && (d1 > 0 || d2 > 0 || d3 > 0));
+  };
+  if (!tris.some(inside)) {  // concave room: the centroid fell outside it, use the nearest triangle centre
+    let best = null, bd = Infinity;
+    for (const t of tris) { const d = Math.hypot(t[7] - cx, t[8] - cz); if (d < bd) { bd = d; best = t; } }
+    cx = best[7]; cz = best[8];
+  }
+  const bb = new THREE.Box3().setFromObject(mesh);
+  return { x: cx, z: cz, w: bb.max.x - bb.min.x, d: bb.max.z - bb.min.z, area: A };
+}
+function planInfo(f) {
+  let c = planCache.get(f);
+  if (c) return c;
+  const box = new THREE.Box3(), rooms = [];
+  for (const r of records) {
+    if (r.floor !== f || r.ext || !PLAN_CLASSES.has(r.cls)) continue;
+    box.expandByObject(r.mesh);
+    const el = elements[r.id];
+    if (PLAN_SLAB.has(r.cls) && el && (el.number != null || el.name != null)) {
+      const si = slabInfo(r.mesh);
+      if (si) rooms.push({ id: r.id, num: el.number != null ? String(el.number) : null, text: el.name || el.type || null, ...si });
+    }
+  }
+  rooms.sort((a, b) => b.area - a.area);  // big rooms claim their label first
+  const surfY = wc(f).surfY;
+  c = { box, surfY, cutY: surfY + PLAN_CUT_M, rooms, lines: null };
+  planCache.set(f, c);
+  return c;
+}
+function planLines(f) {  // outlines (doors, glazing, markers) and fine room boundaries of one level: merged segments from the same meshes
+  const info = planInfo(f);
+  if (info.lines) return info.lines;
+  const dark = [], light = [], tmp = new THREE.Vector3();
+  for (const r of records) {
+    if (r.floor !== f || r.ext) continue;
+    const out = PLAN_OUTLINED.has(r.cls), slab = PLAN_SLAB.has(r.cls);
+    if (!out && !slab) continue;
+    const eg = new THREE.EdgesGeometry(r.mesh.geometry, 35), p = eg.attributes.position;
+    let top = -Infinity;
+    for (let i = 0; i < p.count; i++) top = Math.max(top, tmp.fromBufferAttribute(p, i).applyMatrix4(r.mesh.matrixWorld).y);
+    for (let i = 0; i + 1 < p.count; i += 2) {
+      const a = tmp.fromBufferAttribute(p, i).applyMatrix4(r.mesh.matrixWorld).toArray(), b = tmp.fromBufferAttribute(p, i + 1).applyMatrix4(r.mesh.matrixWorld).toArray();
+      if (slab) { if (a[1] > top - 1e-3 && b[1] > top - 1e-3) light.push(...a, ...b); }  // top outline only
+      else if (r.cls === 'door' || !(a[1] === b[1] && a[1] > top - 1e-3)) dark.push(...a, ...b);
+    }
+    eg.dispose();
+  }
+  const mk = (arr, mat, order) => { const ln = new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(arr), 3)), mat); ln.frustumCulled = false; ln.matrixAutoUpdate = false; ln.renderOrder = order; ln.visible = false; planGroup.add(ln); return ln; };
+  info.lines = [mk(light, planRoomLineMat, 1), mk(dark, planLineMat, 3)];
+  return info.lines;
+}
+
+// camera: centre (cx, cz) and half height in metres; the drawing is axis-aligned, screen up = scene -z = model +y
+function planFrame() {
+  const w = pane.clientWidth, hgt = pane.clientHeight;
+  if (w < 2 || hgt < 2) return;
+  const asp = w / hgt;
+  planCam.left = -plan.half * asp; planCam.right = plan.half * asp; planCam.top = plan.half; planCam.bottom = -plan.half;
+  planCam.near = 0.1; planCam.far = 200;
+  planCam.up.set(0, 0, -1);
+  planCam.position.set(plan.cx, plan.surfY + 80, plan.cz);
+  planCam.lookAt(plan.cx, plan.surfY, plan.cz);
+  planCam.updateProjectionMatrix(); planCam.updateMatrixWorld();
+  requestRender();
+}
+function planClamp() {  // keep the drawing in reach: the centre stays within the level's extent plus a margin
+  const b = planInfo(plan.level).box, m = 0.3 * Math.max(b.max.x - b.min.x, b.max.z - b.min.z);
+  plan.cx = Math.min(b.max.x + m, Math.max(b.min.x - m, plan.cx)); plan.cz = Math.min(b.max.z + m, Math.max(b.min.z - m, plan.cz));
+  plan.half = Math.min(plan.fitHalf * 1.6, Math.max(1.5, plan.half));
+}
+function planFit() {  // whole level in the part of the pane the level switcher does not cover (bottom bar on desktop, top bar on phones)
+  const b = planInfo(plan.level).box, w = pane.clientWidth || 1000, hgt = pane.clientHeight || 700;
+  const hud = $('planHud').hidden ? 0 : $('planHud').offsetHeight + 16, top = hud && matchMedia('(max-width:820px)').matches ? hud : 0, availH = Math.max(120, hgt - hud);
+  const mpp = Math.max((b.max.z - b.min.z) / (availH * 0.94), (b.max.x - b.min.x) / (w * 0.94));
+  plan.half = plan.fitHalf = mpp * hgt / 2;
+  plan.cx = (b.min.x + b.max.x) / 2;
+  plan.cz = (b.min.z + b.max.z) / 2 - (top + availH / 2 - hgt / 2) * mpp;  // the level's centre sits in the middle of the free band
+  plan.surfY = planInfo(plan.level).surfY;
+  planFrame();
+}
+function planPanTo(bb) {  // bring an element into view: recentre when it is not well inside the frame
+  const c = bb.getCenter(new THREE.Vector3()), s = bb.getSize(new THREE.Vector3()), asp = pane.clientWidth / Math.max(1, pane.clientHeight);
+  if (Math.abs(c.x - plan.cx) > 0.7 * plan.half * asp || Math.abs(c.z - plan.cz) > 0.7 * plan.half) { plan.cx = c.x; plan.cz = c.z; }
+  plan.half = Math.max(Math.min(plan.half, plan.fitHalf), Math.max(s.z, s.x / asp) * 0.8);
+  planClamp(); planFrame();
+}
+function planZoomAt(factor, px, py) {  // zoom around a pane pixel: the point under it stays put
+  const w = pane.clientWidth, hgt = pane.clientHeight, mpp = 2 * plan.half / hgt, wx = plan.cx + (px - w / 2) * mpp, wz = plan.cz + (py - hgt / 2) * mpp;
+  plan.half *= factor;
+  planClamp();
+  const m2 = 2 * plan.half / hgt;
+  plan.cx = wx - (px - w / 2) * m2; plan.cz = wz - (py - hgt / 2) * m2;
+  planClamp(); planFrame();
+}
+function planPanBy(dx, dy) {  // drag by pixels: the drawing follows the pointer
+  const mpp = 2 * plan.half / pane.clientHeight;
+  plan.cx -= dx * mpp; plan.cz -= dy * mpp;
+  planClamp(); planFrame();
+}
+
+// room labels: number and name (or type) at the room's anchor; shown only where they fit the room and do not overlap a bigger room's label
+const planFont = '600 10.5px Inter, system-ui, sans-serif';
+const planMeasure = (() => { const g = document.createElement('canvas').getContext('2d'); return t => { g.font = planFont; return g.measureText(t).width; }; })();
+function buildPlanLabels() {
+  const box = plan.labelBox;
+  box.replaceChildren();
+  plan.labels = [];
+  for (const r of planInfo(plan.level).rooms) {
+    const l1 = r.num || r.text || '', l2 = r.num && r.text ? r.text : '';
+    const el = h('div', { class: 'plabel' }, h('b', { text: l1 }), l2 ? h('span', { text: l2 }) : null);
+    el.style.display = 'none';
+    box.append(el);
+    plan.labels.push({ el, r, w1: planMeasure(l1) + 4, w2: Math.max(planMeasure(l1), l2 ? planMeasure(l2) : 0) + 4, two: !!l2, shown: 0, key: '' });
+  }
+}
+const PLABEL_H1 = 14, PLABEL_H2 = 26;
+function placePlanLabels() {
+  const w = pane.clientWidth, hgt = pane.clientHeight, mpp = 2 * plan.half / hgt, placed = [];
+  let shown = 0;
+  for (const L of plan.labels) {
+    const r = L.r, x = w / 2 + (r.x - plan.cx) / mpp, y = hgt / 2 + (r.z - plan.cz) / mpp, rw = r.w / mpp, rd = r.d / mpp;
+    let tier = 0;
+    if (x > -20 && x < w + 20 && y > -20 && y < hgt + 20) {
+      const free = (tw, th) => { const x0 = x - tw / 2 - 1, y0 = y - th / 2 - 1; return !placed.some(p => x0 < p.x1 && x0 + tw + 2 > p.x0 && y0 < p.y1 && y0 + th + 2 > p.y0); };
+      if (L.two && rw >= L.w2 * 0.9 && rd >= PLABEL_H2 && free(L.w2, PLABEL_H2)) tier = 2;
+      else if (rw >= L.w1 * 0.9 && rd >= PLABEL_H1 + 2 && free(L.w1, PLABEL_H1)) tier = 1;
+    }
+    if (tier) { const tw = tier === 2 ? L.w2 : L.w1, th = tier === 2 ? PLABEL_H2 : PLABEL_H1; placed.push({ x0: x - tw / 2 - 1, x1: x + tw / 2 + 1, y0: y - th / 2 - 1, y1: y + th / 2 + 1 }); shown++; }
+    const key = tier + ':' + x.toFixed(0) + ',' + y.toFixed(0);
+    if (key === L.key) continue;
+    L.key = key; L.shown = tier;
+    L.el.style.display = tier ? '' : 'none';
+    if (tier) { L.el.style.transform = `translate(${(x - 0).toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -50%)`; L.el.classList.toggle('one', tier === 1); }
+  }
+  plan.labelsShown = shown;
+}
+
+// level switch, enter, exit
+function planSync() {
+  const i = floors.indexOf(plan.level);
+  $('phLevel').value = plan.level;
+  $('phDown').disabled = i <= 0; $('phUp').disabled = i >= floors.length - 1;
+  $('planNote').textContent = 'Walls cut ' + PLAN_CUT_M + ' m above the floor · ' + heightsText();
+  $('planBtn').textContent = plan.on ? 'Exit plan' : 'Plan';
+  $('planBtn').classList.toggle('on', plan.on);
+}
+function setPlanLevel(f) {
+  f = normLevel(f);
+  if (!plan.on || f == null) return false;
+  clearSelection();
+  plan.level = f;
+  for (const g of floors) floorOn.set(g, g === f);  // the panel shows the level as soloed; the saved state comes back on exit
+  const info = planInfo(f);
+  plan.cutY = info.cutY; planPlane.constant = info.cutY;
+  for (const ln of planGroup.children) ln.visible = false;
+  for (const ln of planLines(f)) ln.visible = true;
+  buildPlanLabels();
+  planFit();
+  applyVisibility();
+  planSync();
+  placePlanLabels();
+  return true;
+}
+function enterPlan(f) {
+  if (campusMode) return false;
+  f = normLevel(f);
+  if (walk.active) { if (f == null) f = walk.floor; exitWalk(); }  // Walk -> Plan: walk state is put back first, then the plan starts from it
+  if (f == null) f = plan.on ? plan.level : defaultPlanLevel();
+  if (f == null || !floorElev.has(f)) return false;
+  if (!plan.on) {
+    clearSelection();
+    tween = null;
+    const mats = new Map();
+    for (const r of records) {
+      if (r.ext || !PLAN_CLASSES.has(r.cls)) continue;
+      mats.set(r.mesh, r.mesh.material);
+      r.mesh.material = planMat[r.cls];
+    }
+    plan.saved = { floorOn: new Map(floorOn), shellOn, sections: sectionPlanes.slice(), controlsOn: controls.enabled, mats };
+    for (const m of Object.values(planMat)) m.needsUpdate = true;
+    sectionPlanes.length = 0; sectionPlanes.push(planPlane);
+    shellOn = false;
+    controls.enabled = false;
+    sun.castShadow = false;
+    scene.add(planGroup);
+    plan.on = true;
+    $('sectionOn').disabled = true; $('sectionY').disabled = true;
+    document.body.classList.add('planning');
+    document.body.classList.remove('panel-open');
+    $('planHud').hidden = false; plan.labelBox.hidden = false;
+  }
+  setPlanLevel(f);
+  return { level: f, cutY: plan.cutY };
+}
+function exitPlan() {
+  if (!plan.on) return false;
+  const s = plan.saved;
+  clearSelection();
+  plan.on = false; plan.saved = null; plan.ptrs.clear(); plan.pinch = null; plan.drag = null; plan.labels = []; plan.labelBox.replaceChildren();
+  for (const [mesh, mat] of s.mats) mesh.material = mat;
+  sectionPlanes.length = 0; sectionPlanes.push(...s.sections);
+  for (const [g, on] of s.floorOn) floorOn.set(g, on);
+  shellOn = s.shellOn;
+  controls.enabled = s.controlsOn;
+  sun.castShadow = rs.shadows;
+  scene.remove(planGroup);
+  $('sectionOn').disabled = false; $('sectionY').disabled = !sectionOn;
+  document.body.classList.remove('planning');
+  $('planHud').hidden = true; plan.labelBox.hidden = true;
+  applyVisibility();  // surroundings, environment, edges, shadows and the panel controls follow the restored state
+  planSync();
+  requestRender();
+  return true;
+}
+
+// plan UI: pointer (drag = pan, two fingers = pan + zoom, wheel = zoom), keyboard, HUD buttons
+plan.labelBox = h('div', { id: 'planLabels', hidden: true });
+pane.append(plan.labelBox);
+for (const f of floors) $('phLevel').append(h('option', { value: f, text: f + ' · ' + fmtM(floorElev.get(f)) }));
+canvas.addEventListener('pointerdown', e => {
+  if (!plan.on || (e.pointerType === 'mouse' && e.button !== 0)) return;
+  plan.ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* synthetic pointer ids cannot be captured */ }
+  if (plan.ptrs.size >= 2) { down = null; const [a, b] = [...plan.ptrs.values()]; plan.pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 }; }
+});
+canvas.addEventListener('pointermove', e => {
+  const p = plan.ptrs.get(e.pointerId);
+  if (!plan.on || !p) return;
+  const r = canvas.getBoundingClientRect();
+  if (plan.ptrs.size >= 2 && plan.pinch) {
+    p.x = e.clientX; p.y = e.clientY;
+    const [a, b] = [...plan.ptrs.values()], d = Math.hypot(a.x - b.x, a.y - b.y), mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+    planPanBy(mx - plan.pinch.mx, my - plan.pinch.my);
+    if (d > 4 && plan.pinch.d > 4) planZoomAt(plan.pinch.d / d, mx - r.left, my - r.top);
+    plan.pinch.d = d; plan.pinch.mx = mx; plan.pinch.my = my;
+    return;
+  }
+  const dx = e.clientX - p.x, dy = e.clientY - p.y;
+  p.x = e.clientX; p.y = e.clientY;
+  if (dx || dy) planPanBy(dx, dy);  // a click (no move) is left to the picking handler
+});
+const planEnd = e => { plan.ptrs.delete(e.pointerId); if (plan.ptrs.size < 2) plan.pinch = null; };
+canvas.addEventListener('pointerup', planEnd);
+canvas.addEventListener('pointercancel', planEnd);
+canvas.addEventListener('wheel', e => {
+  if (!plan.on) return;
+  e.preventDefault();
+  const r = canvas.getBoundingClientRect(), dy = e.deltaY * (e.deltaMode === 1 ? 16 : 1);
+  planZoomAt(Math.exp(dy * (e.ctrlKey ? 0.01 : 0.0015)), e.clientX - r.left, e.clientY - r.top);
+}, { passive: false });
+addEventListener('keydown', e => {
+  if (!plan.on) return;
+  if (e.key === 'Escape') { if (!typing(e.target)) exitPlan(); return; }
+  if (typing(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.code === 'PageUp') { e.preventDefault(); setPlanLevel(floors[floors.indexOf(plan.level) + 1]); }
+  else if (e.code === 'PageDown') { e.preventDefault(); setPlanLevel(floors[floors.indexOf(plan.level) - 1]); }
+});
+$('planBtn').addEventListener('click', () => { if (plan.on) exitPlan(); else enterPlan(walk.active ? walk.floor : undefined); });
+$('phUp').addEventListener('click', () => setPlanLevel(floors[floors.indexOf(plan.level) + 1]));
+$('phDown').addEventListener('click', () => setPlanLevel(floors[floors.indexOf(plan.level) - 1]));
+$('phLevel').addEventListener('change', () => setPlanLevel($('phLevel').value));
+$('phExit').addEventListener('click', exitPlan);
 
 // ---- buildings as objects: campus view, modelled neighbours, switching ------------------------------------------
 // Every registry building other than this page's own model is a view-only shell (loadNeighbourShells). Clicking / tapping one
@@ -2315,7 +2641,7 @@ function flyToBuilding(id) {
 const tip = $('hoverTip');
 let hoverPending = null;
 function hoverAt(cx, cy) {
-  if (walk.active) return null;
+  if (walk.active || plan.on) return null;
   const r = canvas.getBoundingClientRect();
   mouse.set((cx - r.left) / r.width * 2 - 1, -((cy - r.top) / r.height) * 2 + 1);
   ray.setFromCamera(mouse, camera);
@@ -2339,7 +2665,7 @@ function setHover(id, x, y) {
 }
 if (canHover) {
   canvas.addEventListener('pointermove', e => {
-    if (e.pointerType !== 'mouse' || e.buttons || walk.active) { if (bsel.hover) setHover(null); return; }
+    if (e.pointerType !== 'mouse' || e.buttons || walk.active || plan.on) { if (bsel.hover) setHover(null); return; }
     const first = !hoverPending;
     hoverPending = [e.clientX, e.clientY];
     if (first) setTimeout(() => { const p = hoverPending; hoverPending = null; if (p) hoverAt(p[0], p[1]); }, 50);
@@ -2347,7 +2673,7 @@ if (canHover) {
   canvas.addEventListener('pointerleave', () => { hoverPending = null; setHover(null); });
 }
 canvas.addEventListener('dblclick', e => {
-  if (walk.active) return;
+  if (walk.active || plan.on) return;
   const id = hoverAt(e.clientX, e.clientY);
   if (id && id !== (campusMode ? null : entry.id)) openBuilding(id);
 });
@@ -2439,6 +2765,7 @@ function renderCampusList() {
 
 // ---- switching pages ----------------------------------------------------------------------------------------
 function snapshotJpeg() {  // the current view without tints / labels, downscaled, as a data URL (null when it fails)
+  if (plan.on) return null;  // a plan drawing is not the orbit view the next page continues from
   try {
     const keep = [bsel.hover, bsel.id];
     bsel.hover = null; bsel.id = null; applyTints();
@@ -2509,7 +2836,7 @@ $('switcher').addEventListener('click', e => {
   if (id === '@campus') { if (!campusMode) go(targetUrl('@campus', { fit: true }), true); else campusFit(false); return; }
   const b = regById.get(id);
   if (b.external) { if (shellRec(id)) selectBuilding(id, { fly: true }); else go(targetUrl('@campus') + '&sel=' + encodeURIComponent(id), true); return; }
-  if (!campusMode && id === entry.id) { if (!walk.active) applyPreset(presets['photo-2'] ? 'photo-2' : 'top'); return; }
+  if (!campusMode && id === entry.id) { if (!walk.active && !plan.on) applyPreset(presets['photo-2'] ? 'photo-2' : 'top'); return; }
   go(targetUrl(id, { fit: true }), true);
 });
 let saveT = 0;
@@ -2601,6 +2928,7 @@ if (!campusMode) {
   const wp = params.get('walk');  // ?walk=L3 opens straight into walk mode on that level
   const wf = wp == null ? null : floors.includes(wp) ? wp : floors.includes('L' + wp) ? 'L' + wp : null;
   if (wf) enterWalk(wf);
+  else if (params.has('plan')) enterPlan(normLevel(params.get('plan')) ?? undefined);  // ?plan=L2 (or ?plan=2, ?plan=1: soloed / main level) opens the drawing
 }
 settleHandoff();
 
@@ -2626,16 +2954,17 @@ window.viewerState = {
   get shell() { return shellOn; },
   get context() { return { on: ctx.available && ctx.on, available: ctx.available, terrain: terr.available && terr.on, terrainAvailable: terr.available, terrainY0: terr.available ? terr.y0 : null, tilesLoaded: ctx.tilesLoaded, tilesTotal: ctx.tilesTotal, tilesFailed: ctx.tilesFailed, groundStyle: ctx.groundStyle, groundDrawn: drawing(), trees: ctx.trees || 0, neighbours: ctx.neighbours, autoOff: ctx.autoOff }; },
   get render() { return { ao: aoActive(), edges: rs.edges, shadows: rs.shadows, phone: isPhone, edgesReady }; },
-  get _debug() { return { gltfScene: gltf.scene, scene, camera, controls, nbShells, renderer, ctx, imgU, terr, terrSurf, terrRaw, ground, THREE, sun, skyTex, get composer() { return composer; }, get gtao() { return gtao; }, requestRender }; },
+  get _debug() { return { gltfScene: gltf.scene, scene, camera, planCam, controls, nbShells, renderer, ctx, imgU, terr, terrSurf, terrRaw, ground, THREE, sun, skyTex, get composer() { return composer; }, get gtao() { return gtao; }, requestRender }; },
   get readyAtMs() { return readyAtMs; },
   get neighbourShells() { return nbShells.list.map(s => ({ id: s.id, status: s.status, distM: s.distM, dyM: s.dyM, meshes: s.meshes || 0, ms: s.ms, atMs: s.atMs, rotDeg: s.rotDeg, offset: s.offset, hides: s.hides })); },
   get section() { return sectionOn ? clipPlane.constant : null; },
   get glbMB() { return +fmtMB(glbBytes); },
   get chip() { return $('statusChip').textContent; },
+  get plan() { return { on: plan.on, level: plan.on ? plan.level : null, cutY: plan.on ? plan.cutY : null, cutM: PLAN_CUT_M, view: plan.on ? { cx: plan.cx, cz: plan.cz, half: plan.half, fitHalf: plan.fitHalf } : null, labels: plan.labels.length, labelsShown: plan.on ? (plan.labelsShown || 0) : 0 }; },
   get walk() { return { active: walk.active, floor: walk.active ? walk.floor : null, pos: [walk.x, walk.y, walk.z], yaw: walk.yaw, room: walk.room }; },
   api: { select: id => select(id, { reveal: true, fly: true }), soloFloor, showAllFloors, search: q => search(q).map(r => r.id), pickAt, applyPreset, clearSelection,
     setClassOn: (c, on) => { classOn.set(c, on); applyVisibility(); }, setShell: on => { shellOn = on; applyVisibility(); },
-    setContext, setTerrain, setGroundStyle, setEdges, setAO, setShadows, enterWalk, exitWalk, walkTo, walkStep, walkFloor, walkTap,
+    setContext, setTerrain, setGroundStyle, setEdges, setAO, setShadows, enterWalk, exitWalk, enterPlan, exitPlan, setPlanLevel, walkTo, walkStep, walkFloor, walkTap,
     selectBuilding, clearBuilding, openBuilding, hoverAt, campusFit, targetUrl, flyToBuilding,
     buildingScreenPos: id => { const bb = buildingBox(id); if (!bb) return null; const c = bb.getCenter(new THREE.Vector3()); c.y = bb.min.y + 0.6 * (bb.max.y - bb.min.y); c.project(camera); const r = canvas.getBoundingClientRect(); return c.z < 1 ? [r.left + (c.x + 1) / 2 * r.width, r.top + (1 - c.y) / 2 * r.height] : null; }, walkLook: (yaw, pitch) => { walk.yaw = yaw; walk.pitch = pitch ?? walk.pitch; applyWalkCamera(); requestRender(); } }
 };
