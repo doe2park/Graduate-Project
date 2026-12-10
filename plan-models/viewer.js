@@ -205,6 +205,7 @@ let composer = null, gtao = null, aoFailed = false;
 const noAO = [];  // translucent / helper objects that must not enter the AO normal-depth pass
 let aoHide = null;  // optional hook: leaves objects out of the AO normal-depth pass (the lidar trees now stay out of it always, via noAO)
 let aoExtra = null;  // (renderer, target): draws extra objects into the AO normal-depth target after the override pass (see getComposer)
+let aoTrees = null;  // (renderer, target): the lidar trees, drawn into the same target with their own instanced normal materials
 function getComposer() {
   if (composer) return composer;
   const w = Math.max(2, pane.clientWidth), hgt = Math.max(2, pane.clientHeight);
@@ -226,7 +227,7 @@ function getComposer() {
   // the normal / depth pass draws every mesh with one override material, which has no clipping planes: objects that are clipped per mesh
   // (Look inside: the storey bands of the facade) are left out of it and drawn here afterwards, each with its own clipped normal material
   const ro = gtao.renderOverride.bind(gtao);
-  gtao.renderOverride = (r, mat, rt, cc, ca) => { ro(r, mat, rt, cc, ca); if (mat === gtao.normalMaterial && aoExtra) aoExtra(r, rt); };
+  gtao.renderOverride = (r, mat, rt, cc, ca) => { ro(r, mat, rt, cc, ca); if (mat === gtao.normalMaterial) { if (aoExtra) aoExtra(r, rt); if (aoTrees) aoTrees(r, rt); } };
   composer.addPass(gtao);
   composer.addPass(new OutputPass());
   return composer;
@@ -809,8 +810,8 @@ function tileGeometry(t) {  // one imagery tile as a grid draped on the terrain 
 //   far  one 1040 m patch, 1 px/m
 // Phones render at 0.6 x the resolution. Patches carry a few metres of padding so mip levels and edges show no seams, and a coarser
 // patch is skipped where the finer level covers it completely. Fixed around the building: no re-rendering while the camera moves.
-const GP = { base: '#e6e1d8', paving: '#ece7dd', parking: '#d9d5ce', grass: '#cfdcb8', garden: '#c8dab2', pitch: '#c0d8ac', wood: '#a8c398', scrub: '#bccfa4',
-  sand: '#eadfc6', water: '#a9c4d9', building: '#d6d0c6', buildingEdge: '#c3bcb0', road: '#cdcbca', roadEdge: '#b8b5b2', path: '#f3efe6', pathEdge: '#ddd7cb',
+const GP = { base: '#e6e1d8', paving: '#ece7dd', parking: '#c2bfba', grass: '#cfdcb8', garden: '#c8dab2', pitch: '#c0d8ac', wood: '#a8c398', scrub: '#bccfa4',
+  sand: '#eadfc6', water: '#a9c4d9', building: '#d6d0c6', buildingEdge: '#c3bcb0', road: '#b6b5b3', roadEdge: '#aba79f', curb: '#e6e3dc', path: '#f3efe6', pathEdge: '#ddd7cb',
   steps: '#e6dfd2', cycleway: '#eadfce', track: '#e1d7c3', waterway: '#a9c4d9' };
 // campus_detail.py ground: the same calm palette, extended to its kinds (file order is the drawing order). Lawns and woods stay soft greens,
 // hard surfaces warm greys, water a muted blue; sports surfaces a shade stronger so pitches and courts read, the running track a dull clay.
@@ -900,7 +901,9 @@ function renderPatch(P) {
   for (const cls of ['track', 'cycleway', 'path', 'steps', 'footway', 'pedestrian']) pathLayer(cls, GP[cls] || GP.path, GP.pathEdge);
   // roads: all casings (subtle edge line), then all fills, by class so the bigger road wins at junctions; bridges last
   const roads = (g.roads || []).filter(e => hit(e.bb)).sort((x, y) => (x.b || 0) - (y.b || 0) || ROAD_ORDER.indexOf(x.c) - ROAD_ORDER.indexOf(y.c));
-  for (const pass of [0, 1]) for (const e of roads) { c.beginPath(); trace(e.p); c.lineWidth = pass ? e.w : e.w + 0.55; c.strokeStyle = pass ? GP.road : GP.roadEdge; c.stroke(); }
+  for (const pass of [0, 1, 2]) for (const e of roads) {  // gutter line, light curb, asphalt (all casings first: junctions merge)
+    c.beginPath(); trace(e.p); c.lineWidth = pass === 2 ? e.w : pass === 1 ? e.w + 0.5 : e.w + 0.8; c.strokeStyle = pass === 2 ? GP.road : pass === 1 ? GP.curb : GP.roadEdge; c.stroke();
+  }
   czDrawPatch(c, hit, trace, k);
   return cv;
 }
@@ -920,7 +923,9 @@ function renderDetailLines(c, g, hit, trace) {  // campus_detail.py lines over t
   for (const e of paths) if (e.c === 'steps') { c.setLineDash([0.12, 0.33]); c.beginPath(); trace(e.p); c.lineWidth = e.w * 0.86; c.strokeStyle = GPD.treads; c.stroke(); }
   c.setLineDash([]); c.lineCap = 'round';
   const roads = (g.roads || []).filter(e => hit(e.bb)).sort((x, y) => (x.b || 0) - (y.b || 0) || ROAD_ORDER.indexOf(x.c) - ROAD_ORDER.indexOf(y.c));
-  for (const pass of [0, 1]) for (const e of roads) { c.beginPath(); trace(e.p); c.lineWidth = pass ? e.w : e.w + 0.55; c.strokeStyle = pass ? GP.road : GP.roadEdge; c.stroke(); }
+  for (const pass of [0, 1, 2]) for (const e of roads) {  // gutter line, light curb, asphalt (all casings first: junctions merge)
+    c.beginPath(); trace(e.p); c.lineWidth = pass === 2 ? e.w : pass === 1 ? e.w + 0.5 : e.w + 0.8; c.strokeStyle = pass === 2 ? GP.road : pass === 1 ? GP.curb : GP.roadEdge; c.stroke();
+  }
   for (const e of g.barriers || []) if (hit(e.bb)) { const [col, wd] = BARRIER_STYLE[e.c] || ['#9a968f', 0.15]; c.beginPath(); trace(e.p); c.lineWidth = wd; c.strokeStyle = col; c.stroke(); }
   const T = c.getTransform(), x0 = -T.e / T.a, z0 = -T.f / T.d, x1 = x0 + c.canvas.width / T.a, z1 = z0 + c.canvas.height / T.d;
   for (const [kind, col, r] of POINT_STYLE) {
@@ -932,19 +937,148 @@ function renderDetailLines(c, g, hit, trace) {  // campus_detail.py lines over t
 }
 // hillshade: the draped terrain normal against a fixed soft light, mild strength; flat ground stays exactly the palette colour
 const SHADE_L = [-0.45, 0.78, -0.4];
+// ---- ground shading masks ---------------------------------------------------------------------------------------------------------
+// Read by the ground materials (Map patches, Photo tiles) in world x / z. uHill: hillshade on the terrain grid, from the 3DEP bare earth
+// smoothed over ~3 m (hills read; lidar bumps do not blotch the paving). uGM: 2048 px (phones 1024) over the terrain square, built with
+// the trees' clearance raster: R = contact shade beside the buildings as drawn (cells standing > 1.2 m above the ground, blurred narrow +
+// wide), G = soil / shade under the fitted tree crowns. Until they exist (and with terrain off) the shader sees neutral values.
+const gmU = { uGM: { value: null }, uGMBox: { value: new THREE.Vector4(0, 0, 1, 1) }, uHill: { value: null }, uHillBox: { value: new THREE.Vector4(0, 0, 1, 1) }, uGMOn: { value: new THREE.Vector3(0, 0, 0) } };
+let gmSoilOn = () => false;  // the lidar trees are shown (set by the tree code)
+const gm = { hill: false, mask: false, gen: 0, ms: {} };
+{
+  const a = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1); a.needsUpdate = true; gmU.uGM.value = a;
+  const b = new THREE.DataTexture(new Uint8Array([153, 0, 0, 255]), 1, 1); b.needsUpdate = true; gmU.uHill.value = b;
+}
+const GM_GLSL = `uniform sampler2D uGM, uHill; uniform vec4 uGMBox, uHillBox; uniform vec3 uGMOn; varying vec3 vGW;
+vec3 gmSample() {  // x: contact shade, y: soil under crowns, z: hillshade factor (1 = flat)
+  vec2 a = (vGW.xz - uGMBox.xy) * uGMBox.zw, h = (vGW.xz - uHillBox.xy) * uHillBox.zw;
+  vec2 m = texture2D(uGM, clamp(a, 0.0, 1.0)).rg * step(0.0, a.x) * step(a.x, 1.0) * step(0.0, a.y) * step(a.y, 1.0);
+  return vec3(m.x * uGMOn.x, m.y * uGMOn.y, mix(1.0, 0.4 + texture2D(uHill, clamp(h, 0.0, 1.0)).r, uGMOn.z));
+}
+float gmHash(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+float gmNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(gmHash(i), gmHash(i + vec2(1.0, 0.0)), f.x), mix(gmHash(i + vec2(0.0, 1.0)), gmHash(i + vec2(1.0, 1.0)), f.x), f.y); }`;
+function gmSync() {
+  gmU.uGMOn.value.set(terr.on && gm.mask ? 1 : 0, terr.on && gm.mask && gmSoilOn() ? 1 : 0, terr.on && gm.hill ? 1 : 0);
+}
+function gmHill() {  // once, when the first ground material is made with the terrain loaded
+  if (gm.hill || !terr.available || !terr.h) return;
+  const t0 = performance.now(), nx = terr.nx, nz = terr.nz, sp = terr.sp;
+  let a = Float32Array.from(terr.h), b = new Float32Array(nx * nz);
+  const K = [1, 4, 6, 4, 1];
+  for (let pass = 0; pass < 2; pass++) for (const horiz of [true, false]) {  // binomial 5-tap, twice per axis (sigma ~1.4 cells)
+    for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+      let s = 0, w = 0;
+      for (let k = -2; k <= 2; k++) { const ii = horiz ? i + k : i, jj = horiz ? j : j + k; if (ii < 0 || jj < 0 || ii >= nx || jj >= nz) continue; s += a[jj * nx + ii] * K[k + 2]; w += K[k + 2]; }
+      b[j * nx + i] = s / w;
+    }
+    [a, b] = [b, a];
+  }
+  const L = new THREE.Vector3(...SHADE_L).normalize(), d = new Uint8Array(nx * nz);
+  for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+    const dx = (a[j * nx + Math.min(nx - 1, i + 1)] - a[j * nx + Math.max(0, i - 1)]) / (2 * sp), dz = (a[Math.min(nz - 1, j + 1) * nx + i] - a[Math.max(0, j - 1) * nx + i]) / (2 * sp);
+    const l = Math.hypot(dx, 1, dz), shade = (-dx * L.x + L.y - dz * L.z) / l / L.y;
+    d[j * nx + i] = Math.round(255 * Math.max(0, Math.min(1, shade - 0.4)));
+  }
+  const tex = new THREE.DataTexture(d, nx, nz, THREE.RedFormat, THREE.UnsignedByteType);
+  tex.unpackAlignment = 1; tex.generateMipmaps = true; tex.minFilter = THREE.LinearMipmapLinearFilter; tex.magFilter = THREE.LinearFilter; tex.needsUpdate = true;
+  gmU.uHill.value = tex;
+  gmU.uHillBox.value.set(terr.x0 - sp / 2, terr.z0 - sp / 2, 1 / (nx * sp), 1 / (nz * sp));
+  gm.hill = true; gm.ms.hill = Math.round(performance.now() - t0);
+  gmSync();
+}
+// contact shade + soil mask from the trees' clearance raster R and the fitted trees (ltFit); a newer fit drops an older build
+async function gmTrees(R, keep) {
+  const gen = ++gm.gen, t0 = performance.now(), N = isPhone ? 1024 : 2048, x0 = terr.x0, z0 = terr.z0;
+  const ext = Math.max(terr.nx - 1, terr.nz - 1) * terr.sp, ts = ext / N;
+  let tsl = performance.now();
+  const breathe = async () => { if (performance.now() - tsl > 12) { await new Promise(r => setTimeout(r, 0)); tsl = performance.now(); } return gen !== gm.gen; };
+  const occ = new Float32Array(N * N);
+  for (const [k, a] of R.tiles) {
+    const ti = k % R.nTx, tj = Math.floor(k / R.nTx);
+    for (let q = 0; q < 1024; q++) {
+      const y = a[q]; if (y === -Infinity) continue;
+      const x = R.box[0] + (ti * 32 + (q & 31) + 0.5) * LT_CELL, z = R.box[2] + (tj * 32 + (q >> 5) + 0.5) * LT_CELL;
+      const u = Math.floor((x - x0) / ts), v = Math.floor((z - z0) / ts);
+      if (u < 0 || v < 0 || u >= N || v >= N || occ[v * N + u]) continue;
+      if (y > terrSurf(x, z) + 1.2) occ[v * N + u] = 1;
+    }
+    if (await breathe()) return;
+  }
+  const tmp = new Float32Array(N * N);
+  const blur = async (src, dst, r) => {  // box blur, horizontal then vertical, running sums (edges clamp)
+    const w = 2 * r + 1;
+    for (let j = 0; j < N; j++) { const o = j * N; let s = 0; for (let k = -r; k <= r; k++) s += src[o + Math.min(N - 1, Math.max(0, k))];
+      for (let i = 0; i < N; i++) { tmp[o + i] = s / w; s += src[o + Math.min(N - 1, i + r + 1)] - src[o + Math.max(0, i - r)]; } if ((j & 63) === 0 && await breathe()) return false; }
+    for (let i = 0; i < N; i++) { let s = 0; for (let k = -r; k <= r; k++) s += tmp[Math.min(N - 1, Math.max(0, k)) * N + i];
+      for (let j = 0; j < N; j++) { dst[j * N + i] = s / w; s += tmp[Math.min(N - 1, j + r + 1) * N + i] - tmp[Math.max(0, j - r) * N + i]; } if ((i & 63) === 0 && await breathe()) return false; }
+    return true;
+  };
+  const A = new Float32Array(N * N), B = new Float32Array(N * N), rn = Math.max(1, Math.round(0.7 / ts)), rw = Math.max(2, Math.round(2.4 / ts));
+  if (!await blur(occ, A, rn) || !await blur(A, A, rn) || !await blur(occ, B, rw) || !await blur(B, B, rw)) return;
+  const data = new Uint8Array(N * N * 2);
+  for (let i = 0; i < N * N; i++) data[2 * i] = Math.round(255 * Math.min(1, 0.55 * A[i] + 0.75 * B[i]));
+  // soil / shade under the crowns: soft discs (screen-blended where crowns overlap)
+  const S = occ; S.fill(0);
+  for (const k of keep) {
+    const rs = Math.max(0.8, k.r * 0.95), u0 = Math.floor((k.cx - rs - x0) / ts), u1 = Math.floor((k.cx + rs - x0) / ts), v0 = Math.floor((k.cz - rs - z0) / ts), v1 = Math.floor((k.cz + rs - z0) / ts);
+    for (let v = Math.max(0, v0); v <= Math.min(N - 1, v1); v++) for (let u = Math.max(0, u0); u <= Math.min(N - 1, u1); u++) {
+      const dx = x0 + (u + 0.5) * ts - k.cx, dz = z0 + (v + 0.5) * ts - k.cz, q = (dx * dx + dz * dz) / (rs * rs);
+      if (q >= 1) continue;
+      const val = 0.7 * Math.pow(1 - q, 1.4), i = v * N + u; S[i] = 1 - (1 - S[i]) * (1 - val);
+    }
+  }
+  if (await breathe() || !await blur(S, A, 1)) return;
+  for (let i = 0; i < N * N; i++) data[2 * i + 1] = Math.round(255 * Math.min(1, A[i]));
+  const tex = new THREE.DataTexture(data, N, N, THREE.RGFormat, THREE.UnsignedByteType);
+  tex.generateMipmaps = true; tex.minFilter = THREE.LinearMipmapLinearFilter; tex.magFilter = THREE.LinearFilter;
+  tex.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy()); tex.needsUpdate = true;
+  const old = gmU.uGM.value; gmU.uGM.value = tex; if (old) old.dispose();
+  gmU.uGMBox.value.set(x0, z0, 1 / ext, 1 / ext);
+  gm.mask = true; gm.ms.mask = Math.round(performance.now() - t0); gm.size = N;
+  gmSync(); requestRender();
+}
 function drawMaterial(tex, t) {
   const k = 19 - t.z - 4;
+  gmHill();
   const m = new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: k, polygonOffsetUnits: k });
   m.onBeforeCompile = sh => {
+    Object.assign(sh.uniforms, gmU);
     if (t.cut) sh.uniforms.uCut = { value: new THREE.Vector4(...t.cut) };  // a coarser level does not draw under the finer one: no depth fights between differently tessellated meshes
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying float vShade;' + (t.cut ? '\nvarying vec2 vCutXZ;' : ''))
-      .replace('#include <begin_vertex>', `#include <begin_vertex>\n  ${t.cut ? 'vCutXZ = position.xz;' : ''}\n  { vec3 L = normalize(vec3(${SHADE_L.join(',')})); vShade = dot(normalize(normal), L) / L.y; }`)
-      .replace('#include <project_vertex>', '#include <project_vertex>\n  vShade = 1.0 + (vShade - 1.0) * smoothstep(25.0, 110.0, length(mvPosition.xyz));  // lidar bumps would blotch the paving close up: relief only at a distance');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vShade;' + (t.cut ? '\nvarying vec2 vCutXZ;\nuniform vec4 uCut;' : ''))
-      .replace('#include <map_fragment>', (t.cut ? 'if (vCutXZ.x > uCut.x && vCutXZ.x < uCut.z && vCutXZ.y > uCut.y && vCutXZ.y < uCut.w) discard;\n' : '') + '#include <map_fragment>\n  diffuseColor.rgb *= clamp(1.0 + (vShade - 1.0) * 1.2, 0.9, 1.06);');
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vGW;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n  vGW = position;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + GM_GLSL + (t.cut ? '\nuniform vec4 uCut;' : ''))
+      .replace('#include <map_fragment>', (t.cut ? 'if (vGW.x > uCut.x && vGW.x < uCut.z && vGW.z > uCut.y && vGW.z < uCut.w) discard;\n' : '') + `#include <map_fragment>
+{ // surfaces by their palette colour: lawn (green), water (blue), asphalt (darker neutral), paving (light neutral); world-space detail
+  // that fades with distance (no shimmer), soil under the tree crowns, contact shade at the walls, hillshade
+  vec3 gm = gmSample(), c = diffuseColor.rgb;
+  float dist = length(vGW - cameraPosition), lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  float grass = smoothstep(0.03, 0.08, c.g - max(c.r, c.b)), water = smoothstep(0.04, 0.09, c.b - c.g) * smoothstep(0.1, 0.2, c.b - c.r);
+  float hard = (1.0 - grass) * (1.0 - water), asph = hard * (1.0 - smoothstep(0.5, 0.6, lum)) * (1.0 - smoothstep(0.04, 0.09, c.r - c.b)), pav = hard - asph;
+  float kN = 1.0 - smoothstep(35.0, 150.0, dist), kF = 1.0 - smoothstep(150.0, 700.0, dist);
+  vec2 p = vGW.xz;
+  float n1 = gmNoise(p * 0.11), n2 = gmNoise(p * 0.6 + 3.1), n3 = gmNoise(p * 3.3 + 9.7), n4 = gmNoise(p * 13.0 + 1.3);
+  c *= mix(vec3(1.0), mix(vec3(0.9, 0.97, 0.84), vec3(1.07, 1.04, 0.9), n1), grass * kF);  // drier / lusher patches
+  c *= 1.0 + grass * ((n2 - 0.5) * 0.18 * kF + (n3 - 0.5) * 0.12 * kN + (n4 - 0.5) * 0.10 * kN);  // mown grain close up
+  float soil = clamp(gm.y * (0.7 + 0.6 * n2), 0.0, 1.0);
+  c = mix(c, vec3(0.2, 0.155, 0.1) * (0.8 + 0.4 * n3), soil * grass * 0.75);  // leaf litter / mulch under the crowns
+  c *= mix(vec3(1.0), vec3(0.74, 0.72, 0.68), soil * (1.0 - grass) * (1.0 - water));  // shade / planting beds under crowns on paved and open ground
+  c *= 1.0 + asph * ((n2 - 0.5) * 0.12 * kF + (n4 - 0.5) * 0.16 * kN);  // asphalt patches and grit
+  c *= mix(vec3(1.0), vec3(0.93, 0.95, 1.0), asph);
+  c *= 1.0 + pav * ((n1 - 0.5) * 0.06 * kF + (n3 - 0.5) * 0.05 * kN + (n4 - 0.5) * 0.05 * kN);  // paving stains and grain
+  if (water > 0.0) {  // darker body, sky at grazing angles, faint static ripples
+    vec3 V = normalize(vGW - cameraPosition);
+    vec2 rp = (vec2(gmNoise(p * 1.7), gmNoise(p * 1.7 + 5.2)) - 0.5) * 0.35 * kN;
+    float fr = pow(1.0 - abs(dot(V, normalize(vec3(rp.x, 1.0, rp.y)))), 3.0);
+    c = mix(c, mix(c * vec3(0.55, 0.72, 0.85), vec3(0.62, 0.74, 0.88), 0.15 + 0.7 * fr), water);
+  }
+  c *= 1.0 - 0.46 * smoothstep(0.0, 0.85, gm.x);
+  c *= clamp(mix(1.0, gm.z, 0.6 + 0.4 * smoothstep(15.0, 120.0, dist)), 0.68, 1.12);  // relief: full strength away from the camera
+  diffuseColor.rgb = c;
+}`);
     holeCut(sh);
   };
-  m.customProgramCacheKey = () => 'imagery-draw-v2' + (t.cut ? '-cut' : '') + (holeActive() ? '-hole' : '');
+  m.customProgramCacheKey = () => 'imagery-draw-v3' + (t.cut ? '-cut' : '') + (holeActive() ? '-hole' : '');
   return m;
 }
 // ---- trees (map style only): OSM natural=tree points and tree rows, simple low-poly instanced trees ----------------------------------------------
@@ -995,11 +1129,13 @@ function imageryMaterial(tex, t, sizeM) {
   const m = new THREE.MeshBasicMaterial({ map: tex, color: new THREE.Color(TILE_GAIN, TILE_GAIN, TILE_GAIN), side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: k, polygonOffsetUnits: k,
     vertexColors: fine, transparent: fine, depthWrite: !fine });
   const texel = sizeM / 256;
+  gmHill();
   m.onBeforeCompile = sh => {
+    Object.assign(sh.uniforms, gmU);
     sh.uniforms.uPx = imgU.uPx; sh.uniforms.uStyle = imgU.uStyle; sh.uniforms.uTexel = { value: texel };
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying float vDist, vSteep;\nvarying vec2 vXZ;')
-      .replace('#include <project_vertex>', '#include <project_vertex>\nvXZ = position.xz; vDist = length(mvPosition.xyz); vSteep = 1.0 - clamp(normal.y, 0.0, 1.0);')
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vDist, vSteep;\nvarying vec2 vXZ;\nuniform float uPx, uStyle, uTexel;\nfloat h21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }\nfloat vnoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h21(i), h21(i + vec2(1.0, 0.0)), f.x), mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), f.x), f.y); }')
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying float vDist, vSteep;\nvarying vec2 vXZ;\nvarying vec3 vGW;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvGW = position; vXZ = position.xz; vDist = length(mvPosition.xyz); vSteep = 1.0 - clamp(normal.y, 0.0, 1.0);')
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + GM_GLSL + '\nvarying float vDist, vSteep;\nvarying vec2 vXZ;\nuniform float uPx, uStyle, uTexel;\nfloat h21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }\nfloat vnoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h21(i), h21(i + vec2(1.0, 0.0)), f.x), mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), f.x), f.y); }')
       .replace('#include <map_fragment>', `
 #ifdef USE_MAP
   float ppt = uPx * uTexel / max(vDist, 0.1);
@@ -1013,10 +1149,11 @@ function imageryMaterial(tex, t, sizeM) {
   float grain = vnoise(vXZ * 7.0) * 0.6 + vnoise(vXZ * 23.0) * 0.4 - 0.5;  // fine grain where a texel spans several pixels: reads as paving / ground texture, not blur
   sampledDiffuseColor.rgb *= 1.0 + grain * 0.30 * mag * (1.0 - steep);
   diffuseColor *= sampledDiffuseColor;
+  { vec3 gm = gmSample(); diffuseColor.rgb *= (1.0 - 0.28 * smoothstep(0.0, 0.8, gm.x)) * clamp(mix(1.0, gm.z, 0.45), 0.8, 1.08); }  // contact shade, gentle relief
 #endif`);
     holeCut(sh);
   };
-  m.customProgramCacheKey = () => 'imagery-calm-v4' + (holeActive() ? '-hole' : '');
+  m.customProgramCacheKey = () => 'imagery-calm-v5' + (holeActive() ? '-hole' : '');
   return m;
 }
 // Map tiles: flat cartographic colour. No calming, grain or mip bias (they exist to hide photo blur); the palette is eased slightly toward a
@@ -1385,6 +1522,7 @@ async function loadNeighbourShells() {
     console.info('neighbour shell for', b.id, 'not used:', e && e.message);
   })));
   nbShells.done = true;
+  ltRefit();  // trees fitted before the shells were all placed: fit again
 }
 
 // ---- other campus buildings: roof shapes from airborne lidar (tools/campus_lidar.py, work/campus-lidar/) ---------------------------
@@ -2056,7 +2194,7 @@ async function loadLandmarks() {
     requestRender();
   }));
   if (calmK > 0) lidarCalm(calmK);
-  if (lt.status === 'loaded') await ltCull(lm.meshes);
+  ltRefit();  // trees fitted before this landmark was placed: fit again
   lm.status = 'loaded';
   lm.ms.total = Math.round(performance.now() - t0);
   lm.atMs = Math.round(performance.now());
@@ -2066,60 +2204,136 @@ async function loadLandmarks() {
 
 // ---- lidar trees (tools/campus_detail.py: campus-trees.json) --------------------------------------------------------------------
 // 6441 trees of the 2021 lidar flight (±600 m square). Heights are the lidar's (the 60 m eucalyptus and 40 m redwoods are real); the
-// crown radius is the lidar's, capped against the height by type (merged canopies run wide: broad 0.38 h, conifer 0.22 h, tall
-// eucalyptus 0.2 h, small 0.42 h) and never enlarged. Procedural forms, built once and shared (no textures):
-//  - broad (and small): two crown variants of three overlapping clumps, each an icosphere displaced by low-frequency noise; normals
-//    blended toward the crown centre so the light falls off softly over the whole crown instead of per facet; a vertex shade darkens
-//    the underside, the crevices between clumps and the dents of the noise (ambient occlusion baked into the shape)
-//  - conifer: five irregular tiers with concave, drooping skirts and dark undersides (redwood / cedar / pine profile)
-//  - eucalyptus (tallBroad >= 40 m, the groves): a sparse high crown of five loose clumps on a long pale trunk whose limbs show between
-//  - trunk: a tapered stem with three limbs that fork into the crown; a soft dark disc on the ground under each crown (contact shade)
-// The material (one instanced MeshStandardMaterial for all crowns) adds a world-space leaf-cluster mottle that fades out with distance
-// (no shimmer far away); per-instance yaw, width / depth / height jitter and species tints (olive oaks, fresh planes, dark redwoods,
-// blue-grey cedars and eucalyptus, a few warm deciduous) come from a stable hash of the position. Level of detail by LT_CHUNK_M chunk:
-// within LT_CLOSE_M (desktop) broad and eucalyptus clumps of icosphere detail 2, within LT_NEAR_M detail 1, beyond it one-clump /
-// three-tier forms; trunks drop
-// out beyond LT_TRUNK_FAR_M. Phones: shorter distances, no shadows. Crowns within LT_FADE_M of a registry building (the plan buildings
-// and Grimes) move into see-through meshes, so they do not wall off the models. Base on this page's drawn terrain. Shown with the Map
-// ground only (Photo shows the real trees), hidden with the surroundings; in Look inside the trees within the neighbours' outer sink
-// radius shrink away completely (no half-size bushes). Trees whose trunk point stands inside a modelled building (own model, neighbour
-// shells, landmarks) are dropped. The OSM tree points inside the square are not drawn while these are.
-const LT_TINTS = [  // sRGB, per kind, picked by hash (repeats weight the common ones)
-  [[0.33, 0.41, 0.25], [0.36, 0.44, 0.27], [0.40, 0.47, 0.28], [0.30, 0.37, 0.24], [0.37, 0.43, 0.30], [0.43, 0.48, 0.29], [0.34, 0.40, 0.27], [0.49, 0.47, 0.29]],  // live oak, plane, elm, dark oak, maple, sycamore, ..., a warm deciduous
-  [[0.22, 0.30, 0.21], [0.20, 0.27, 0.20], [0.27, 0.33, 0.25], [0.25, 0.32, 0.22], [0.30, 0.36, 0.31]],  // redwood (x2), incense cedar, pine, deodar
-  [[0.41, 0.46, 0.38], [0.37, 0.43, 0.36], [0.44, 0.47, 0.37]],  // eucalyptus grey-greens
-  [[0.36, 0.44, 0.27], [0.40, 0.46, 0.30], [0.33, 0.40, 0.27]]];  // small trees and shrubs
-const LT_BARK = [[0.33, 0.29, 0.25], [0.42, 0.28, 0.21], [0.72, 0.68, 0.60], [0.33, 0.29, 0.25]];  // eucalyptus bark pale, redwood red-brown
-const LT_CHUNK_M = 200, LT_CLOSE_M = 130, LT_NEAR_M = isPhone ? 200 : 320, LT_TRUNK_FAR_M = isPhone ? 260 : 560, LT_FADE_M = 9, LT_FADE_OPACITY = 0.42;
-const LT_DISC_OPACITY = isPhone ? 0.34 : 0.24;
-const lt = { group: new THREE.Group(), status: 'not started', inFile: 0, shown: 0, dropped: {}, meshes: [], inSquare: null, ms: {}, chunks: 0, triangles: 0, tris: {}, faded: 0, lodHidden: 0, lodNear: 0 };
+// crown radius is the lidar's, capped against the height by type (merged canopies run wide) and never enlarged.
+// Clearance against the buildings as drawn: once the lidar buildings, landmarks and modelled shells are placed, every building triangle
+// is rasterised into a 0.5 m top-height grid (ltRaster). Per tree (ltFitTree): a trunk inside a building or within LT_WALL_M of a wall is
+// dropped; a crown that would reach into a wall is moved a little away from it (at most a quarter of its radius, the trunk stays under it) and
+// shrunk to the free space (LT_GAP_M short of the wall), its base raised so the top keeps the lidar height; crowns may spread over a roof
+// that is lower than the crown base, never into a wall. Too little room left: dropped. Late buildings (a landmark or shell placed after
+// the trees) re-run the fit. Building parts within LT_DECK_M of the tree's ground (decks, plinths, steps) do not count as walls.
+// Procedural forms, built once and shared; species looks picked by type and a hash of the position: coast live oak (wide, dense, olive),
+// London plane / deciduous (rounder, fresher), redwood and cedar spires, umbrella pines, eucalyptus (sparse high crown, pale trunk).
+// Three levels of detail per LT_CHUNK_M chunk: within LT_CLOSE_M a crown hull with alpha-tested leaf-card clusters (procedural leaf
+// atlas, coverage kept in the mip levels so far cards do not thin out or sparkle) and a branching trunk; within LT_NEAR_M the hull alone;
+// beyond it one-clump / three-tier forms. Crowns: baked shade (underside, crevices), a world-space leaf mottle that fades with distance,
+// a soft sun backlight (looking towards the sun through a crown). Phones: shorter distances, fewer cards, no shadows. The shade on the
+// ground under the crowns is drawn by the ground itself (ground mask, soil channel). Shown with the Map ground only (Photo shows the real
+// trees), hidden with the surroundings; in Look inside the trees within the neighbours' outer sink radius shrink away completely.
+// The OSM tree points inside the square are not drawn while these are.
+const LT_SPECIES = {  // sRGB tints (instance colour x baked shade x leaf texture) and bark
+  oak: { tints: [[0.30, 0.37, 0.22], [0.33, 0.40, 0.24], [0.28, 0.35, 0.21], [0.35, 0.41, 0.25]], bark: [0.31, 0.28, 0.25] },
+  plane: { tints: [[0.37, 0.46, 0.25], [0.40, 0.48, 0.27], [0.35, 0.44, 0.24]], bark: [0.56, 0.54, 0.47] },
+  warm: { tints: [[0.46, 0.45, 0.26], [0.43, 0.46, 0.27], [0.49, 0.43, 0.25]], bark: [0.33, 0.29, 0.25] },
+  redwood: { tints: [[0.20, 0.28, 0.18], [0.22, 0.30, 0.19], [0.19, 0.26, 0.18]], bark: [0.46, 0.27, 0.19] },
+  cedar: { tints: [[0.27, 0.34, 0.29], [0.30, 0.37, 0.32], [0.26, 0.33, 0.27]], bark: [0.40, 0.31, 0.25] },
+  pine: { tints: [[0.24, 0.32, 0.20], [0.27, 0.34, 0.21]], bark: [0.36, 0.29, 0.24] },
+  euc: { tints: [[0.41, 0.46, 0.38], [0.37, 0.43, 0.36], [0.44, 0.47, 0.37]], bark: [0.74, 0.70, 0.62] },
+  small: { tints: [[0.36, 0.44, 0.27], [0.40, 0.46, 0.30], [0.33, 0.40, 0.27]], bark: [0.33, 0.29, 0.25] } };
+const LT_CHUNK_M = 200, LT_CLOSE_M = isPhone ? 70 : 130, LT_NEAR_M = isPhone ? 200 : 320, LT_TRUNK_FAR_M = isPhone ? 260 : 560;
+const LT_WALL_M = 0.5, LT_GAP_M = 0.15, LT_DECK_M = 1.0, LT_CARDS = isPhone ? 0.45 : 1;
+const LT_CELL = 0.5, LT_CELL_R = LT_CELL * Math.SQRT1_2 + 0.005;  // raster cell; a marked cell holds geometry within LT_CELL_R of its centre
+const lt = { group: new THREE.Group(), status: 'not started', inFile: 0, shown: 0, dropped: {}, meshes: [], inSquare: null, ms: {}, chunks: 0, triangles: 0, tris: {}, faded: 0, lodHidden: 0, lodNear: 0,
+  fit: null, fits: 0 };
 lt.group.name = 'lidar-trees';
 lt.group.visible = false;
 ctx.group.add(lt.group);
 // the trees stay out of the screen-space AO: thin stems and limbs and loose clumps against the sky came out near-black there; the
-// crowns carry their own baked occlusion and the ground discs give the contact shade
+// crowns carry their own baked occlusion and the ground mask gives the contact shade
 noAO.push(lt.group);
 const ltOn = () => lt.status === 'loaded' && terr.on && !GROUND.calm;
-// instanced crowns / trunks / ground discs with the Look-inside shrink (about the tree's foot, so nothing floats); crowns also get the mottle
+gmSoilOn = ltOn;
+// leaf atlas: 2 x 2 cells of 256 px drawn once on a canvas (0 broad leaves, 1 small dense oak leaves, 2 needle sprays, 3 hanging
+// eucalyptus leaves); near-white leaves (the instance tint brings the colour), colour bled into the transparent pixels so the mip levels
+// keep no dark fringe
+const ltLeafU = { uLeaf: { value: null }, uSunDir: { value: SUN_DIR } };
+function ltLeafAtlas() {
+  const S = 512, H = 256, cv = document.createElement('canvas');
+  cv.width = cv.height = S;
+  const c = cv.getContext('2d');
+  let seed = 7;
+  const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  const leaf = (x, y, len, wid, ang, v) => {  // a pointed ellipse leaf with a lighter tip and a faint midrib
+    c.save(); c.translate(x, y); c.rotate(ang);
+    const g = c.createLinearGradient(0, 0, len, 0); g.addColorStop(0, `rgb(${v * 0.86 | 0},${v * 0.9 | 0},${v * 0.82 | 0})`); g.addColorStop(1, `rgb(${v | 0},${v | 0},${v * 0.92 | 0})`);
+    c.fillStyle = g; c.beginPath(); c.moveTo(0, 0); c.quadraticCurveTo(len * 0.45, -wid, len, 0); c.quadraticCurveTo(len * 0.45, wid, 0, 0); c.fill();
+    c.restore();
+  };
+  const twig = (pts, w, v) => { c.strokeStyle = `rgb(${v},${v * 0.92 | 0},${v * 0.82 | 0})`; c.lineWidth = w; c.lineCap = 'round'; c.beginPath(); c.moveTo(pts[0][0], pts[0][1]); for (const p of pts.slice(1)) c.lineTo(p[0], p[1]); c.stroke(); };
+  // 0: broad leaves (plane / maple): overlapping rosettes of large leaves filling a rounded cluster
+  for (let k = 0; k < 11; k++) {
+    const a0 = rnd() * 6.283, d0 = Math.sqrt(rnd()) * H * 0.26, cx = H / 2 + Math.cos(a0) * d0, cy = H / 2 + Math.sin(a0) * d0;
+    for (let i = 0; i < 8; i++) { const a = rnd() * 6.283, L = 30 + 22 * rnd(); leaf(cx, cy, L, L * 0.46, a, 160 + 95 * rnd() * (1 - 0.3 * d0 / (H * 0.26))); }
+  }
+  // 1: small dense leaves (coast live oak): many short rounded leaves in a rounded cluster
+  for (let i = 0; i < 260; i++) {
+    const a = rnd() * 6.283, d = Math.sqrt(rnd()) * H * 0.42, x = H + H / 2 + Math.cos(a) * d, y = H / 2 + Math.sin(a) * d * 0.9;
+    leaf(x, y, 14 + 10 * rnd(), 6 + 3 * rnd(), rnd() * 6.283, 140 + 110 * rnd() * (1 - 0.35 * d / (H * 0.42)));
+  }
+  // 2: needle sprays (redwood / cedar / pine): curved stems with short needles both sides, fanned
+  for (let k = 0; k < 7; k++) {
+    const a0 = -2.4 + k * 0.55 + (rnd() - 0.5) * 0.3, L = 70 + 40 * rnd(), ox = H / 2 + (rnd() - 0.5) * 30, oy = H + H * 0.62 + (rnd() - 0.5) * 20;
+    const pts = []; for (let t = 0; t <= 8; t++) { const f = t / 8, aa = a0 + 0.25 * f; pts.push([ox + Math.cos(aa) * L * f, oy + Math.sin(aa) * L * f + 10 * f * f]); }
+    twig(pts, 2, 150);
+    for (let t = 1; t < pts.length; t++) for (const sd of [-1, 1]) {
+      const [x, y] = pts[t], aa = a0 + 0.25 * t / 8 + sd * (0.9 + 0.3 * rnd()), n = 18 - t;
+      c.strokeStyle = `rgb(${160 + 80 * rnd() | 0},${170 + 80 * rnd() | 0},${150 + 70 * rnd() | 0})`; c.lineWidth = 2.6; c.beginPath(); c.moveTo(x, y); c.lineTo(x + Math.cos(aa) * n, y + Math.sin(aa) * n); c.stroke();
+    }
+  }
+  // 3: eucalyptus: long sickle leaves hanging from a twig across the top
+  twig([[H + 20, H + 30], [H + 120, H + 18], [H + 236, H + 36]], 2.5, 175);
+  for (let i = 0; i < 16; i++) {
+    const x = H + 26 + i * 13 + (rnd() - 0.5) * 8, y = H + 26 + 8 * Math.sin(i), L = 110 + 70 * rnd();
+    leaf(x, y, L, 9 + 5 * rnd(), Math.PI / 2 + (rnd() - 0.5) * 0.55, 170 + 80 * rnd());
+  }
+  // bleed: transparent pixels take the colour of the nearest opaque ones (a few dilation passes), alpha untouched
+  const img = c.getImageData(0, 0, S, S), d = img.data, A = new Uint8Array(S * S);
+  for (let i = 0; i < S * S; i++) A[i] = d[4 * i + 3];
+  const has = new Uint8Array(S * S); for (let i = 0; i < S * S; i++) has[i] = A[i] > 8 ? 1 : 0;
+  for (let pass = 0; pass < 12; pass++) {
+    const nh = has.slice();
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const i = y * S + x; if (has[i]) continue;
+      let r = 0, g = 0, b = 0, n = 0;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const X = x + dx, Y = y + dy; if (X < 0 || Y < 0 || X >= S || Y >= S) continue; const j = Y * S + X; if (has[j]) { r += d[4 * j]; g += d[4 * j + 1]; b += d[4 * j + 2]; n++; } }
+      if (n) { d[4 * i] = r / n; d[4 * i + 1] = g / n; d[4 * i + 2] = b / n; nh[i] = 1; }
+    }
+    has.set(nh);
+  }
+  for (let i = 0; i < S * S; i++) { if (!has[i]) { d[4 * i] = 190; d[4 * i + 1] = 196; d[4 * i + 2] = 176; } d[4 * i + 3] = A[i]; }
+  const tex = new THREE.DataTexture(new Uint8Array(d.buffer.slice(0)), S, S, THREE.RGBAFormat, THREE.UnsignedByteType);
+  tex.colorSpace = THREE.SRGBColorSpace; tex.generateMipmaps = true; tex.minFilter = THREE.LinearMipmapLinearFilter; tex.magFilter = THREE.LinearFilter;
+  tex.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy()); tex.flipY = false; tex.needsUpdate = true;
+  return tex;
+}
+// instanced crowns / trunks with the Look-inside shrink (about the tree's foot, so nothing floats); crowns also get the mottle and the
+// backlight; card crowns (the close level) sample the leaf atlas and discard outside the leaves (the shadow pass too)
 function ltMaterial(depth, opt = {}) {
+  const cards = !!opt.cards, nrm = !!opt.normal, crown = !depth && !nrm && !opt.trunk;
   const m = depth ? new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking })
-    : opt.disc ? new THREE.MeshBasicMaterial({ color: 0x18210f, vertexColors: true, transparent: true, opacity: LT_DISC_OPACITY, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 })
-    : new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 0, envMapIntensity: 0.55, vertexColors: true,
-      transparent: !!opt.fade, opacity: opt.fade ? LT_FADE_OPACITY : 1, depthWrite: !opt.fade });
-  const crown = !depth && !opt.disc && !opt.trunk;
+    : nrm ? new THREE.MeshNormalMaterial({ side: cards ? THREE.DoubleSide : THREE.FrontSide, blending: THREE.NoBlending })
+    : new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: opt.trunk ? 0.95 : 0.9, metalness: 0, envMapIntensity: 0.55, vertexColors: true, side: cards ? THREE.DoubleSide : THREE.FrontSide });
+  const LEAF_A = `float ltLeafA(vec2 uv) { float a = texture2D(uLeaf, uv).a; vec2 d1 = dFdx(uv) * 512.0, d2 = dFdy(uv) * 512.0;
+  return a * (1.0 + 0.32 * max(0.0, 0.5 * log2(max(max(dot(d1, d1), dot(d2, d2)), 1e-8)))); }`;  // coverage kept in the mip levels
   m.onBeforeCompile = sh => {
     Object.assign(sh.uniforms, massSink);
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aG;\nattribute float aD;\nuniform float uSinkK;\nuniform vec2 uSinkR;\nuniform float uSinkH;' + (crown ? '\nvarying vec3 vLtW;' : ''))
+    if (cards) sh.uniforms.uLeaf = ltLeafU.uLeaf;
+    if (crown) sh.uniforms.uSunDir = ltLeafU.uSunDir;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aG;\nattribute float aD;\nuniform float uSinkK;\nuniform vec2 uSinkR;\nuniform float uSinkH;'
+      + (crown ? '\nvarying vec3 vLtW;' : '') + (cards ? '\nattribute vec2 aLeafUv;\nattribute float aCard;\nvarying vec2 vLeafUv;\nvarying float vCard;' : ''))
       .replace('#include <project_vertex>', `vec4 mvPosition = vec4( transformed, 1.0 );
 #ifdef USE_INSTANCING
   mvPosition = instanceMatrix * mvPosition;
   { float sk = uSinkK * (1.0 - smoothstep(uSinkR.y - 3.0, uSinkR.y, aD)); vec3 f = vec3(instanceMatrix[3].x, aG, instanceMatrix[3].z); mvPosition.xyz = f + (mvPosition.xyz - f) * (1.0 - sk); }
 #endif
-${crown ? 'vLtW = mvPosition.xyz;' : ''}
+${crown ? 'vLtW = mvPosition.xyz;' : ''}${cards ? 'vLeafUv = aLeafUv; vCard = aCard;' : ''}
 mvPosition = modelViewMatrix * mvPosition;
 gl_Position = projectionMatrix * mvPosition;`);
+    if ((depth || nrm) && cards) sh.fragmentShader = sh.fragmentShader  // (the normal material's fragment shader has no <common> chunk)
+      .replace('void main() {', `uniform sampler2D uLeaf;\nvarying vec2 vLeafUv;\nvarying float vCard;\n${LEAF_A}\nvoid main() {\n  if (vCard > 0.5 && ltLeafA(vLeafUv) < 0.5) discard;`);
     if (crown) sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
 varying vec3 vLtW;
+uniform vec3 uSunDir;
+${cards ? `uniform sampler2D uLeaf;\nvarying vec2 vLeafUv;\nvarying float vCard;\n${LEAF_A}` : ''}
 float ltH(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
 float ltN(vec3 x) { vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(mix(ltH(i), ltH(i + vec3(1.0, 0.0, 0.0)), f.x), mix(ltH(i + vec3(0.0, 1.0, 0.0)), ltH(i + vec3(1.0, 1.0, 0.0)), f.x), f.y),
@@ -2129,13 +2343,22 @@ float ltN(vec3 x) { vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f)
   float dv = length(vViewPosition), n1 = ltN(vLtW * 0.95), n2 = ltN(vLtW * 2.4 + 7.3);
   float k = (1.0 - smoothstep(90.0, 300.0, dv)), k2 = (1.0 - smoothstep(30.0, 110.0, dv));
   diffuseColor.rgb *= 1.0 + (n1 - 0.5) * 0.46 * k + (n2 - 0.5) * 0.30 * k2;
-}`);
+}
+${cards ? `if (vCard > 0.5) { if (ltLeafA(vLeafUv) < 0.5) discard; diffuseColor.rgb *= texture2D(uLeaf, vLeafUv).rgb; }
+else { float h1 = ltN(vLtW * 3.1 + 2.0), h2 = ltN(vLtW * 7.3); diffuseColor.rgb *= 0.75 + 0.5 * h1 * h2 + 0.25 * h2; }  // the hull between the cards: a dark leaf mass` : ''}`)
+      .replace('#include <opaque_fragment>', `{ // sun through the leaves: looking towards the sun, the crown edges glow a little (yellow-green)
+  vec3 V = normalize(vLtW - cameraPosition); float bl = pow(max(dot(V, uSunDir), 0.0), 3.0);
+  outgoingLight += diffuseColor.rgb * vec3(1.05, 1.0, 0.7) * bl * 1.3;
+}
+#include <opaque_fragment>`);
+    if (cards && !depth) sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n  normal = normalize(vNormal);  // both card faces lit like the crown surface');
   };
-  m.customProgramCacheKey = () => 'lidar-trees-v3' + (depth ? '-depth' : opt.disc ? '-disc' : crown ? '-crown' : '-trunk') + (opt.fade ? '-fade' : '');
+  m.customProgramCacheKey = () => 'lidar-trees-v4' + (depth ? '-depth' : nrm ? '-normal' : crown ? '-crown' : '-trunk') + (cards ? '-cards' : '');
   return m;
 }
-// shared unit forms. Crowns span x, z in [-1, 1] and y in [-1, 1] (scaled by radius and half the crown height about the crown centre),
-// the conifers y in [-0.5, 0.5] (scaled by the crown height); colour attribute = baked shade (grey), multiplied by the instance tint
+// shared unit forms. Crowns span x, z within radius 1 and y in [-1, 1] (scaled by radius and half the crown height about the crown
+// centre), the conifers y in [-0.5, 0.5] (scaled by the crown height); colour attribute = baked shade (grey), multiplied by the instance
+// tint. Card forms (*X) add aLeafUv / aCard (1 on cards, 0 on the hull inside them).
 function ltForms() {
   const rng = seed => () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
   const noise = rnd => {  // smooth low-frequency noise: five plane waves in random directions, about [-1, 1]
@@ -2145,62 +2368,116 @@ function ltForms() {
     return (x, y, z) => { let v = 0; for (const [dx, dy, dz, f, p, a] of w) v += a * Math.sin((dx * x + dy * y + dz * z) * f + p); return Math.max(-1, Math.min(1, v / tot)); };
   };
   const sm = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
-  // clump crown: [cx, cy, cz, size] specs -> one indexed geometry, normalised to x / z radius 1, y half-extent yHalf
-  const crown = (seed, specs, detail, amp, yHalf = 1, squash = 0.92) => {
+  const norm3 = v => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
+  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  // one leaf card: centre p, normal n, image-down axis dn (or random), width w, height h, atlas cell -> raw arrays
+  const card = (out, rnd, p, n, dn, w, hgt, cell, v) => {
+    n = norm3(n);
+    let b = dn ? dn.slice() : norm3([rnd() - 0.5, rnd() - 0.5, rnd() - 0.5]);
+    const dp = b[0] * n[0] + b[1] * n[1] + b[2] * n[2]; b = norm3([b[0] - dp * n[0], b[1] - dp * n[1], b[2] - dp * n[2]]);
+    const t = cross(b, n), u0 = (cell % 2) * 0.5 + 0.004, v0 = Math.floor(cell / 2) * 0.5 + 0.004, us = 0.492;
+    const base = out.P.length / 3;
+    for (const [su, sv] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+      out.P.push(p[0] + t[0] * su * w / 2 + b[0] * sv * hgt / 2, p[1] + t[1] * su * w / 2 + b[1] * sv * hgt / 2, p[2] + t[2] * su * w / 2 + b[2] * sv * hgt / 2);
+      out.Nc.push(n[0], n[1], n[2]); out.UV.push(u0 + (su + 1) / 2 * us, v0 + (sv + 1) / 2 * us); out.V.push(v);
+    }
+    out.I.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  };
+  // clump crown: [cx, cy, cz, size] specs -> one indexed geometry, normalised to x / z radius 1, y half-extent yHalf.
+  // cards: { n, size, cell, hang, ys, shrink } adds leaf cards over the clump surfaces (the hull shrinks inside them and darkens)
+  const crown = (seed, specs, detail, amp, yHalf = 1, squash = 0.92, cards = null) => {
     const rnd = rng(seed), nz = noise(rnd), parts = [];
+    const shrink = cards ? cards.shrink || 0.86 : 1;
     for (const [cx, cy, cz, s] of specs) {
       let g = new THREE.IcosahedronGeometry(1, detail); g.deleteAttribute('uv'); g.deleteAttribute('normal'); g = mergeVertices(g);
       const p = g.attributes.position, d = new Float32Array(p.count), o = rnd() * 20;
       for (let i = 0; i < p.count; i++) {
         const x = p.getX(i), y = p.getY(i), z = p.getZ(i), n = nz(x + o, y * 1.3 - o * 0.5, z - o);
-        const k = s * (1 + amp * n) * (y < 0 ? 1 - 0.12 * -y : 1);  // a slightly flatter underside
+        const k = s * shrink * (1 + amp * n) * (y < 0 ? 1 - 0.12 * -y : 1);  // a slightly flatter underside
         d[i] = n; p.setXYZ(i, cx + x * k, cy + y * k * squash, cz + z * k);
       }
       parts.push({ g, d, c: [cx, cy, cz], s });
     }
+    const C = { P: [], Nc: [], UV: [], V: [], I: [] };
+    if (cards) {
+      const s2 = specs.reduce((a, q) => a + q[3] * q[3], 0), crnd = rng(seed * 7 + 3);
+      for (const [cx, cy, cz, s] of specs) {
+        const nj = Math.max(4, Math.round(cards.n * s * s / s2));
+        for (let k = 0; k < nj; k++) {
+          const yy = 1 - 2 * (k + 0.5) / nj, rr = Math.sqrt(1 - yy * yy), ph = k * 2.39996 + crnd() * 0.6, dir = [Math.cos(ph) * rr, yy, Math.sin(ph) * rr];
+          if (dir[1] < -0.5 && crnd() < 0.55) continue;  // fewer underneath
+          const f = 0.9 + 0.2 * crnd(), p = [cx + dir[0] * s * f, cy + dir[1] * s * f * squash, cz + dir[2] * s * f];
+          if (specs.some(q => q[0] !== cx || q[1] !== cy || q[2] !== cz ? Math.hypot(p[0] - q[0], (p[1] - q[1]) / squash, p[2] - q[2]) < 0.8 * q[3] : false)) continue;  // buried in a neighbouring clump
+          const w = cards.size * (0.75 + 0.5 * crnd()), hgt = w * (cards.ys || 1) * (cards.hang ? 1.25 : 1);
+          const n = cards.hang ? [dir[0], 0.15 * dir[1], dir[2]] : [dir[0] + (crnd() - 0.5) * 0.7, dir[1] + (crnd() - 0.5) * 0.7, dir[2] + (crnd() - 0.5) * 0.7];
+          card(C, crnd, p, n, cards.hang ? [0, -1, 0] : null, w, hgt, cards.cell, 0.86 + 0.24 * crnd());
+        }
+      }
+    }
+    // normalise hull + cards together: bounding-box centre, radius 1 in x / z, y half-extent yHalf
     let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, z0 = Infinity, z1 = -Infinity;
-    for (const { g } of parts) { g.computeBoundingBox(); const b = g.boundingBox; x0 = Math.min(x0, b.min.x); x1 = Math.max(x1, b.max.x); y0 = Math.min(y0, b.min.y); y1 = Math.max(y1, b.max.y); z0 = Math.min(z0, b.min.z); z1 = Math.max(z1, b.max.z); }
+    const grow = (x, y, z) => { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; if (z < z0) z0 = z; if (z > z1) z1 = z; };
+    for (const { g } of parts) { const p = g.attributes.position; for (let i = 0; i < p.count; i++) grow(p.getX(i), p.getY(i), p.getZ(i)); }
+    for (let i = 0; i < C.P.length; i += 3) grow(C.P[i], C.P[i + 1], C.P[i + 2]);
     const mx = (x0 + x1) / 2, my = (y0 + y1) / 2, mz = (z0 + z1) / 2;
     let rr = 0;
     for (const { g } of parts) { const p = g.attributes.position; for (let i = 0; i < p.count; i++) rr = Math.max(rr, Math.hypot(p.getX(i) - mx, p.getZ(i) - mz)); }
+    for (let i = 0; i < C.P.length; i += 3) rr = Math.max(rr, Math.hypot(C.P[i] - mx, C.P[i + 2] - mz));
     const sy = yHalf / ((y1 - y0) / 2), cs = parts.map(q => [(q.c[0] - mx) / rr, (q.c[1] - my) * sy, (q.c[2] - mz) / rr, q.s / rr]);
-    const outP = [], outN = [], outC = [], outI = [];
+    const outP = [], outN = [], outC = [], outI = [], outUV = [], outK = [];
+    const shadeAt = (x, y, z, k) => {  // underside and inner core darker, crevices between clumps darker, sunny top a little lighter
+      const t = Math.max(0, Math.min(1, (y + yHalf) / (2 * yHalf)));
+      let occ = 0;
+      cs.forEach(([cx, cy, cz, s], j) => { if (j !== k) { const q = Math.hypot((x - cx) / s, (y - cy) / (s * sy * rr), (z - cz) / s); occ += sm(1.45, 0.95, q) * 0.5; } });
+      const core = 1 - Math.hypot(x, z);
+      return (0.66 + 0.42 * Math.pow(t, 0.85)) * (1 - Math.min(0.3, occ * 0.3)) * (1 - 0.12 * Math.max(0, core) * (1 - t));
+    };
+    const ctrN = (x, y, z) => { const ox = x, oy = (y + 0.35 * yHalf) / yHalf, oz = z, l = Math.hypot(ox, oy, oz) || 1; return [ox / l, oy / l, oz / l]; };
     parts.forEach(({ g, d }, k) => {
       g.translate(-mx, -my, -mz); g.scale(1 / rr, sy, 1 / rr); g.computeVertexNormals();
       const p = g.attributes.position, nn = g.attributes.normal, base = outP.length / 3;
       for (let i = 0; i < p.count; i++) {
-        const x = p.getX(i), y = p.getY(i), z = p.getZ(i), t = Math.max(0, Math.min(1, (y + yHalf) / (2 * yHalf)));
+        const x = p.getX(i), y = p.getY(i), z = p.getZ(i), cn = ctrN(x, y, z);
         // normal: half the facet's own, half from the crown centre (a little below the middle, so the top faces the sky)
-        let ox = x, oy = (y + 0.35 * yHalf) / yHalf, oz = z; const ol = Math.hypot(ox, oy, oz) || 1;
-        let nx = 0.45 * nn.getX(i) + 0.55 * ox / ol, ny = 0.45 * nn.getY(i) + 0.55 * oy / ol, nzv = 0.45 * nn.getZ(i) + 0.55 * oz / ol; const nl = Math.hypot(nx, ny, nzv) || 1;
-        outP.push(x, y, z); outN.push(nx / nl, ny / nl, nzv / nl);
-        // shade: underside and inner core darker, crevices between clumps and noise dents darker, sunny top a little lighter
-        let occ = 0;
-        cs.forEach(([cx, cy, cz, s], j) => { if (j !== k) { const q = Math.hypot((x - cx) / s, (y - cy) / (s * sy * rr), (z - cz) / s); occ += sm(1.45, 0.95, q) * 0.5; } });
-        const core = 1 - Math.hypot(x, z);  // near the trunk axis (seen from below / through gaps)
-        const v = (0.66 + 0.42 * Math.pow(t, 0.85)) * (1 - Math.min(0.3, occ * 0.3)) * (0.9 + 0.12 * (d[i] * 0.5 + 0.5)) * (1 - 0.12 * Math.max(0, core) * (1 - t));
-        outC.push(v, v, v);
+        const nv = norm3([0.45 * nn.getX(i) + 0.55 * cn[0], 0.45 * nn.getY(i) + 0.55 * cn[1], 0.45 * nn.getZ(i) + 0.55 * cn[2]]);
+        outP.push(x, y, z); outN.push(nv[0], nv[1], nv[2]);
+        const v = shadeAt(x, y, z, k) * (0.9 + 0.12 * (d[i] * 0.5 + 0.5)) * (cards ? 0.55 : 1);
+        outC.push(v, v, v); outUV.push(0, 0); outK.push(0);
       }
       const idx = g.index.array; for (let i = 0; i < idx.length; i++) outI.push(base + idx[i]);
     });
+    if (cards) {
+      const base = outP.length / 3;
+      for (let i = 0, j = 0; i < C.P.length; i += 3, j++) {
+        const x = (C.P[i] - mx) / rr, y = (C.P[i + 1] - my) * sy, z = (C.P[i + 2] - mz) / rr, cn = ctrN(x, y, z);
+        const nv = norm3([0.7 * cn[0] + 0.3 * C.Nc[i], 0.7 * cn[1] + 0.3 * C.Nc[i + 1], 0.7 * cn[2] + 0.3 * C.Nc[i + 2]]);
+        outP.push(x, y, z); outN.push(nv[0], nv[1], nv[2]);
+        const v = shadeAt(x, y, z, -1) * C.V[j] * (0.85 + 0.2 * Math.min(1, Math.hypot(x, z)));
+        outC.push(v, v, v); outUV.push(C.UV[2 * j], C.UV[2 * j + 1]); outK.push(1);
+      }
+      for (const q of C.I) outI.push(base + q);
+    }
     const G = new THREE.BufferGeometry();
     G.setAttribute('position', new THREE.Float32BufferAttribute(outP, 3)); G.setAttribute('normal', new THREE.Float32BufferAttribute(outN, 3));
     G.setAttribute('color', new THREE.Float32BufferAttribute(outC, 3)); G.setIndex(outI);
+    if (cards) { G.setAttribute('aLeafUv', new THREE.Float32BufferAttribute(outUV, 2)); G.setAttribute('aCard', new THREE.Float32BufferAttribute(outK, 1)); }
     return G;
   };
-  // conifer: tiers [rim height, apex height, radius] in y [0, 1]; n spokes; mid ring -> concave drooping skirt; dark underside
-  const conifer = (seed, tiers, n, mid) => {
-    const rnd = rng(seed), P = [], N = [], C = [], I = [];
-    const vtx = (x, y, z, nx, ny, nz, v) => { P.push(x, y, z); const l = Math.hypot(nx, ny, nz) || 1; N.push(nx / l, ny / l, nz / l); C.push(v, v, v); return P.length / 3 - 1; };
-    tiers.forEach(([ya, yb, r]) => {
-      const rot = rnd() * 6.283, ax = (rnd() - 0.5) * 0.06 * r, az = (rnd() - 0.5) * 0.06 * r, light = 0.84 + 0.22 * yb;
+  // conifer: tiers [rim height, apex height, radius] in y [0, 1]; n spokes; mid ring -> concave drooping skirt; dark underside.
+  // cards: needle sprays along the skirts, drooping outwards (squeezed in y: the form is stretched by the crown height)
+  const conifer = (seed, tiers, n, mid, cards = null) => {
+    const rnd = rng(seed), P = [], N = [], C = [], I = [], UV = [], K = [];
+    const shrink = cards ? 0.86 : 1;
+    const vtx = (x, y, z, nx, ny, nz, v, uv = null) => { P.push(x, y, z); const l = Math.hypot(nx, ny, nz) || 1; N.push(nx / l, ny / l, nz / l); C.push(v, v, v); UV.push(uv ? uv[0] : 0, uv ? uv[1] : 0); K.push(uv ? 1 : 0); return P.length / 3 - 1; };
+    tiers.forEach(([ya, yb, r0]) => {
+      const r = r0 * shrink, rot = rnd() * 6.283, ax = (rnd() - 0.5) * 0.06 * r, az = (rnd() - 0.5) * 0.06 * r, light = (0.84 + 0.22 * yb) * (cards ? 0.62 : 1);
       const apex = vtx(ax, yb, az, 0, 1, 0, light * 1.06), rim = [], ring = [], und = [];
       for (let i = 0; i < n; i++) {
         const a = rot + (i + (rnd() - 0.5) * 0.5) / n * 6.283, rr = r * (0.8 + 0.4 * rnd()), ca = Math.cos(a), sa = Math.sin(a);
         const yr = ya - 0.05 * rr * (0.6 + 0.8 * rnd());  // drooping tips
         rim.push(vtx(ca * rr, yr, sa * rr, ca, 0.55, sa, light));
         if (mid) { const f = 0.45, ym = ya + (yb - ya) * f; ring.push(vtx(ca * rr * 0.47 + ax * f, ym, sa * rr * 0.47 + az * f, ca, 0.9, sa, light * 0.93)); }
-        und.push(vtx(ca * rr, yr, sa * rr, ca * 0.3, -1, sa * 0.3, 0.5 + 0.1 * yb));
+        und.push(vtx(ca * rr, yr, sa * rr, ca * 0.3, -1, sa * 0.3, (0.5 + 0.1 * yb) * (cards ? 0.7 : 1)));
       }
       const hub = vtx(0, ya + (yb - ya) * 0.12, 0, 0, -1, 0, 0.36);
       for (let i = 0; i < n; i++) {
@@ -2209,10 +2486,31 @@ function ltForms() {
         else I.push(apex, rim[j], rim[i]);
         I.push(hub, und[i], und[j]);
       }
+      if (cards) {
+        const crnd = rng(seed * 13 + Math.round(ya * 100)), nc = Math.max(6, Math.round(cards.n * r0 / tiers.reduce((a, q) => a + q[2], 0)));
+        for (let k = 0; k < nc; k++) {
+          const a = crnd() * 6.283, f = 0.35 + 0.7 * crnd(), ca = Math.cos(a), sa = Math.sin(a);
+          const y = yb + (ya - yb) * Math.min(1, f) - 0.03 * r0 * f * f, rad = r0 * f;
+          const w = cards.size * (0.7 + 0.6 * crnd()) * (0.6 + 0.5 * r0);
+          const slope = [ca * r0, ya - yb, sa * r0];  // down the skirt
+          const nrm = [ca * (yb - ya), r0, sa * (yb - ya)];
+          const dn = norm3([slope[0], slope[1] * 0.25, slope[2]]);
+          const pts = { P: [], Nc: [], UV: [], V: [], I: [] };
+          card(pts, crnd, [ca * rad, y, sa * rad], [nrm[0] + (crnd() - 0.5) * 0.5, nrm[1], nrm[2] + (crnd() - 0.5) * 0.5], dn, w, w * 1.1, cards.cell, 0.85 + 0.25 * crnd());
+          const base = P.length / 3;
+          for (let q = 0; q < 4; q++) {
+            const px = pts.P[3 * q], py = y + (pts.P[3 * q + 1] - y) * (cards.ys || 0.3), pz = pts.P[3 * q + 2];
+            const v = pts.V[q] * (0.8 + 0.25 * yb) * (0.85 + 0.25 * f);
+            vtx(px, py, pz, ca * 0.8 + pts.Nc[3 * q] * 0.3, 0.6, sa * 0.8 + pts.Nc[3 * q + 2] * 0.3, v, [pts.UV[2 * q], pts.UV[2 * q + 1]]);
+          }
+          I.push(base, base + 1, base + 2, base, base + 2, base + 3);
+        }
+      }
     });
     const G = new THREE.BufferGeometry();
     G.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); G.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
     G.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); G.setIndex(I);
+    if (cards) { G.setAttribute('aLeafUv', new THREE.Float32BufferAttribute(UV, 2)); G.setAttribute('aCard', new THREE.Float32BufferAttribute(K, 1)); }
     G.computeBoundingBox();
     const b = G.boundingBox; let rr = 0; const p = G.attributes.position;
     for (let i = 0; i < p.count; i++) rr = Math.max(rr, Math.hypot(p.getX(i), p.getZ(i)));
@@ -2220,62 +2518,220 @@ function ltForms() {
     return G;
   };
   const coniferTiers = k => Array.from({ length: k }, (_, i) => { const f = i / k; return [f * 0.86, Math.min(1, f * 0.86 + 0.34 + 0.05 * (k - i) / k), 1 - 0.8 * Math.pow(f, 0.95)]; });
-  // trunk: tapered stem (y 0..1, radius 1 at the foot) and three limbs that fork into the crown from about 0.62 of its height
+  const tube = (parts, a, b, r0, r1, sides) => {  // a tapered open cylinder from point a to point b
+    const up = new THREE.Vector3(0, 1, 0), s = new THREE.Vector3(...a), dv = new THREE.Vector3(...b).sub(s), L = dv.length();
+    const g = new THREE.CylinderGeometry(r1, r0, L, sides, 1, true); g.translate(0, L / 2, 0);
+    g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(up, dv.normalize())); g.translate(s.x, s.y, s.z); g.deleteAttribute('uv'); parts.push(g);
+  };
+  const barkShade = (G, f) => { const p = G.attributes.position, c = new Float32Array(p.count * 3); for (let i = 0; i < p.count; i++) { const v = f(p.getX(i), p.getY(i), p.getZ(i)); c[3 * i] = c[3 * i + 1] = c[3 * i + 2] = v; } G.setAttribute('color', new THREE.BufferAttribute(c, 3)); return G; };
+  // trunk (hull levels): tapered stem (y 0..1, radius 1 at the foot) and three limbs that fork into the crown from about 0.62 of its height
   const trunk = (() => {
-    const parts = [], stem = new THREE.CylinderGeometry(0.62, 1, 1, 6, 1, true); stem.translate(0, 0.5, 0); parts.push(stem);
-    const up = new THREE.Vector3(0, 1, 0);
-    [[0.6, 0.3, 2.2, 0.98], [0.68, 2.4, 2.0, 1.0], [0.64, 4.4, 1.9, 0.97]].forEach(([y0, a, reach, y1]) => {
-      const s = new THREE.Vector3(0, y0, 0), e = new THREE.Vector3(Math.cos(a) * reach, y1, Math.sin(a) * reach), dv = e.clone().sub(s), L = dv.length();
-      const g = new THREE.CylinderGeometry(0.2, 0.36, L, 4, 1, true); g.translate(0, L / 2, 0);
-      g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(up, dv.normalize())); g.translate(s.x, s.y, s.z); parts.push(g);
-    });
-    for (const g of parts) g.deleteAttribute('uv');
-    const G = mergeGeometries(parts, false), p = G.attributes.position, c = new Float32Array(p.count * 3);
-    for (let i = 0; i < p.count; i++) { const v = 0.78 + 0.25 * Math.min(1, p.getY(i)); c[3 * i] = c[3 * i + 1] = c[3 * i + 2] = v; }
-    G.setAttribute('color', new THREE.BufferAttribute(c, 3));
-    return G;
+    const parts = [], stem = new THREE.CylinderGeometry(0.62, 1, 1, 6, 1, true); stem.translate(0, 0.5, 0); stem.deleteAttribute('uv'); parts.push(stem);
+    [[0.6, 0.3, 2.2, 0.98], [0.68, 2.4, 2.0, 1.0], [0.64, 4.4, 1.9, 0.97]].forEach(([y0, a, reach, y1]) => tube(parts, [0, y0, 0], [Math.cos(a) * reach, y1, Math.sin(a) * reach], 0.36, 0.2, 4));
+    return barkShade(mergeGeometries(parts, false), (x, y) => 0.78 + 0.25 * Math.min(1, y));
   })();
-  // ground disc: unit radius in the x-z plane, vertex alpha 1 in the middle -> 0 at the rim (soft contact shade)
-  const disc = (() => {
-    const n = 10, P = [0, 0, 0], C = [1, 1, 1, 1], I = [];
-    for (const [r, a] of [[0.55, 0.85], [1, 0]]) for (let i = 0; i < n; i++) { const t = (i + 0.5 * (r < 1)) / n * 6.283; P.push(Math.cos(t) * r, 0, Math.sin(t) * r); C.push(1, 1, 1, a); }
-    for (let i = 0; i < n; i++) { const j = (i + 1) % n, a = 1 + i, b = 1 + j, c = 1 + n + i, d = 1 + n + j; I.push(0, b, a, a, b, d, a, d, c); }
-    const G = new THREE.BufferGeometry(); G.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); G.setAttribute('color', new THREE.Float32BufferAttribute(C, 4)); G.setIndex(I);
-    return G;
+  // trunk (card level): x / z in crown radii, y in crown-centre heights: a flared stem to 0.62, five limbs forking up and out to about
+  // 0.55 of the crown radius, two side branches each, a short leader; seen between the leaf cards
+  const trunkX = (() => {
+    const rnd = rng(97), parts = [];
+    tube(parts, [0, -0.02, 0], [0, 0.05, 0], 0.1, 0.066, 8);
+    tube(parts, [0, 0.05, 0], [0.01, 0.62, 0.005], 0.066, 0.05, 8);
+    tube(parts, [0.01, 0.6, 0.005], [0.03, 1.08, 0.02], 0.034, 0.012, 5);
+    for (let k = 0; k < 5; k++) {
+      const a = k * 1.2566 + (rnd() - 0.5) * 0.6, y0 = 0.52 + 0.1 * rnd(), reach = 0.42 + 0.14 * rnd(), y1 = 0.92 + 0.12 * rnd();
+      const s = [0.01, y0, 0.005], e = [Math.cos(a) * reach, y1, Math.sin(a) * reach];
+      tube(parts, s, e, 0.034, 0.014, 5);
+      for (const sd of [-1, 1]) {
+        const f = 0.45 + 0.2 * rnd(), m = [s[0] + (e[0] - s[0]) * f, s[1] + (e[1] - s[1]) * f, s[2] + (e[2] - s[2]) * f], aa = a + sd * (0.5 + 0.3 * rnd()), rr = reach * (0.95 + 0.25 * rnd());
+        tube(parts, m, [Math.cos(aa) * rr, Math.min(1.12, m[1] + 0.18 + 0.1 * rnd()), Math.sin(aa) * rr], 0.016, 0.006, 4);
+      }
+    }
+    return barkShade(mergeGeometries(parts, false), (x, y) => 0.7 + 0.3 * Math.min(1, y));
   })();
-  // clump layouts [x, y, z, size]; the same seed with icosphere detail 2 gives the close-range variant (same shape, rounder outline)
-  const BA = [[0, 0.34, 0, 0.5], [0.46, 0.02, 0.18, 0.42], [-0.42, 0.06, -0.24, 0.42], [0.1, -0.16, -0.48, 0.38], [-0.3, -0.18, 0.42, 0.38]];
-  const BB = [[-0.06, 0.3, 0.06, 0.5], [0.44, 0.1, -0.3, 0.4], [0.04, -0.12, 0.5, 0.4], [-0.5, -0.06, -0.08, 0.38], [0.36, -0.22, 0.3, 0.34]];
+  // conifer trunk: one straight tapered stem to the top (y 0..1, radius 1 at the foot), a little root flare
+  const trunkC = (() => {
+    const parts = [];
+    tube(parts, [0, 0, 0], [0, 0.03, 0], 1.45, 1, 7);
+    tube(parts, [0, 0.03, 0], [0, 1, 0], 1, 0.12, 7);
+    return barkShade(mergeGeometries(parts, false), (x, y) => 0.8 + 0.2 * Math.min(1, y));
+  })();
+  // clump layouts [x, y, z, size]; A: coast live oak (wide, flatter, irregular), B: plane / deciduous (rounder, taller), pine: umbrella
+  const BA = [[0, 0.3, 0, 0.5], [0.5, 0.02, 0.18, 0.44], [-0.46, 0.06, -0.24, 0.44], [0.1, -0.14, -0.5, 0.4], [-0.3, -0.16, 0.44, 0.4], [0.62, 0.14, -0.34, 0.34]];
+  const BB = [[-0.06, 0.34, 0.06, 0.52], [0.42, 0.1, -0.3, 0.4], [0.04, -0.12, 0.5, 0.4], [-0.48, -0.06, -0.08, 0.38], [0.34, -0.22, 0.3, 0.34]];
+  const PI = [[0, 0.32, 0, 0.42], [0.5, 0.22, 0.12, 0.36], [-0.46, 0.26, -0.22, 0.36], [0.12, 0.18, 0.52, 0.34], [-0.22, 0.12, -0.52, 0.33], [0.02, -0.2, 0.04, 0.3]];
   const EU = [[0.05, 0.62, 0, 0.27], [0.55, 0.3, 0.2, 0.22], [-0.45, 0.1, -0.32, 0.23], [0.15, -0.35, 0.55, 0.2], [-0.4, 0.42, 0.4, 0.2], [0.42, -0.2, -0.45, 0.19], [-0.2, -0.55, -0.05, 0.18]];
+  const nc = k => Math.round(k * LT_CARDS);
   return {
-    ...Object.fromEntries(isPhone ? [] : [['broadAX', crown(11, BA, 2, 0.28)], ['broadBX', crown(23, BB, 2, 0.3)], ['eucX', crown(53, EU, 2, 0.36, 1, 0.8)]]),
-    broadA: crown(11, BA, 1, 0.28),
+    broadAX: crown(11, BA, 1, 0.3, 1, 0.86, { n: nc(330), size: 0.34, cell: 1, shrink: 0.8 }),
+    broadBX: crown(23, BB, 1, 0.3, 1, 0.92, { n: nc(290), size: 0.4, cell: 0, shrink: 0.8 }),
+    pineX: crown(31, PI, 1, 0.32, 1, 0.62, { n: nc(240), size: 0.36, cell: 2, ys: 0.8, shrink: 0.8 }),
+    eucX: crown(53, EU, 1, 0.36, 1, 0.8, { n: nc(200), size: 0.32, cell: 3, hang: true, ys: 0.6, shrink: 0.78 }),
+    coniferX: conifer(41, coniferTiers(6), 8, true, { n: nc(240), size: 0.36, cell: 2, ys: 0.42 }),
+    broadA: crown(11, BA, 1, 0.3, 1, 0.86),
     broadB: crown(23, BB, 1, 0.3),
+    pine: crown(31, PI, 1, 0.32, 1, 0.62),
     broadLo: crown(37, [[0, 0, 0, 1]], 1, 0.2),
     conifer: conifer(41, coniferTiers(5), 8, true),
     coniferLo: conifer(43, coniferTiers(3), 6, false),
     euc: crown(53, EU, 1, 0.36, 1, 0.8),
     eucLo: crown(59, [[0.05, 0.4, 0, 0.42], [0.42, -0.15, 0.2, 0.34], [-0.38, -0.25, -0.24, 0.34]], 1, 0.28, 1, 0.85),
-    trunk, disc };
+    trunk, trunkX, trunkC };
 }
-// one tree -> its form, crown matrix inputs and tints (stable: everything from the data and a hash of the position)
+// one tree -> its form, species, crown inputs and tints (stable: everything from the data and a hash of the position); before the fit
 function ltTree(T, i) {
   const h = Math.max(2, T.h[i] / 10), t = T.t[i], hs = (((T.x[i] * 73856093) ^ (T.z[i] * 19349663)) >>> 0);
   const rnd = k => { let q = Math.imul(hs ^ Math.imul(k + 1, 0x9e3779b1), 0x85ebca6b); q ^= q >>> 13; q = Math.imul(q, 0xc2b2ae35); q ^= q >>> 16; return (q >>> 0) / 4294967296; };
-  let b = T.b[i] / 10, r = Math.max(0.5, T.r[i] / 10), form = rnd(6) < 0.5 ? 'broadA' : 'broadB', kind = 0;
-  if (t === 1) { form = 'conifer'; kind = 1; r = Math.min(r, 0.22 * h); b = Math.max(0.06 * h, Math.min(b, 0.2 * h)); }
-  else if (t === 2 && h >= 40) { form = 'euc'; kind = 2; r = Math.max(0.1 * h, Math.min(r, 0.2 * h)); b = Math.max(b, 0.5 * h); }  // eucalyptus: narrow high crown
-  else if (t === 3) { kind = 3; r = Math.min(r, 0.42 * h); b = Math.min(Math.max(b, 0.12 * h), 0.3 * h); }
-  else { r = Math.min(r, (t === 2 ? 0.32 : 0.38) * h); b = Math.min(Math.max(b, Math.min(2.2, 0.22 * h)), 0.5 * h); }
+  let b = T.b[i] / 10, r = Math.max(0.5, T.r[i] / 10), kind = 0, sp, form;
+  if (t === 1) {
+    kind = 1; r = Math.min(r, 0.22 * h);
+    if (r > 0.19 * h && h < 30) { sp = 'pine'; form = 'pine'; b = Math.max(b, 0.35 * h); }  // a wide crown on a pointed tree: umbrella pine
+    else { sp = rnd(8) < 0.6 ? 'redwood' : 'cedar'; form = 'conifer'; b = Math.max(0.06 * h, Math.min(b, 0.2 * h)); }
+  } else if (t === 2 && h >= 40) { kind = 2; sp = 'euc'; form = 'euc'; r = Math.max(0.1 * h, Math.min(r, 0.2 * h)); b = Math.max(b, 0.5 * h); }  // eucalyptus: narrow high crown
+  else if (t === 3) { kind = 3; sp = 'small'; form = rnd(6) < 0.5 ? 'broadA' : 'broadB'; r = Math.min(r, 0.42 * h); b = Math.min(Math.max(b, 0.12 * h), 0.3 * h); }
+  else { const q = rnd(6); sp = t === 2 ? (q < 0.5 ? 'oak' : 'plane') : q < 0.5 ? 'oak' : q < 0.85 ? 'plane' : 'warm'; form = sp === 'oak' ? 'broadA' : 'broadB';
+    r = Math.min(r, (t === 2 ? 0.32 : 0.38) * h); b = Math.min(Math.max(b, Math.min(2.2, 0.22 * h)), 0.5 * h); }
   r *= 0.94;  // a touch under the lidar crown radius: segments include the outer leaf fringe
-  if (kind !== 1 && kind !== 2) b = Math.max(b, h - 2.1 * r);  // the lidar crown base runs low (lowest returns): a rounded crown, no taller than ~1.1 x its width
+  if (form === 'broadA' || form === 'broadB') b = Math.max(b, h - 2.1 * r);  // the lidar crown base runs low (lowest returns): a rounded crown, no taller than ~1.1 x its width
   b = Math.min(b, h - 1);
-  const pal = LT_TINTS[kind], tint = pal[Math.floor(rnd(1) * pal.length)], v = 0.92 + 0.16 * rnd(2), hue = (rnd(7) - 0.5) * 0.06;
-  return { h, b, r, ch: h - b, form, lo: form.replace(/[AB]$/, '') + 'Lo', kind, yaw: rnd(0) * 6.283, jx: 0.88 + 0.24 * rnd(3), jz: 0.88 + 0.24 * rnd(4), jy: 0.92 + 0.16 * rnd(5),
-    tint: [tint[0] * v * (1 + hue), tint[1] * v, tint[2] * v * (1 - hue)] };
+  const S = LT_SPECIES[sp], tint = S.tints[Math.floor(rnd(1) * S.tints.length)], v = 0.92 + 0.16 * rnd(2), hue = (rnd(7) - 0.5) * 0.06;
+  const lo = form === 'conifer' ? 'coniferLo' : form === 'euc' ? 'eucLo' : 'broadLo';
+  const trunkForm = form === 'conifer' ? 'trunkC' : 'trunk';
+  const rad = Math.max(0.09, Math.min(0.7, [0.013, 0.014, 0.015, 0.013][kind] * h + 0.05));  // stem radius: ~0.35 m diameter at 10 m, 1 m at 40 m
+  return { h, b, r, ch: h - b, form, lo, kind, sp, trunkForm, rad, yaw: rnd(0) * 6.283, jx: 0.88 + 0.24 * rnd(3), jz: 0.88 + 0.24 * rnd(4), jy: 0.92 + 0.16 * rnd(5),
+    tint: [tint[0] * v * (1 + hue), tint[1] * v, tint[2] * v * (1 - hue)], bark: S.bark };
 }
 const lmSettled = () => lm.status !== 'loading' && !(lm.status === 'not started' && ['loading', 'not started'].includes(lidar.status));  // landmarks placed, failed or not wanted
 const until = (fn, ms) => new Promise(res => { const t0 = performance.now(); const k = () => (fn() || performance.now() - t0 > ms ? res() : setTimeout(k, 60)); k(); });
+// the buildings as drawn, for the clearance: lidar chunks (replaced ones are collapsed to a point), landmark models, modelled shells
+// (plan buildings and the Grimes BIM exterior), grey masses, the own exterior (campus view: the anchor)
+function ltSolids() {
+  const out = [];
+  for (const m of lidar.meshes) if (m.isMesh) out.push(m);
+  for (const m of lm.meshes) out.push(m);
+  for (const rec of nbShells.list) if (rec.status === 'loaded' && rec.meshList) out.push(...rec.meshList);
+  for (const o of ctx.dyn.children) if (o.isMesh && o.userData.masses) out.push(o);
+  for (const r of records) if (r.ext || campusMode) out.push(r.mesh);
+  return out;
+}
+// top-height raster of the solids (0.5 m cells in 16 m tiles, only where there is geometry): every triangle marks the cells whose centre
+// lies within LT_CELL_R of it with its height there (walls: their top; sloped roofs: the plane height plus the slope over LT_CELL_R)
+async function ltRaster(solids, box) {
+  const TS = 32, TM = TS * LT_CELL, nTx = Math.ceil((box[1] - box[0]) / TM) + 1, tiles = new Map(), v = new THREE.Vector3();
+  const nI = nTx * TS, nJ = (Math.ceil((box[3] - box[2]) / TM) + 1) * TS;
+  const mark = (i, j, y) => {
+    if (i < 0 || j < 0 || i >= nI || j >= nJ) return;
+    const k = (i >> 5) + (j >> 5) * nTx; let a = tiles.get(k);
+    if (!a) { a = new Float32Array(TS * TS).fill(-Infinity); tiles.set(k, a); }
+    const q = (i & 31) + (j & 31) * TS; if (y > a[q]) a[q] = y;
+  };
+  let ts = performance.now(), nTri = 0;
+  for (const m of solids) {
+    m.updateWorldMatrix(true, false);
+    const p = m.geometry.attributes.position, ix = m.geometry.index, n = ix ? ix.count : p.count, W = new Float32Array(p.count * 3), id = m.matrixWorld.equals(new THREE.Matrix4());
+    for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); if (!id) v.applyMatrix4(m.matrixWorld); W[3 * i] = v.x - box[0]; W[3 * i + 1] = v.y; W[3 * i + 2] = v.z - box[2]; }
+    for (let t = 0; t < n; t += 3) {
+      const a = 3 * (ix ? ix.getX(t) : t), b = 3 * (ix ? ix.getX(t + 1) : t + 1), c = 3 * (ix ? ix.getX(t + 2) : t + 2);
+      const ax = W[a], ay = W[a + 1], az = W[a + 2], bx = W[b], by = W[b + 1], bz = W[b + 2], cx = W[c], cy = W[c + 1], cz = W[c + 2];
+      if (ax === bx && ax === cx && az === bz && az === cz && ay === by && ay === cy) continue;
+      nTri++;
+      const yMax = Math.max(ay, by, cy), yMin = Math.min(ay, by, cy);
+      const i0 = Math.floor((Math.min(ax, bx, cx) - LT_CELL_R) / LT_CELL), i1 = Math.floor((Math.max(ax, bx, cx) + LT_CELL_R) / LT_CELL);
+      const j0 = Math.floor((Math.min(az, bz, cz) - LT_CELL_R) / LT_CELL), j1 = Math.floor((Math.max(az, bz, cz) + LT_CELL_R) / LT_CELL);
+      if ((i1 - i0 + 1) * (j1 - j0 + 1) <= 9) { for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) mark(i, j, yMax); continue; }
+      // larger triangle: per cell, the 2D distance from the cell centre; height from the plane where it is not a wall
+      const ux = bx - ax, uz = bz - az, wx = cx - ax, wz = cz - az, den = ux * wz - uz * wx;
+      const flat = Math.abs(den) > 1e-6 && Math.abs(den) / Math.max(1e-9, Math.hypot((by - ay) * wz - uz * (cy - ay), (cy - ay) * ux - wx * (by - ay), den)) > 0.3;
+      const segD = (px, pz, x1, z1, x2, z2) => { const dx = x2 - x1, dz = z2 - z1, L = dx * dx + dz * dz, s = L > 0 ? Math.max(0, Math.min(1, ((px - x1) * dx + (pz - z1) * dz) / L)) : 0; return Math.hypot(px - x1 - s * dx, pz - z1 - s * dz); };
+      for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
+        const px = (i + 0.5) * LT_CELL, pz = (j + 0.5) * LT_CELL;
+        let inside = false, l1 = 0, l2 = 0;
+        if (Math.abs(den) > 1e-9) { l1 = ((px - ax) * wz - (pz - az) * wx) / den; l2 = ((pz - az) * ux - (px - ax) * uz) / den; inside = l1 >= 0 && l2 >= 0 && l1 + l2 <= 1; }
+        if (!inside && Math.min(segD(px, pz, ax, az, bx, bz), segD(px, pz, bx, bz, cx, cz), segD(px, pz, cx, cz, ax, az)) > LT_CELL_R) continue;
+        let y = yMax;
+        if (flat) {
+          const gx = ((by - ay) * wz - (cy - ay) * uz) / den, gz = ((cy - ay) * ux - (by - ay) * wx) / den;  // plane slope
+          const L1 = Math.max(0, l1), L2 = Math.max(0, l2), sc = L1 + L2 > 1 ? 1 / (L1 + L2) : 1;
+          y = Math.min(yMax, Math.max(yMin, ay + (by - ay) * L1 * sc + (cy - ay) * L2 * sc) + Math.hypot(gx, gz) * LT_CELL_R * 2);
+        }
+        mark(i, j, y);
+      }
+      if ((t & 4095) === 0 && performance.now() - ts > 12) { await new Promise(r => setTimeout(r, 0)); ts = performance.now(); }
+    }
+    await new Promise(r => setTimeout(r, 0)); ts = performance.now();
+  }
+  const R = { box, tiles, nTx, nI, nJ, triangles: nTri };
+  R.top = (i, j) => { if (i < 0 || j < 0 || i >= nI || j >= nJ) return -Infinity; const a = tiles.get((i >> 5) + (j >> 5) * nTx); return a ? a[(i & 31) + (j & 31) * TS] : -Infinity; };
+  // marked cells within reach of (x, z): [dx, dz, top] triples into out (reused), returns the count
+  R.near = (x, z, reach, out) => {
+    let n = 0;
+    const fx = (x - box[0]) / LT_CELL, fz = (z - box[2]) / LT_CELL, rc = reach / LT_CELL;
+    for (let j = Math.floor(fz - rc); j <= Math.floor(fz + rc); j++) {
+      if (j < 0 || j >= nJ) continue;
+      for (let i = Math.floor(fx - rc); i <= Math.floor(fx + rc); i++) {
+        const y = R.top(i, j); if (y === -Infinity) continue;
+        const dx = (i + 0.5) * LT_CELL + box[0] - x, dz = (j + 0.5) * LT_CELL + box[2] - z;
+        if (dx * dx + dz * dz > reach * reach) continue;
+        out[3 * n] = dx; out[3 * n + 1] = dz; out[3 * n + 2] = y; n++;
+      }
+    }
+    return n;
+  };
+  return R;
+}
+// the clearance fit of one tree (see the section head) -> null (dropped; why counts the reason) or the placed tree. The lidar position is
+// the tree top: the crown may move up to 0.45 of its radius from it into free space, the trunk up to LT_MOVE_M (and stays within a
+// quarter of the crown radius of the crown centre). Crown candidates on three rings; each takes the largest radius that clears every
+// wall above its base (LT_GAP_M); a trunk position nearest the top that clears the walls by LT_WALL_M; best = largest crown, least moved.
+const LT_MOVE_M = 2.5;
+const LT_OFFS = (() => { const o = [[0, 0]]; for (const m of [0.15, 0.3, 0.45]) for (let k = 0; k < 12; k++) o.push([Math.cos(k * Math.PI / 6) * m, Math.sin(k * Math.PI / 6) * m]); return o; })();
+let ltNear = new Float32Array(3 * 4096), ltObs = new Float32Array(2 * 4096), ltStem = new Float32Array(3 * 4096);
+function ltFitTree(tr, x, z, g, R, why) {
+  const rFull = tr.r * Math.max(tr.jx, tr.jz), H = tr.b + 0.5 * tr.ch, mv = Math.min(LT_MOVE_M, 0.4 * rFull);
+  const yBot = g + tr.b + tr.ch / 2 * (1 - tr.jy), yObst = Math.min(yBot, g + 0.5 * H) - 0.25;
+  const reach = rFull * 1.45 + mv + 1.5, cap = Math.ceil(Math.PI * (reach / LT_CELL + 1) ** 2) * 3;
+  if (ltNear.length < cap) { ltNear = new Float32Array(cap); ltObs = new Float32Array(cap); ltStem = new Float32Array(cap); }
+  const n = R.near(x, z, reach, ltNear), gLo = g - 2;
+  let no = 0, ns = 0;
+  for (let k = 0; k < n; k++) {
+    const dx = ltNear[3 * k], dz = ltNear[3 * k + 1], top = ltNear[3 * k + 2];
+    if (top > yObst) { ltObs[2 * no] = dx; ltObs[2 * no + 1] = dz; no++; }
+    if (top > gLo + LT_DECK_M && Math.hypot(dx, dz) < mv + rFull * 0.15 + LT_WALL_M + 3) { ltStem[3 * ns] = dx; ltStem[3 * ns + 1] = dz; ltStem[3 * ns + 2] = top; ns++; }
+  }
+  const stemClear = (tx, tz) => {  // distance from a trunk position (offset from the top) to the nearest wall standing above its ground
+    const gT = terrSurf(x + tx, z + tz);
+    let d = Infinity;
+    for (let k = 0; k < ns; k++) if (ltStem[3 * k + 2] > gT + LT_DECK_M) { const q = Math.hypot(ltStem[3 * k] - tx, ltStem[3 * k + 1] - tz); if (q < d) d = q; }
+    return [d - LT_CELL_R, gT];
+  };
+  const minR = Math.max(0.9, 0.3 * rFull);
+  let best = null, sawCrown = false;
+  for (const [fx, fz] of LT_OFFS) {
+    const ox = fx * rFull, oz = fz * rFull, om = Math.hypot(ox, oz);
+    let C = Infinity;
+    for (let k = 0; k < no; k++) { const d = Math.hypot(ltObs[2 * k] - ox, ltObs[2 * k + 1] - oz); if (d < C) C = d; }
+    const Rc = Math.min(rFull, C - LT_CELL_R - LT_GAP_M);
+    if (Rc < minR) continue;
+    sawCrown = true;
+    if (best && Rc - 0.3 * om < best.score) continue;  // cannot win even with the trunk at the top
+    // trunk: the point of the disc |T - crown| <= Rc / 4 nearest the top, else turned towards free space or at the crown centre
+    const lim = 0.25 * Rc, toTop = om > lim ? lim / om : 1, cand = [[ox * (1 - toTop), oz * (1 - toTop)]];
+    if (om > 1e-6) { const a0 = Math.atan2(-oz, -ox); for (const da of [0.8, -0.8, 1.6, -1.6]) cand.push([ox + Math.cos(a0 + da) * lim, oz + Math.sin(a0 + da) * lim]); cand.push([ox, oz]); }
+    else for (let q = 0; q < 6; q++) cand.push([Math.cos(q * 1.047) * lim, Math.sin(q * 1.047) * lim]);
+    for (const [tx, tz] of cand) {
+      const tm = Math.hypot(tx, tz); if (tm > mv + 1e-6) continue;
+      const stemR = Math.max(tr.rad, 0.1 * Rc), [sd, gT] = stemClear(tx, tz);
+      if (sd < stemR + LT_WALL_M) continue;
+      const score = Rc - 0.3 * om - 0.3 * tm;
+      if (!best || score > best.score + 1e-6) best = { score, Rc, ox, oz, om, tx, tz, tm, sd, gT };
+      break;  // candidates are ordered nearest-to-top first
+    }
+    if (best && best.Rc >= rFull - 1e-6 && best.om === 0 && best.tm === 0) break;  // untouched: nothing better exists
+  }
+  if (!best) { if (sawCrown) why.wall++; else why.noRoom++; return null; }
+  const s = Math.min(1, best.Rc / rFull), ch = s < 0.999 ? tr.ch * (0.55 + 0.45 * s) : tr.ch, dTC = Math.hypot(best.ox - best.tx, best.oz - best.tz);
+  return { x: x + best.tx, z: z + best.tz, g, gT: best.gT, cx: x + best.ox, cz: z + best.oz, r: tr.r * s, b: tr.h - ch, ch, s, o: best.om, t: best.tm,
+    rad: Math.max(0.06, Math.min(tr.rad, best.sd / 2.75, (best.Rc - dTC) / 2.7)) };
+}
 async function loadLidarTrees() {
   if (lt.status !== 'not started') return;
   if (!registry.campusTrees) { lt.status = 'not configured'; return; }
@@ -2284,139 +2740,145 @@ async function loadLidarTrees() {
   const t0 = performance.now(), T = await fetchJson(new URL(registry.campusTrees, registryUrl).href, true).catch(() => null);
   if (!T || !T.origin || !Array.isArray(T.x)) { lt.status = 'no file'; return; }
   lt.ms.fetch = Math.round(performance.now() - t0);
-  // the own model decides which trees go now; neighbour shells and landmarks remove theirs once they are placed (ltCull)
-  const t1 = performance.now();
   const map = (x, z) => { const [la, lo] = sceneToLLOf(T.origin, 0, x, z); return llToScene(la, lo); };
   const o = map(0, 0), ex = map(100, 0), ez = map(0, 100);
   const A = (ex[0] - o[0]) / 100, B = (ez[0] - o[0]) / 100, C = (ex[1] - o[1]) / 100, D = (ez[1] - o[1]) / 100, det = A * D - B * C;
   const area = T.area || { frameX: [-600, 600], frameZ: [-600, 600] };
   lt.inSquare = (x, z) => { const u = x - o[0], w = z - o[1], fx = (D * u - B * w) / det, fz = (-C * u + A * w) / det; return fx > area.frameX[0] && fx < area.frameX[1] && fz > area.frameZ[0] && fz < area.frameZ[1]; };
   const gx0 = terr.x0 + 1, gx1 = terr.x0 + (terr.nx - 1) * terr.sp - 1, gz0 = terr.z0 + 1, gz1 = terr.z0 + (terr.nz - 1) * terr.sp - 1;
-  const n = T.count || T.x.length, cand = [], drop = { offTerrain: 0, inBuilding: 0 };
+  const n = T.count || T.x.length, cand = [];
+  let offTerrain = 0;
   for (let i = 0; i < n; i++) {
     const fx = T.x[i] / 10, fz = T.z[i] / 10, x = A * fx + B * fz + o[0], z = C * fx + D * fz + o[1];
-    if (x < gx0 || x > gx1 || z < gz0 || z > gz1) { drop.offTerrain++; continue; }
+    if (x < gx0 || x > gx1 || z < gz0 || z > gz1) { offTerrain++; continue; }
     cand.push([i, x, z, terrSurf(x, z)]);
   }
-  const solids = [];  // own exterior (campus view: the anchor's shell)
-  for (const r of records) if (r.ext || campusMode) solids.push(r.mesh);
-  const inside = await treesInside(cand, solids);
-  lt.ms.inside = Math.round(performance.now() - t1);
-  const keep = cand.filter((k, j) => !inside.has(j));
-  drop.inBuilding = inside.size;
-  const F = ltForms();
-  lt.mats = { crown: ltMaterial(false), trunk: ltMaterial(false, { trunk: true }), fade: ltMaterial(false, { fade: true }), disc: ltMaterial(false, { disc: true }), depth: ltMaterial(true) };
-  const chunks = new Map(), key = (x, z) => Math.floor(x / LT_CHUNK_M) + ',' + Math.floor(z / LT_CHUNK_M);
-  for (const k of keep) { const c = key(k[1], k[2]); if (!chunks.has(c)) chunks.set(c, []); chunks.get(c).push(k); }
+  lt.T = T; lt.cand = cand; lt.offTerrain = offTerrain; lt.inFile = n;
   lt.tree = i => ltTree(T, i);
-  lt.forms = F;
-  const tris = { x: 0, hi: 0, lo: 0, trunk: 0, disc: 0 };
-  for (const [ck, list] of chunks) {
-    await new Promise(r => setTimeout(r, 0));  // one chunk per task
-    const byForm = new Map(), add = (f, k) => { if (!byForm.has(f)) byForm.set(f, []); byForm.get(f).push(k); };
-    for (const k of list) { const tr = ltTree(T, k[0]); add(tr.form, k); add(tr.lo, k); if (F[tr.form + 'X']) add(tr.form + 'X', k); }
-    byForm.set('trunk', list); byForm.set('disc', list);
-    const [cx, cz] = ck.split(',').map(v => (+v + 0.5) * LT_CHUNK_M), cy = list.reduce((a, k) => a + k[3], 0) / list.length;
-    for (const [form, items] of byForm) {
-      const m = ltMesh(form, items, false), lod = form === 'trunk' || form === 'disc' ? form : form.endsWith('Lo') ? 'lo' : form.endsWith('X') ? 'x' : 'hi';
-      m.userData.chunkC = [cx, cz, cy]; m.userData.lod = lod; m.userData.hasX = lod === 'hi' && !!F[form + 'X']; tris[lod] += m.userData.tris;
-      if (lod !== 'lo' && lod !== 'disc') m.visible = false;  // the LOD check before the first frame decides
-    }
-  }
-  lt.keep = new Map(keep.map(k => [k[0], k]));
-  Object.assign(lt, { status: 'loaded', inFile: n, shown: keep.length, dropped: drop, chunks: chunks.size, triangles: Math.round(tris.x + tris.hi + tris.lo + tris.trunk + tris.disc), tris: Object.fromEntries(Object.entries(tris).map(([k, v]) => [k, Math.round(v)])) });
-  lt.ms.build = Math.round(performance.now() - t1); lt.ms.total = Math.round(performance.now() - t0); lt.atMs = Math.round(performance.now());
+  lt.forms = ltForms();
+  ltLeafU.uLeaf.value = ltLeafAtlas();
+  lt.mats = { crown: ltMaterial(false), cards: ltMaterial(false, { cards: true }), trunk: ltMaterial(false, { trunk: true }), depth: ltMaterial(true), depthCards: ltMaterial(true, { cards: true }) };
+  // ambient occlusion: the trees stay out of the override pass (it cannot cut the leaf cards) and are drawn here with their own normal
+  // materials, so the AO pass sees the crowns rather than the wall edge behind them (which used to print a dark line across the foliage)
+  lt.nmats = { solid: ltMaterial(false, { normal: true }), cards: ltMaterial(false, { normal: true, cards: true }) };
+  aoTrees = (rr, rt) => {
+    if (!lt.group.parent || !ltOn()) return;
+    const ac = rr.autoClear; rr.autoClear = false; rr.setRenderTarget(rt);
+    for (const m of lt.meshes) { m.userData.mat = m.material; m.material = m.material === lt.mats.cards ? lt.nmats.cards : lt.nmats.solid; }
+    lt.group.visible = true; rr.render(lt.group, camera); lt.group.visible = false;  // restored with the scene by restoreVisibility
+    for (const m of lt.meshes) { m.material = m.userData.mat; m.userData.mat = null; }
+    rr.autoClear = ac;
+  };
+  // the fit needs the buildings as drawn: wait for the lidar buildings, the landmarks and the modelled shells (late ones re-run it)
+  await until(() => !['loading', 'not started'].includes(lidar.status) && lmSettled() && nbShells.done, 20000);
+  lt.ms.waited = Math.round(performance.now() - t0);
+  lt.fitStarted = true;
+  await ltFit();
+  lt.status = 'loaded';
+  lt.ms.total = Math.round(performance.now() - t0); lt.atMs = Math.round(performance.now());
   rebuildOsmTrees();
-  if (lm.meshes.length) await ltCull(lm.meshes);
-  updateContext(); syncControls(); shadowDirty();
-  // neighbour shells: plan buildings by their meshes, the BIM shell (Grimes, ~1 M triangles) by its placed outline
-  await until(() => nbShells.done, 15000);
-  const shellMeshes = [], rings = [];
-  for (const rec of nbShells.list) if (rec.status === 'loaded') { if (rec.external) { if (rec.ring) rings.push(rec.ring); } else shellMeshes.push(...rec.meshList); }
-  await ltCull(shellMeshes, rings);
-  ltFadeNear();
-  lt.shellsCulled = true;
-  lt.ms.shellsCulledAt = Math.round(performance.now() - t0);
+  updateContext(); syncControls(); syncAttribution(); shadowDirty();
+  lt.shellsCulled = true;  // (name kept: the arrival hand-off waits for it)
+  lt.fitDone = true;
+  if (lt.again) { lt.again = false; ltRefit(); }
 }
-// one InstancedMesh of a form for the given trees ([i, x, z, groundY]); fade: the see-through crowns near the registry buildings
-function ltMesh(form, items, fade) {
-  const F = lt.forms, isTrunk = form === 'trunk', isDisc = form === 'disc', geo = F[form];
-  const mesh = new THREE.InstancedMesh(geo, isTrunk ? lt.mats.trunk : isDisc ? lt.mats.disc : fade ? lt.mats.fade : lt.mats.crown, items.length);
-  const M4 = new THREE.Matrix4(), Q = new THREE.Quaternion(), S = new THREE.Vector3(), V = new THREE.Vector3(), N = new THREE.Vector3(), col = new THREE.Color(), up = new THREE.Vector3(0, 1, 0);
+// raster the drawn buildings, fit every candidate, (re)build the chunk meshes and the ground mask
+async function ltFit() {
+  const t1 = performance.now(), R = await ltRaster(ltSolids(), [terr.x0, terr.x0 + (terr.nx - 1) * terr.sp, terr.z0, terr.z0 + (terr.nz - 1) * terr.sp]);
+  lt.ms.raster = Math.round(performance.now() - t1);
+  const why = { wall: 0, noRoom: 0 }, keep = [], stat = { untouched: 0, shrunk: 0, moved: 0 };
+  let ts = performance.now();
+  for (const [i, x, z, g] of lt.cand) {
+    const f = ltFitTree(ltTree(lt.T, i), x, z, g, R, why);
+    if (f) { f.i = i; keep.push(f); if (f.s < 0.999) stat.shrunk++; else if (f.o > 0 || f.t > 0) stat.moved++; else stat.untouched++; }
+    if (performance.now() - ts > 12) { await new Promise(r => setTimeout(r, 0)); ts = performance.now(); }
+  }
+  lt.ms.fit = Math.round(performance.now() - t1 - lt.ms.raster);
+  // replace the meshes
+  for (const m of lt.meshes) { lt.group.remove(m); m.geometry.dispose(); }
+  lt.meshes = [];
+  const F = lt.forms, chunks = new Map(), key = (x, z) => Math.floor(x / LT_CHUNK_M) + ',' + Math.floor(z / LT_CHUNK_M);
+  for (const k of keep) { const c = key(k.x, k.z); if (!chunks.has(c)) chunks.set(c, []); chunks.get(c).push(k); }
+  const tris = { x: 0, hi: 0, lo: 0, trunk: 0 };
+  for (const [ck, list] of chunks) {
+    const byForm = new Map(), add = (f, k) => { if (!byForm.has(f)) byForm.set(f, []); byForm.get(f).push(k); };
+    for (const k of list) { const tr = ltTree(lt.T, k.i); add(tr.form, k); add(tr.lo, k); add(tr.form + 'X', k); add(tr.trunkForm, k); if (tr.trunkForm === 'trunk') add('trunkX', k); }
+    const [cx, cz] = ck.split(',').map(v => (+v + 0.5) * LT_CHUNK_M), cy = list.reduce((a, k) => a + k.g, 0) / list.length;
+    const hasX = byForm.has('trunkX');
+    for (const [form, items] of byForm) {
+      const m = ltMesh(form, items), lod = form === 'trunk' || form === 'trunkC' ? 'trunk' : form === 'trunkX' || form.endsWith('X') ? 'x' : form.endsWith('Lo') ? 'lo' : 'hi';
+      m.userData.chunkC = [cx, cz, cy]; m.userData.lod = lod; m.userData.form = form; m.userData.hasX = (lod === 'hi' && !!F[form + 'X']) || (form === 'trunk' && hasX);
+      tris[lod === 'trunk' || form === 'trunkX' ? 'trunk' : lod] += m.userData.tris;
+      if (lod !== 'lo') m.visible = false;  // the LOD check before the first frame decides
+    }
+    await new Promise(r => setTimeout(r, 0));
+  }
+  lt.keep = new Map(keep.map(k => [k.i, k]));
+  lt.fit = { ...stat, dropped: why.wall + why.noRoom, droppedWall: why.wall, droppedNoRoom: why.noRoom, rasterTriangles: R.triangles, solids: ltSolids().length };
+  lt.fits++;
+  Object.assign(lt, { shown: keep.length, dropped: { offTerrain: lt.offTerrain, inBuilding: why.wall, noRoom: why.noRoom }, chunks: chunks.size,
+    triangles: Math.round(tris.x + tris.hi + tris.lo + tris.trunk), tris: Object.fromEntries(Object.entries(tris).map(([k, v]) => [k, Math.round(v)])) });
+  lt.ms.build = Math.round(performance.now() - t1);
+  gmTrees(R, keep);  // ground mask: contact shade at the walls, soil under the crowns
+  shadowDirty();
+}
+// a landmark or shell placed after the fit: fit again against everything drawn now (one at a time; a request during a fit queues one more)
+async function ltRefit() {
+  if (!lt.fitStarted) return;  // the first fit has not started yet: it sees everything placed by then
+  if (!lt.fitDone || lt.fitting) { lt.again = true; return; }
+  lt.fitting = true; lt.again = false;
+  try { await ltFit(); } finally { lt.fitting = false; }
+  requestRender();
+  if (lt.again) ltRefit();
+}
+// one InstancedMesh of a form for the given placed trees
+function ltMesh(form, items) {
+  const F = lt.forms, geo = F[form], trunk = form.startsWith('trunk'), cards = !trunk && form.endsWith('X');
+  const mesh = new THREE.InstancedMesh(geo, trunk ? lt.mats.trunk : cards ? lt.mats.cards : lt.mats.crown, items.length);
+  const M4 = new THREE.Matrix4(), Q = new THREE.Quaternion(), S = new THREE.Vector3(), V = new THREE.Vector3(), col = new THREE.Color(), up = new THREE.Vector3(0, 1, 0);
   const aG = new Float32Array(items.length), aD = new Float32Array(items.length);
-  items.forEach(([i, x, z, g], j) => {
-    const tr = lt.tree(i);
-    if (isTrunk) {  // stem radius from the height (about 0.35 m diameter at 10 m, 1 m at 40 m), turned with the crown
-      const rad = Math.max(0.09, Math.min(0.7, [0.013, 0.014, 0.015, 0.013][tr.kind] * tr.h + 0.05));
-      Q.setFromAxisAngle(up, tr.yaw);
-      V.set(x, g - 0.3, z); S.set(rad, tr.b + 0.3 + tr.ch * (tr.kind === 1 ? 0.3 : tr.kind === 2 ? 0.42 : 0.3), rad); M4.compose(V, Q, S);
-      const bk = LT_BARK[tr.kind]; col.setRGB(bk[0], bk[1], bk[2], THREE.SRGBColorSpace);
-    } else if (isDisc) {  // flat on the drawn terrain (tilted to its slope), a little wider than the crown
-      const e = 1.5; N.set(terrSurf(x - e, z) - terrSurf(x + e, z), 2 * e, terrSurf(x, z - e) - terrSurf(x, z + e)).normalize();
-      Q.setFromUnitVectors(up, N); V.set(x, g + 0.06, z); const rd = tr.r * (tr.kind === 2 ? 1.0 : 1.12); S.set(rd, 1, rd); M4.compose(V, Q, S);
-      col.setRGB(1, 1, 1);
+  items.forEach((k, j) => {
+    const tr = lt.tree(k.i);
+    Q.setFromAxisAngle(up, tr.yaw);
+    if (form === 'trunkX') {  // crown-radius branches up to the crown centre
+      V.set(k.x, k.gT - 0.15, k.z); S.set(k.r, k.g - k.gT + k.b + 0.5 * k.ch + 0.15, k.r); col.setRGB(tr.bark[0], tr.bark[1], tr.bark[2], THREE.SRGBColorSpace);
+    } else if (form === 'trunkC') {
+      V.set(k.x, k.gT - 0.3, k.z); S.set(k.rad, k.g - k.gT + 0.3 + k.b + 0.85 * k.ch, k.rad); col.setRGB(tr.bark[0], tr.bark[1], tr.bark[2], THREE.SRGBColorSpace);
+    } else if (trunk) {
+      V.set(k.x, k.gT - 0.3, k.z); S.set(k.rad, k.g - k.gT + k.b + 0.3 + k.ch * (tr.kind === 2 ? 0.42 : 0.3), k.rad); col.setRGB(tr.bark[0], tr.bark[1], tr.bark[2], THREE.SRGBColorSpace);
     } else {
-      Q.setFromAxisAngle(up, tr.yaw);
-      V.set(x, g + tr.b + tr.ch / 2, z);
-      S.set(tr.r * tr.jx, (tr.kind === 1 ? tr.ch : tr.ch / 2) * tr.jy, tr.r * tr.jz);
-      M4.compose(V, Q, S);
+      V.set(k.cx, k.g + k.b + k.ch / 2, k.cz);
+      S.set(k.r * tr.jx, (form.startsWith('conifer') ? k.ch : k.ch / 2) * tr.jy, k.r * tr.jz);
       col.setRGB(tr.tint[0], tr.tint[1], tr.tint[2], THREE.SRGBColorSpace);
     }
+    M4.compose(V, Q, S);
     mesh.setMatrixAt(j, M4); mesh.setColorAt(j, col);
-    aG[j] = g; aD[j] = campusMode ? 1e4 : rectDist(x, z);
+    aG[j] = trunk ? k.gT : k.g; aD[j] = campusMode ? 1e4 : rectDist(k.x, k.z);
   });
-  mesh.geometry = geo.clone();  // the unit shapes are tiny; per-chunk instanced attributes need a geometry of their own
+  mesh.geometry = geo.clone();  // the unit shapes are small; per-chunk instanced attributes need a geometry of their own
   mesh.geometry.setAttribute('aG', new THREE.InstancedBufferAttribute(aG, 1));
   mesh.geometry.setAttribute('aD', new THREE.InstancedBufferAttribute(aD, 1));
   mesh.instanceMatrix.needsUpdate = true; mesh.instanceColor.needsUpdate = true;
   mesh.computeBoundingSphere(); mesh.computeBoundingBox();
-  mesh.castShadow = !isPhone && !isDisc; mesh.receiveShadow = false; mesh.customDepthMaterial = lt.mats.depth;
-  mesh.matrixAutoUpdate = false; mesh.userData.lidarTrees = isTrunk ? 'trunks' : isDisc ? 'discs' : fade ? 'faded' : 'crowns';
-  mesh.userData.trees = items.map(k => k[0]);  // tree index per instance (ltCull)
+  mesh.castShadow = !isPhone; mesh.receiveShadow = false; mesh.customDepthMaterial = cards ? lt.mats.depthCards : lt.mats.depth;
+  mesh.matrixAutoUpdate = false; mesh.userData.lidarTrees = trunk ? 'trunks' : 'crowns';
+  mesh.userData.trees = items.map(k => k.i);
   mesh.userData.tris = (geo.index ? geo.index.count : geo.attributes.position.count) / 3 * items.length;
-  if (fade) mesh.renderOrder = 3;
-  if (isDisc) mesh.renderOrder = 1;
   lt.group.add(mesh); lt.meshes.push(mesh);
   return mesh;
 }
-// crowns that reach within LT_FADE_M of a registry building's footprint (this building / the campus anchor, the neighbour shells
-// incl. Grimes): out of the opaque chunk meshes, into a few see-through meshes (the trunks stay)
-function ltFadeNear() {
-  if (lt.status !== 'loaded' || !lt.keep) return;
-  const rings = [];
-  if (ctx.data && ctx.data.target && ctx.data.target.ring) rings.push(ctx.data.target.ring);
-  for (const rec of nbShells.list) if (rec.ring && rec.status === 'loaded') rings.push(rec.ring);
-  const boxes = rings.map(r => [Math.min(...r.map(q => q[0])), Math.max(...r.map(q => q[0])), Math.min(...r.map(q => q[1])), Math.max(...r.map(q => q[1]))]);
-  const segDist = (x, z, r) => { let d = Infinity; for (let a = 0, b = r.length - 1; a < r.length; b = a++) { const [x1, z1] = r[b], [x2, z2] = r[a], dx = x2 - x1, dz = z2 - z1, L = dx * dx + dz * dz || 1, t = Math.max(0, Math.min(1, ((x - x1) * dx + (z - z1) * dz) / L)); d = Math.min(d, Math.hypot(x - x1 - t * dx, z - z1 - t * dz)); } return d; };
-  const near = [];
-  for (const k of lt.keep.values()) {
-    const [i, x, z] = k, tr = lt.tree(i), reach = tr.r + LT_FADE_M;
-    if (rings.some((r, j) => x > boxes[j][0] - reach && x < boxes[j][1] + reach && z > boxes[j][2] - reach && z < boxes[j][3] + reach && segDist(x, z, r) < reach)) near.push(k);
-  }
-  if (!near.length) return;
-  const set = new Set(near.map(k => k[0])), Z = new THREE.Matrix4().makeScale(0, 0, 0);
-  for (const m of lt.meshes) if (m.userData.lidarTrees === 'crowns') {  // both levels of detail
-    let ch = false;
-    m.userData.trees.forEach((ti, k) => { if (set.has(ti)) { m.setMatrixAt(k, Z); ch = true; } });
-    if (ch) m.instanceMatrix.needsUpdate = true;
-  }
-  const byForm = new Map();
-  for (const k of near) { const f = lt.tree(k[0]).form; if (!byForm.has(f)) byForm.set(f, []); byForm.get(f).push(k); }
-  for (const [form, items] of byForm) ltMesh(form, items, true);
-  lt.faded = near.length;
-  shadowDirty();
-}
-// LOD by chunk, from the camera's distance to the chunk box (3D: a high camera is far from everything): rich crowns near, light crowns
-// far, trunks only within LT_TRUNK_FAR_M (a trunk is a pixel beyond); checked before each drawn frame, cheap (a few dozen meshes)
+// LOD by chunk, from the camera's distance to the chunk box (3D: a high camera is far from everything): card crowns and branching
+// trunks close, hull crowns near, light crowns far, trunks only within LT_TRUNK_FAR_M; checked before each drawn frame (a few dozen meshes)
 beforeRender = () => {
   if (!lt.group.visible) return;
   let hid = 0, near = 0, ch = false;
   const P = camera.position, hw = LT_CHUNK_M / 2;
   for (const m of lt.meshes) {
     const L = m.userData.lod, c = m.userData.chunkC;
-    if (!c || L === 'disc') continue;
+    if (!c) continue;
     const d = Math.hypot(Math.max(0, Math.abs(P.x - c[0]) - hw), Math.max(0, Math.abs(P.z - c[1]) - hw), P.y - c[2]);
-    const vis = L === 'trunk' ? d < LT_TRUNK_FAR_M : L === 'x' ? d < LT_CLOSE_M : L === 'hi' ? d < LT_NEAR_M && !(m.userData.hasX && d < LT_CLOSE_M) : d >= LT_NEAR_M;
+    const close = m.userData.hasX && d < LT_CLOSE_M;
+    const vis = L === 'trunk' ? d < LT_TRUNK_FAR_M && !close : L === 'x' ? d < LT_CLOSE_M : L === 'hi' ? d < LT_NEAR_M && !close : d >= LT_NEAR_M;
     if (m.visible !== vis) { m.visible = vis; ch = true; }
     if (L === 'trunk' && !vis) hid++;
     if (L !== 'lo' && L !== 'trunk' && vis) near++;
@@ -2424,47 +2886,6 @@ beforeRender = () => {
   lt.lodHidden = hid; lt.lodNear = near;
   if (ch) renderer.shadowMap.needsUpdate = true;
 };
-// trees whose trunk point lies inside one of the solids: a downward ray at the trunk hits the solid more than 1 m above the ground. The solids
-// are bucketed by their world boxes in 20 m cells, so a building page with a few thousand element meshes stays cheap.
-async function treesInside(list, solids) {  // list: [i, x, z, groundY]; -> Set of list positions
-  const CELL = 20, cells = new Map(), out = new Set(), bx = new THREE.Box3();
-  for (const m of solids) {
-    bx.setFromObject(m);
-    if (bx.isEmpty()) continue;
-    const b = bx.clone();
-    for (let i = Math.floor(b.min.x / CELL); i <= Math.floor(b.max.x / CELL); i++) for (let j = Math.floor(b.min.z / CELL); j <= Math.floor(b.max.z / CELL); j++) {
-      const k = i + ',' + j; if (!cells.has(k)) cells.set(k, []); cells.get(k).push([m, b]);
-    }
-  }
-  const rc = new THREE.Raycaster(), down = new THREE.Vector3(0, -1, 0), from = new THREE.Vector3();
-  let ts = performance.now();
-  for (let j = 0; j < list.length; j++) {
-    const [, x, z, g] = list[j], c = cells.get(Math.floor(x / CELL) + ',' + Math.floor(z / CELL));
-    if (!c) continue;
-    const hit = c.filter(([, b]) => x > b.min.x && x < b.max.x && z > b.min.z && z < b.max.z);
-    if (!hit.length) continue;
-    from.set(x, Math.max(...hit.map(q => q[1].max.y)) + 5, z); rc.set(from, down);
-    const hh = rc.intersectObjects(hit.map(q => q[0]), false)[0];
-    if (hh && hh.point.y > g + 1.0) out.add(j);
-    if (performance.now() - ts > 12) { await new Promise(r => setTimeout(r, 0)); ts = performance.now(); }
-  }
-  return out;
-}
-async function ltCull(solids, rings) {  // modelled buildings placed after the trees: their trees go (instances scaled to nothing)
-  if (lt.status !== 'loaded' || !lt.keep) return;
-  const list = [...lt.keep.values()], ins = await treesInside(list, solids);
-  if (rings && rings.length) list.forEach((k, j) => { if (rings.some(r => inRing(k[1], k[2], r))) ins.add(j); });
-  if (!ins.size) return;
-  const gone = new Set([...ins].map(j => list[j][0])), Z = new THREE.Matrix4().makeScale(0, 0, 0);
-  for (const m of lt.meshes) {
-    let ch = false;
-    m.userData.trees.forEach((ti, k) => { if (gone.has(ti)) { m.setMatrixAt(k, Z); ch = true; } });
-    if (ch) m.instanceMatrix.needsUpdate = true;
-  }
-  for (const ti of gone) lt.keep.delete(ti);
-  lt.shown -= gone.size; lt.dropped.inBuilding += gone.size;
-  shadowDirty();
-}
 function rebuildOsmTrees() {  // the OSM tree points again, now without those inside the lidar tree square
   for (const o of [...ctx.dyn.children]) if (o.userData.trees) {
     ctx.dyn.remove(o); const i = noAO.indexOf(o); if (i >= 0) noAO.splice(i, 1); o.geometry.dispose(); o.material.dispose();
@@ -2893,6 +3314,7 @@ function updateContext() {
   ctx.group.visible = vis;
   lidar.group.visible = lidarOn();
   lt.group.visible = ltOn();
+  gmSync();
   if (vis) startTiles();
   if (vis) {  // far ground plane under everything: below the lowest terrain when terrain is on
     ground.material.color.setHex(GROUND.far); ground.scale.setScalar(7.5); ground.visible = true;
@@ -5654,7 +6076,7 @@ window.viewerState = {
   get shell() { return shellOn; },
   get context() { return { on: ctx.available && ctx.on, available: ctx.available, terrain: terr.available && terr.on, terrainAvailable: terr.available, terrainY0: terr.available ? terr.y0 : null, tilesLoaded: ctx.tilesLoaded, tilesTotal: ctx.tilesTotal, tilesFailed: ctx.tilesFailed, groundStyle: ctx.groundStyle, groundDrawn: drawing(), trees: ctx.trees || 0, neighbours: ctx.neighbours, autoOff: ctx.autoOff }; },
   get render() { return { ao: aoActive(), edges: rs.edges, shadows: rs.shadows, phone: isPhone, edgesReady }; },
-  get _debug() { return { lidar, lidarBuildingAt, lt, llToScene, gltfScene: gltf.scene, scene, camera, planCam, controls, nbShells, renderer, ctx, imgU, terr, terrSurf, terrRaw, ground, THREE, sun, skyTex, get composer() { return composer; }, get gtao() { return gtao; }, requestRender }; },
+  get _debug() { return { lidar, lidarBuildingAt, lt, gm, gmU, llToScene, gltfScene: gltf.scene, scene, camera, planCam, controls, nbShells, renderer, ctx, imgU, terr, terrSurf, terrRaw, ground, THREE, sun, skyTex, get composer() { return composer; }, get gtao() { return gtao; }, requestRender }; },
   get readyAtMs() { return readyAtMs; },
   get construction() { return { on: cz.on, status: cz.status, source: cz.source, checkedAt: cz.checkedAt && cz.checkedAt.toISOString(), zones: cz.zones.length, lines: cz.lines.length, buildings: [...cz.buildings], tinted: cz.tinted, repainted: cz.repainted || 0, labels: cz.labels.length, labelsShown: cz.labels.filter(l => l.shown).length, req: cz.req, outlineSegments: cz.group.children[1] ? cz.group.children[1].geometry.attributes.position.count / 2 : 0, note: $('czNote').textContent }; },
   get roofs() { return lidar.roofStats || null; },
