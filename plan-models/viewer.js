@@ -333,9 +333,19 @@ $('loading').querySelector('.msg').textContent = campusMode ? 'Loading campus...
 const earlyCtxP = entry.context ? fetchJson(rel(entry.context), true).catch(() => null) : Promise.resolve(null);
 // campus view: buildings.json "campusGround" / "campusTerrain" (tools/ground_fetch.py --campus, terrain_fetch.py --campus) cover the whole
 // lidar campus in the campus_lidar.py frame; they replace the anchor's own ground.json and extend its terrain.json. Building pages keep theirs.
+// "campusDetailGround" (tools/campus_detail.py: the same OSM keys plus barriers, labels, points, more area kinds, ±760 m) is preferred in the
+// campus view and also on the building pages, which all lie well inside it (the same drawn ground before and after entering a building);
+// fallbacks: campusGround (campus view), then the building's own ground.json.
 const campusGroundUrl = campusMode && registry.campusGround ? new URL(registry.campusGround, registryUrl).href : null;
-const groundP = entry.ground === false ? Promise.resolve(null) : fetchJson(campusGroundUrl || rel(typeof entry.ground === 'string' ? entry.ground : 'ground.json'), true)
-  .catch(() => null).then(g => g || (campusGroundUrl ? fetchJson(rel(typeof entry.ground === 'string' ? entry.ground : 'ground.json'), true).catch(() => null) : null));  // tools/ground_fetch.py
+const detailGroundUrl = registry.campusDetailGround ? new URL(registry.campusDetailGround, registryUrl).href : null;
+const ownGroundUrl = () => rel(typeof entry.ground === 'string' ? entry.ground : 'ground.json');
+const groundP = entry.ground === false ? Promise.resolve(null) : (async () => {  // first usable file of the list
+  for (const u of [detailGroundUrl, campusGroundUrl, 'own'].filter(Boolean)) {
+    const g = await fetchJson(u === 'own' ? ownGroundUrl() : u, true).catch(() => null);  // tools/ground_fetch.py
+    if (g && (g.areas || g.roads)) return g;
+  }
+  return null;
+})();
 const earlyTjP = entry.terrain === false ? Promise.resolve(null) : fetchJson(rel(typeof entry.terrain === 'string' ? entry.terrain : 'terrain.json'), true).catch(() => null);
 const dracoLoader = new DRACOLoader().setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/libs/draco/gltf/');
 const shellLoader = () => new GLTFLoader().setDRACOLoader(dracoLoader);  // only Draco-compressed shells (Grimes) fetch the decoder
@@ -630,11 +640,15 @@ function groundToScene(g, cd) {  // campus-ground.json (campus_lidar.py frame) -
   const f = (x, z) => { const [la, lo] = sceneToLLOf(g.origin, th0, x, z); return llToSceneOf(cd.origin, th, la, lo); };
   const o = f(0, 0), ex = f(100, 0), ez = f(0, 100), a = (ex[0] - o[0]) / 100, b = (ez[0] - o[0]) / 100, c = (ex[1] - o[1]) / 100, d = (ez[1] - o[1]) / 100;
   const m = p => { const x = p[0], z = p[1]; p[0] = a * x + b * z + o[0]; p[1] = c * x + d * z + o[1]; };
-  for (const e of [...(g.roads || []), ...(g.paths || []), ...(g.waterways || [])]) e.p.forEach(m);
+  for (const e of [...(g.roads || []), ...(g.paths || []), ...(g.waterways || []), ...(g.barriers || [])]) e.p.forEach(m);
   for (const ar of g.areas || []) for (const r of ar.r) r.forEach(m);
   for (const t of g.trees || []) m(t);
+  const q = [0, 0];
+  for (const L of g.labels || []) { q[0] = L.x; q[1] = L.z; m(q); L.x = q[0]; L.z = q[1]; }
+  for (const arr of Object.values(g.points || {})) for (let i = 0; i + 1 < arr.length; i += 2) { q[0] = arr[i]; q[1] = arr[i + 1]; m(q); arr[i] = q[0]; arr[i + 1] = q[1]; }
   g.inScene = true;
 }
+const isCampusGround = g => !!(g && g.origin && (g.building === 'campus' || /^campus/.test(g.kind || '')));  // campus_lidar.py frame: needs groundToScene
 const CAMPUS_BLEND_M = 40;  // the anchor's 1 m grid fades into the campus grid over this many metres inside its edge
 async function campusTerrain(A, HA, y0) {  // one grid in the anchor's scene frame at the anchor spacing: anchor heights inside, campus outside
   const url = new URL(registry.campusTerrain, registryUrl).href, cj = await fetchJson(url, true);
@@ -790,6 +804,14 @@ function tileGeometry(t) {  // one imagery tile as a grid draped on the terrain 
 const GP = { base: '#e6e1d8', paving: '#ece7dd', parking: '#d9d5ce', grass: '#cfdcb8', garden: '#c8dab2', pitch: '#c0d8ac', wood: '#a8c398', scrub: '#bccfa4',
   sand: '#eadfc6', water: '#a9c4d9', building: '#d6d0c6', buildingEdge: '#c3bcb0', road: '#cdcbca', roadEdge: '#b8b5b2', path: '#f3efe6', pathEdge: '#ddd7cb',
   steps: '#e6dfd2', cycleway: '#eadfce', track: '#e1d7c3', waterway: '#a9c4d9' };
+// campus_detail.py ground: the same calm palette, extended to its kinds (file order is the drawing order). Lawns and woods stay soft greens,
+// hard surfaces warm greys, water a muted blue; sports surfaces a shade stronger so pitches and courts read, the running track a dull clay.
+const GPD = { landuse: '#e3ded5', campus: '#e8e4db', sports: '#dcdad0', park: '#d3dec2', construction: '#ddd6ca', apron: '#ebe6dd', court: '#aec4b3',
+  track: '#c9a490', bridge: '#e3ddd3', pool: '#a2c6dc', fountain: '#a9c4d9', pitch: '#bdd5a7', lineSports: '#f3f2ec', waterEdge: '#8fb0c6', creek: '#9bbdd5',
+  culvert: '#b3c6d3', treads: '#d2c9b9', unpaved: '#e2d7c0', brick: '#e6d6ca', wood_s: '#dbc8ad' };
+const BARRIER_STYLE = { wall: ['#a49c90', 0.45], retaining_wall: ['#9a9286', 0.6], city_wall: ['#a49c90', 0.6], fence: ['#8f8b83', 0.14], hedge: ['#8eaa7c', 0.9],
+  guard_rail: ['#9c9c9a', 0.12], handrail: ['#9c9c9a', 0.08], kerb: ['#c8c4bc', 0.14] };
+const POINT_STYLE = [['bench', '#a39480', 0.32], ['bicycle_parking', '#959ca4', 0.4], ['fountain', '#88b4d4', 0.9], ['drinking_water', '#88b4d4', 0.22]];
 const ROAD_ORDER = ['service', 'living_street', 'unclassified', 'residential', 'road', 'tertiary', 'secondary', 'primary', 'trunk', 'motorway'];
 const AREA_ORDER = ['paving', 'parking', 'sand', 'grass', 'garden', 'pitch', 'scrub', 'wood', 'water'];
 const DRAW_LEVELS = [
@@ -802,8 +824,9 @@ function groundPrepare() {  // bounding boxes, once
   const g = ctx.groundData;
   if (g.prepared) return;
   const bb = pts => { let a = 1e9, b = 1e9, c = -1e9, d = -1e9; for (const q of pts) { if (q[0] < a) a = q[0]; if (q[0] > c) c = q[0]; if (q[1] < b) b = q[1]; if (q[1] > d) d = q[1]; } return [a, b, c, d]; };
-  for (const e of [...(g.roads || []), ...(g.paths || []), ...(g.waterways || [])]) e.bb = bb(e.p);
+  for (const e of [...(g.roads || []), ...(g.paths || []), ...(g.waterways || []), ...(g.barriers || [])]) e.bb = bb(e.p);
   for (const a of g.areas || []) a.bb = bb(a.r[0]);
+  g.detail = !!g.barriers || /detail/.test(g.kind || '');  // campus_detail.py: areas in file (drawing) order, more kinds, barriers, points
   g.prepared = true;
 }
 function patchesToLoad() {
@@ -833,7 +856,14 @@ function renderPatch(P) {
   c.fillStyle = GP.base; c.fillRect(lo[0] - 10, lo[1] - 10, lo[2] - lo[0] + 20, lo[3] - lo[1] + 20);
   const trace = pts => { c.moveTo(pts[0][0], pts[0][1]); for (let i = 1; i < pts.length; i++) c.lineTo(pts[i][0], pts[i][1]); };
   const fillRings = (rings, col) => { c.beginPath(); for (const r of rings) { trace(r); c.closePath(); } c.fillStyle = col; c.fill('evenodd'); };
-  for (const kind of AREA_ORDER) for (const a of g.areas || []) if (a.k === kind && hit(a.bb)) fillRings(a.r, GP[kind] || GP.base);
+  if (g.detail) {  // file order = drawing order; sports surfaces get a faint line, water a soft edge
+    for (const a of g.areas || []) {
+      if (!hit(a.bb)) continue;
+      fillRings(a.r, GPD[a.k] || GP[a.k] || GP.base);
+      const ln = a.k === 'pitch' || a.k === 'court' || a.k === 'track' ? [GPD.lineSports, 0.22] : a.k === 'water' || a.k === 'pool' || a.k === 'fountain' ? [GPD.waterEdge, 0.3] : null;
+      if (ln) { c.lineWidth = ln[1]; c.strokeStyle = ln[0]; c.stroke(); }
+    }
+  } else for (const kind of AREA_ORDER) for (const a of g.areas || []) if (a.k === kind && hit(a.bb)) fillRings(a.r, GP[kind] || GP.base);
   // building footprints (target + neighbours of context.json): a shade darker than paving, under the 3D masses
   const bd = ctx.data;
   const rings = [];
@@ -847,6 +877,7 @@ function renderPatch(P) {
     c.beginPath(); trace(r); c.closePath(); c.fillStyle = GP.building; c.fill(); c.lineWidth = 0.35; c.strokeStyle = GP.buildingEdge; c.stroke();
   }
   c.lineCap = 'round';
+  if (g.detail) { renderDetailLines(c, g, hit, trace); return cv; }
   // water lines
   for (const e of g.waterways || []) if (hit(e.bb)) { c.beginPath(); trace(e.p); c.lineWidth = e.w; c.strokeStyle = GP.waterway; c.stroke(); }
   // paths: edge first then fill, narrow ones sharpened to at least ~1 px
@@ -863,6 +894,32 @@ function renderPatch(P) {
   const roads = (g.roads || []).filter(e => hit(e.bb)).sort((x, y) => (x.b || 0) - (y.b || 0) || ROAD_ORDER.indexOf(x.c) - ROAD_ORDER.indexOf(y.c));
   for (const pass of [0, 1]) for (const e of roads) { c.beginPath(); trace(e.p); c.lineWidth = pass ? e.w : e.w + 0.55; c.strokeStyle = pass ? GP.road : GP.roadEdge; c.stroke(); }
   return cv;
+}
+function renderDetailLines(c, g, hit, trace) {  // campus_detail.py lines over the areas and footprints: creek, paths (+ step treads), roads, barriers, points
+  c.lineJoin = 'round';
+  for (const e of g.waterways || []) if (hit(e.bb)) {  // culverted parts (u: 1) only as a faint dashed trace
+    c.beginPath(); trace(e.p);
+    if (e.u) { c.setLineDash([1.6, 1.6]); c.lineWidth = 0.5; c.strokeStyle = GPD.culvert; } else { c.setLineDash([]); c.lineWidth = Math.max(1.2, e.w); c.strokeStyle = GPD.creek; }
+    c.stroke(); c.setLineDash([]);
+  }
+  const paths = (g.paths || []).filter(e => hit(e.bb));
+  for (const pass of [0, 1]) for (const e of paths) {  // all casings, then all fills: junctions merge
+    c.beginPath(); trace(e.p); c.lineWidth = pass ? e.w : e.w + 0.3;
+    c.strokeStyle = pass ? (e.s === 'unpaved' ? GPD.unpaved : e.s === 'brick' ? GPD.brick : e.s === 'wood' ? GPD.wood_s : GP[e.c] || GP.path) : GP.pathEdge; c.stroke();
+  }
+  c.lineCap = 'butt';
+  for (const e of paths) if (e.c === 'steps') { c.setLineDash([0.12, 0.33]); c.beginPath(); trace(e.p); c.lineWidth = e.w * 0.86; c.strokeStyle = GPD.treads; c.stroke(); }
+  c.setLineDash([]); c.lineCap = 'round';
+  const roads = (g.roads || []).filter(e => hit(e.bb)).sort((x, y) => (x.b || 0) - (y.b || 0) || ROAD_ORDER.indexOf(x.c) - ROAD_ORDER.indexOf(y.c));
+  for (const pass of [0, 1]) for (const e of roads) { c.beginPath(); trace(e.p); c.lineWidth = pass ? e.w : e.w + 0.55; c.strokeStyle = pass ? GP.road : GP.roadEdge; c.stroke(); }
+  for (const e of g.barriers || []) if (hit(e.bb)) { const [col, wd] = BARRIER_STYLE[e.c] || ['#9a968f', 0.15]; c.beginPath(); trace(e.p); c.lineWidth = wd; c.strokeStyle = col; c.stroke(); }
+  const T = c.getTransform(), x0 = -T.e / T.a, z0 = -T.f / T.d, x1 = x0 + c.canvas.width / T.a, z1 = z0 + c.canvas.height / T.d;
+  for (const [kind, col, r] of POINT_STYLE) {
+    const a = (g.points || {})[kind] || [];
+    c.fillStyle = col; c.beginPath();
+    for (let i = 0; i + 1 < a.length; i += 2) if (a[i] > x0 - 1 && a[i] < x1 + 1 && a[i + 1] > z0 - 1 && a[i + 1] < z1 + 1) { c.moveTo(a[i] + r, a[i + 1]); c.arc(a[i], a[i + 1], r, 0, 6.2832); }
+    c.fill();
+  }
 }
 // hillshade: the draped terrain normal against a fixed soft light, mild strength; flat ground stays exactly the palette colour
 const SHADE_L = [-0.45, 0.78, -0.4];
@@ -890,7 +947,7 @@ function buildTrees() {
   for (const n of ctx.data.neighbours || []) if (n.ring) rings.push(n.ring);
   const boxes = rings.map(r => [Math.min(...r.map(q => q[0])), Math.max(...r.map(q => q[0])), Math.min(...r.map(q => q[1])), Math.max(...r.map(q => q[1]))]);
   const inBuilding = (x, z) => rings.some((r, i) => x > boxes[i][0] && x < boxes[i][1] && z > boxes[i][2] && z < boxes[i][3] && inRing(x, z, r));
-  const list = g.trees.filter(t => !inBuilding(t[0], t[1]));
+  const list = g.trees.filter(t => !inBuilding(t[0], t[1]) && !(lt.inSquare && lt.inSquare(t[0], t[1])));  // lidar trees cover their square
   ctx.trees = list.length;
   if (!list.length) return;
   const col = (r, gr, b) => new THREE.Color().setRGB(r, gr, b, THREE.SRGBColorSpace);
@@ -1339,9 +1396,18 @@ async function loadNeighbourShells() {
 // building when OSM has a name; no selection.
 const LIDAR_WALL = [0.80, 0.78, 0.74], LIDAR_ROOF = [0.69, 0.655, 0.60];  // sRGB; a touch lighter than the grey masses; roofs a little darker (the sky would turn a light grey roof blue)
 const LIDAR_NOTE = 'Other buildings: roof shapes from USGS 3DEP lidar (2021), footprints from OpenStreetMap; not surveyed, no interiors';
+const NUM_WORD = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
+function lidarNote() {  // the one-line note: only the facts that hold on this page right now
+  const n = lm.placed, trees = ltOn();  // lm / lt are declared further down; this runs only after the module has loaded
+  const parts = ['Other buildings: roof shapes from USGS 3DEP lidar (2021), footprints from OpenStreetMap'];
+  if (n) parts.push(`${NUM_WORD[n] || n} landmark exterior${n > 1 ? 's' : ''} approximated from photos`);
+  if (trees) parts.push('trees from lidar');
+  parts.push('not surveyed, no interiors');
+  return n || trees ? parts.join('; ') : LIDAR_NOTE;
+}
 const LIDAR_CHUNK_M = 300, LIDAR_EDGE_DEG = 40, LIDAR_EDGE_OPACITY = 0.26;
 const lidar = { group: new THREE.Group(), status: 'not started', hides: new Set(), shown: [], meshes: [], edges: null, mats: null, photo: null, info: null,
-  ms: {}, counts: {}, gen: 0 };
+  ms: {}, counts: {}, gen: 0, hidden: new Set(), edgeRanges: null, colourSource: null };
 lidar.group.name = 'lidar-buildings';
 lidar.group.visible = false;
 ctx.group.add(lidar.group);
@@ -1352,7 +1418,6 @@ const lidarSinkNormal = sh => sh.vertexShader.replace('#include <beginnormal_ver
 const lidarRoofSink = sh => { massSinkVertex(sh); sh.vertexShader = lidarSinkNormal(sh); };
 function lidarMaterials() {
   const sinkMat = (m, key, fn) => { m.onBeforeCompile = fn || massSinkVertex; m.customProgramCacheKey = () => key; m.polygonOffset = true; m.polygonOffsetFactor = 1; m.polygonOffsetUnits = 1; return m; };
-  const roofCol = new THREE.Color().setRGB(LIDAR_ROOF[0], LIDAR_ROOF[1], LIDAR_ROOF[2], THREE.SRGBColorSpace);
   const edge = new THREE.LineBasicMaterial({ color: 0x4b5563, transparent: true, opacity: LIDAR_EDGE_OPACITY, depthWrite: false });
   edge.onBeforeCompile = sh => {
     massSinkVertex(sh);
@@ -1362,13 +1427,13 @@ function lidarMaterials() {
   edge.customProgramCacheKey = () => 'lidar-edges-v2';
   return {
     wall: sinkMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0, name: 'lidar-wall' }), 'lidar-wall-v1'),
-    roof: sinkMat(new THREE.MeshStandardMaterial({ color: roofCol, roughness: 0.95, metalness: 0, envMapIntensity: 0.55, name: 'lidar-roof' }), 'lidar-roof-v2', lidarRoofSink),
+    roof: sinkMat(new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.95, metalness: 0, envMapIntensity: 0.55, name: 'lidar-roof' }), 'lidar-roof-v3', lidarRoofSink),
     edge, sinkMat
   };
 }
 function lidarCalm(k) {  // Look inside: the same calm-down as the grey masses (lighter, flatter, fainter lines)
   if (!lidar.mats) return;
-  for (const m of [lidar.mats.wall, lidar.mats.roof, lidar.photo && lidar.photo.mat]) if (m) { m.emissive.setHex(0x8a8c90).multiplyScalar(k); m.emissiveIntensity = 1 - 0.5 * k; }
+  for (const m of [lidar.mats.wall, lidar.mats.roof, lidar.photo && lidar.photo.mat, ...lm.mats]) if (m && m.emissive) { m.emissive.setHex(0x8a8c90).multiplyScalar(k); m.emissiveIntensity = 1 - 0.5 * k; }
   lidar.mats.edge.opacity = LIDAR_EDGE_OPACITY - 0.14 * k;
 }
 async function loadLidarBuildings() {
@@ -1378,6 +1443,7 @@ async function loadLidarBuildings() {
   if (!terr.available) { lidar.status = 'no terrain'; console.info('campus lidar buildings need terrain.json (their heights are absolute); keeping the grey masses'); return; }
   lidar.status = 'loading';
   const t0 = performance.now();
+  const coloursP = registry.campusBuildingColours ? fetchJson(new URL(registry.campusBuildingColours, registryUrl).href, true).catch(() => null) : Promise.resolve(null);
   const jUrl = new URL(registry.campusBuildings, registryUrl).href;
   const info = await fetchJson(jUrl, true).catch(() => null);
   let g = null;
@@ -1430,13 +1496,17 @@ async function loadLidarBuildings() {
     if (!campusMode && !ctxIds.has(id) && Math.hypot(cx - ctx.centre.x, cz - ctx.centre.y) > radius) { skip.outOfRange++; continue; }
     let dist = Infinity;  // to this building's plan rectangle, for the Look-inside sink
     for (const c of conv) for (let i = 0; i < c.n; i += 2) dist = Math.min(dist, rectDist(c.P[3 * i], c.P[3 * i + 2]));
-    shown.push({ id, name: ud.name || null, quality: ud.quality || null, canopy: !!ud.canopy, conv, box: [x0, x1, z0, z1], baseY, topY, dist, centre: [cx, cz] });
+    shown.push({ id, name: ud.name || null, quality: ud.quality || null, canopy: !!ud.canopy, conv, box: [x0, x1, z0, z1], baseY, topY, dist, centre: [cx, cz], wallHex: ud.wallColour || null });
     await breathe();
   }
   // grey masses to hide: replacesOsmIds of the buildings shown, and footprints recorded as covered by one of them
   const shownIds = new Set(shown.map(b => b.id)), rep = new Set(info.replacesOsmIds || []);
   lidar.hides = new Set([...shownIds].filter(i => rep.has(i)));
   for (const f of info.coveredFootprints || []) if (shownIds.has(f.coveredBy) && rep.has(f.id)) lidar.hides.add(f.id);
+  // per-building colours (campus-building-colours.json): the viewer's own palette by roof class / pitch / building type, not the sampled colours
+  const colours = await coloursP;
+  lidar.colourSource = colours && colours.buildings ? 'campus-building-colours.json (roof class, pitch, type; own palette)' : 'none (plain tones)';
+  for (const b of shown) Object.assign(b, lidarColours(b, colours && colours.buildings ? colours.buildings[b.id] : null));
   // chunks: one wall mesh and one roof mesh each
   const mats = lidar.mats = lidarMaterials();
   const chunks = new Map();
@@ -1450,18 +1520,17 @@ async function loadLidarBuildings() {
     let nV = 0, nI = 0;
     for (const [, c] of list) { nV += c.n; nI += c.idx.length; }
     const P = new Float32Array(nV * 3), N = new Float32Array(nV * 3), aB = new Float32Array(nV), aD = new Float32Array(nV), I = new Uint32Array(nI);
-    const col = kind === 'wall' ? new Float32Array(nV * 3) : null, starts = [], bids = [];
+    const col = new Float32Array(nV * 3), starts = [], bids = [];
     let v = 0, q = 0;
     for (const [bi, c] of list) {
       const b = shown[bi];
       starts.push(v); bids.push(bi);
       P.set(c.P, v * 3); N.set(c.N, v * 3); aB.fill(b.baseY, v, v + c.n); aD.fill(b.dist, v, v + c.n);
       for (let i = 0; i < c.idx.length; i++) I[q + i] = c.idx[i] + v;
-      if (col) {
-        let hsh = 0; for (const ch of String(b.id)) hsh = (hsh * 31 + ch.charCodeAt(0)) >>> 0;
-        const vv = 1 + ((hsh % 9) - 4) * 0.01;
-        tmpC.setRGB(LIDAR_WALL[0] * vv, LIDAR_WALL[1] * vv, LIDAR_WALL[2] * vv, THREE.SRGBColorSpace);
-        if (c.hex) tmpC.lerp(new THREE.Color('#' + c.hex), 0.33);
+      {
+        const s3 = kind === 'wall' ? b.wallRGB : b.roofRGB;  // sRGB 0-1
+        tmpC.setRGB(s3[0], s3[1], s3[2], THREE.SRGBColorSpace);
+        if (kind === 'wall' && !b.coloured && c.hex) tmpC.lerp(new THREE.Color('#' + c.hex), 0.33);  // no colours file: OSM building:colour pulled in a third (as before)
         for (let i = 0; i < c.n; i++) { col[3 * (v + i)] = tmpC.r; col[3 * (v + i) + 1] = tmpC.g; col[3 * (v + i) + 2] = tmpC.b; }
       }
       v += c.n; q += c.idx.length;
@@ -1469,7 +1538,7 @@ async function loadLidarBuildings() {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(P, 3)); geo.setAttribute('normal', new THREE.BufferAttribute(N, 3));
     geo.setAttribute('aB', new THREE.BufferAttribute(aB, 1)); geo.setAttribute('aD', new THREE.BufferAttribute(aD, 1));
-    if (col) geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
     geo.setIndex(new THREE.BufferAttribute(I, 1));
     geo.computeBoundingBox(); geo.computeBoundingSphere();
     tris += nI / 3;
@@ -1493,10 +1562,12 @@ async function loadLidarBuildings() {
   shadowDirty();
   lidar.ms.shown = Math.round(performance.now() - t0);
   lidar.atMs = Math.round(performance.now());
+  loadLandmarks().catch(e => { lm.status = 'failed'; console.info('campus landmarks not loaded:', e && e.message); });  // in parallel with the crease lines
   // crease lines: one LineSegments for everything, built time-sliced after the meshes are up
   const parts = [], tmpE = [];
   for (const b of shown) {
     let n = 0;
+    if (lidar.hidden.has(b.id)) { parts.push(new Float32Array(0)); tmpE.push([0, b.baseY, b.dist]); b.conv = null; continue; }  // replaced by a landmark model already
     for (const c of b.conv) n += c.idx.length;
     const pos = new Float32Array(n * 3);
     let k = 0;
@@ -1510,7 +1581,8 @@ async function loadLidarBuildings() {
   }
   const eb = new Float32Array(parts.reduce((s, p) => s + p.length, 0)), nE = eb.length / 3, eB = new Float32Array(nE), eD = new Float32Array(nE);
   let off = 0, vo = 0;
-  parts.forEach((p, i) => { eb.set(p, off); off += p.length; const [cnt, by, bd] = tmpE[i]; eB.fill(by, vo, vo + cnt); eD.fill(bd, vo, vo + cnt); vo += cnt; });
+  lidar.edgeRanges = new Map();
+  parts.forEach((p, i) => { eb.set(p, off); off += p.length; const [cnt, by, bd] = tmpE[i]; eB.fill(by, vo, vo + cnt); eD.fill(bd, vo, vo + cnt); lidar.edgeRanges.set(shown[i].id, [vo, cnt]); vo += cnt; });
   const lg = new THREE.BufferGeometry();
   lg.setAttribute('position', new THREE.BufferAttribute(eb, 3)); lg.setAttribute('aB', new THREE.BufferAttribute(eB, 1)); lg.setAttribute('aD', new THREE.BufferAttribute(eD, 1));
   const lines = new THREE.LineSegments(lg, mats.edge);
@@ -1519,6 +1591,7 @@ async function loadLidarBuildings() {
   lidar.group.add(lines); lidar.edges = lines;
   lidar.counts.edgeSegments = nE / 2;
   lidar.ms.edges = Math.round(performance.now() - t0 - lidar.ms.shown);
+  if (lidar.hidden.size) lidarHide([...lidar.hidden]);  // a landmark placed while the lines were being built
   requestRender();
 }
 // Photo ground: the roofs take the same Esri World Imagery as the ground, from one canvas over the shown roofs (z18; z17 on phones or when
@@ -1595,6 +1668,404 @@ function lidarBuildingAt(hit) {  // building of a ray hit on a merged chunk mesh
   let lo = 0, hi = st.length - 1;
   while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (st[mid] <= v) lo = mid; else hi = mid - 1; }
   return lidar.shown[hit.object.userData.bids[lo]] || null;
+}
+// Per-building colours. LICENCE CHOICE: the imagery-sampled roof colours in campus-building-colours.json (roof / roofRaw / roofLab) are not
+// drawn. Only the roof class and the lidar pitch pick a tone from this fixed palette, and walls use the file's wall colour only where it comes
+// from an OSM tag (wallSrc osm); otherwise a rule by roof class / building type, varied per building by a stable hash of its id. sRGB 0-1.
+const LIDAR_PAL = {
+  roof: { tile: [0.64, 0.38, 0.29], light: [0.76, 0.73, 0.67], lightPitched: [0.71, 0.67, 0.61], dark: [0.57, 0.55, 0.51], darkPitched: [0.57, 0.52, 0.47],
+    vegetated: [0.56, 0.61, 0.50], solar: [0.34, 0.38, 0.43], metal: [0.56, 0.61, 0.57] },  // tile = the plan buildings' clay tile, muted
+  stone: [0.85, 0.82, 0.76],  // classical tile-roofed campus buildings: light warm granite / stone
+  concrete: [0.79, 0.78, 0.75],  // mid-century and later campus buildings
+  neutral: [0.81, 0.79, 0.75],  // other non-residential buildings
+  house: [[0.84, 0.79, 0.70], [0.78, 0.73, 0.64], [0.71, 0.67, 0.60], [0.81, 0.79, 0.74], [0.68, 0.63, 0.56], [0.82, 0.76, 0.66], [0.75, 0.74, 0.70]]  // stucco / painted wood, muted
+};
+const HOUSE_TYPES = new Set(['house', 'detached', 'semidetached_house', 'terrace', 'bungalow', 'residential', 'apartments', 'cabin', 'garage', 'garages', 'shed', 'carport']);
+const idHash = id => { let h = 0; for (const ch of String(id)) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return h; };
+function lidarColours(b, c) {  // -> { wallRGB, roofRGB, coloured, roofClass }
+  const hsh = idHash(b.id), vv = 1 + ((hsh % 9) - 4) * 0.01, vr = 1 + (((hsh >>> 4) % 7) - 3) * 0.012, mul = (a, k) => a.map(x => Math.min(1, x * k));
+  if (!c) return { wallRGB: mul(LIDAR_WALL, vv), roofRGB: LIDAR_ROOF, coloured: false, roofClass: null };
+  const P = LIDAR_PAL, cls = P.roof[c.roofClass] ? c.roofClass : 'light', pitched = c.pitch === 'pitched';
+  const roof = cls === 'light' && pitched ? P.roof.lightPitched : cls === 'dark' && pitched ? P.roof.darkPitched : P.roof[cls];
+  let wall;
+  if (c.wallSrc === 'osm' && /^#[0-9a-f]{6}$/i.test(c.wall || '')) { const q = new THREE.Color(c.wall); wall = [q.r, q.g, q.b]; }  // Color(hex) holds linear values here: back to sRGB below
+  const house = HOUSE_TYPES.has(c.building) && !(c.onCampus && /apartments|residential/.test(c.building));
+  if (wall) { const q = new THREE.Color().setRGB(wall[0], wall[1], wall[2]).convertLinearToSRGB(); wall = [q.r, q.g, q.b]; }
+  else if (house || (cls === 'tile' && !c.onCampus)) wall = P.house[hsh % P.house.length];
+  else if (cls === 'tile') wall = mul(P.stone, vv);
+  else if (c.onCampus) wall = mul(P.concrete, vv);
+  else wall = mul(P.neutral, vv);
+  return { wallRGB: wall, roofRGB: mul(roof, vr), coloured: true, roofClass: cls };
+}
+// A lidar building replaced by a landmark model: its vertices in the merged chunk (and its crease lines) collapse to one point.
+function lidarHide(ids) {
+  const set = new Set(ids);
+  for (const id of ids) lidar.hidden.add(id);
+  for (const m of lidar.meshes) {
+    const { starts, bids } = m.userData, p = m.geometry.attributes.position;
+    let ch = false;
+    for (let k = 0; k < bids.length; k++) {
+      if (!set.has(lidar.shown[bids[k]].id)) continue;
+      const s = starts[k], e = k + 1 < starts.length ? starts[k + 1] : p.count;
+      for (let i = s + 1; i < e; i++) p.setXYZ(i, p.getX(s), p.getY(s), p.getZ(s));
+      ch = true;
+    }
+    if (ch) { p.needsUpdate = true; m.geometry.computeBoundingSphere(); }
+  }
+  if (lidar.edges && lidar.edgeRanges) {
+    const p = lidar.edges.geometry.attributes.position;
+    for (const id of ids) { const r = lidar.edgeRanges.get(id); if (!r) continue; for (let i = r[0]; i < r[0] + r[1]; i++) p.setXYZ(i, 0, -1e4, 0); }
+    p.needsUpdate = true;
+  }
+  shadowDirty();
+}
+
+// ---- landmark exteriors (tools/campus_landmarks.py: landmarks/landmarks.json + one Draco GLB each) -----------------------------------
+// Five photo-informed exterior models (Campanile, Doe, Hearst Mining, Evans, Cory) in the campus_lidar frame, placed exactly like the lidar
+// buildings (frame -> lat/lon -> scene, y - y0) through the wrapper's matrix. Each replaces the lidar building(s) in replacesOsmIds, and is
+// only drawn where those are drawn (same range rules). Same behaviour as the lidar buildings: in lidar.group (hidden with the surroundings and
+// without terrain), wall feet clamped to the drawn ground, sink to plinths / calm in Look inside, sun shadows (cast on desktop), faint crease
+// lines (desktop), hover names them. Not registry buildings: no selection, card, label button or walk.
+const lm = { group: new THREE.Group(), status: 'not started', list: [], meshes: [], mats: new Set(), edges: [], ms: {}, placed: 0 };
+lm.group.name = 'landmarks';
+lidar.group.add(lm.group);
+async function loadLandmarks() {
+  if (lm.status !== 'not started') return;
+  if (!registry.campusLandmarks || lidar.status !== 'loaded') { lm.status = 'not configured'; return; }
+  lm.status = 'loading';
+  const t0 = performance.now(), url = new URL(registry.campusLandmarks, registryUrl).href;
+  const L = await fetchJson(url, true).catch(() => null);
+  if (!L || !L.origin || !Array.isArray(L.landmarks)) { lm.status = 'no file'; return; }
+  const map = (x, z) => { const [la, lo] = sceneToLLOf(L.origin, 0, x, z); return llToScene(la, lo); };
+  const o = map(0, 0), ex = map(100, 0), ez = map(0, 100);
+  const A = (ex[0] - o[0]) / 100, B = (ez[0] - o[0]) / 100, C = (ex[1] - o[1]) / 100, D = (ez[1] - o[1]) / 100, y0 = terr.y0;
+  const shownIds = new Set(lidar.shown.map(b => b.id)), tmp = new THREE.Vector3();
+  const sinkFn = sh => { lidarRoofSink(sh); };
+  await Promise.all(L.landmarks.map(async d => {
+    const rec = { slug: d.slug, name: d.name, status: 'pending', replaces: d.replacesOsmIds || [] };
+    lm.list.push(rec);
+    if (!rec.replaces.length || !rec.replaces.every(id => shownIds.has(id))) { rec.status = 'not in range'; return; }
+    const g = await shellLoader().loadAsync(new URL(d.glb, url).href).catch(() => null);
+    if (!g) { rec.status = 'no file'; return; }
+    if (lidar.status !== 'loaded') { rec.status = 'dropped'; return; }
+    const meshes = [];
+    g.scene.traverse(m => { if (m.isMesh) meshes.push(m); });
+    g.scene.updateMatrixWorld(true);
+    await new Promise(r => setTimeout(r, 0));  // one landmark per task: the frame loop keeps running
+    rec.feet = clampFeet(meshes, { map: (x, z) => [A * x + B * z + o[0], C * x + D * z + o[1]], dy: -y0 });
+    await new Promise(r => setTimeout(r, 0));
+    // sink attributes (object space: y is NAVD88) and the distance to this building's plan rectangle
+    let yMin = Infinity, yMax = -Infinity, dist = Infinity, x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity, tris = 0;
+    for (const m of meshes) {
+      const p = m.geometry.attributes.position;
+      for (let i = 0; i < p.count; i++) {
+        tmp.fromBufferAttribute(p, i).applyMatrix4(m.matrixWorld);
+        yMin = Math.min(yMin, tmp.y); yMax = Math.max(yMax, tmp.y);
+        const X = A * tmp.x + B * tmp.z + o[0], Z = C * tmp.x + D * tmp.z + o[1];
+        x0 = Math.min(x0, X); x1 = Math.max(x1, X); z0 = Math.min(z0, Z); z1 = Math.max(z1, Z);
+        if (!(i % 5)) dist = Math.min(dist, rectDist(X, Z));
+      }
+      tris += m.geometry.index ? m.geometry.index.count / 3 : p.count / 3;
+    }
+    const edgeParts = [];
+    let tsL = performance.now();
+    for (const m of meshes) {
+      const n = m.geometry.attributes.position.count;
+      m.geometry.setAttribute('aB', new THREE.BufferAttribute(new Float32Array(n).fill(yMin), 1));
+      m.geometry.setAttribute('aD', new THREE.BufferAttribute(new Float32Array(n).fill(campusMode ? 1e4 : dist), 1));
+      m.castShadow = !isPhone; m.receiveShadow = true;
+      m.userData.landmark = rec.slug;
+      for (const mt of Array.isArray(m.material) ? m.material : [m.material]) {
+        if (!mt || lm.mats.has(mt)) continue;
+        lm.mats.add(mt);
+        mt.onBeforeCompile = sinkFn; mt.customProgramCacheKey = () => 'landmark-sink-v1';
+        mt.polygonOffset = true; mt.polygonOffsetFactor = 1; mt.polygonOffsetUnits = 1;
+        mt.side = THREE.FrontSide;
+        if (/glass|skylight/i.test(mt.name || '')) mt.envMapIntensity = 1.4;
+      }
+      if (performance.now() - tsL > 12) { await new Promise(r => setTimeout(r, 0)); tsL = performance.now(); }
+      if (!isPhone) {  // crease lines in the model's own frame (they sink with it)
+        const eg = new THREE.EdgesGeometry(m.geometry, 35), ep = eg.attributes.position, arr = new Float32Array(ep.count * 3);
+        for (let i = 0; i < ep.count; i++) { tmp.fromBufferAttribute(ep, i).applyMatrix4(m.matrixWorld); arr[3 * i] = tmp.x; arr[3 * i + 1] = tmp.y; arr[3 * i + 2] = tmp.z; }
+        eg.dispose(); edgeParts.push(arr);
+      }
+      lm.meshes.push(m);
+    }
+    const wrap = new THREE.Group();
+    wrap.name = 'landmark:' + rec.slug;
+    wrap.add(g.scene);
+    if (edgeParts.length) {
+      const eb = new Float32Array(edgeParts.reduce((a, q) => a + q.length, 0));
+      let k = 0; for (const q of edgeParts) { eb.set(q, k); k += q.length; }
+      const lg = new THREE.BufferGeometry(), nE = eb.length / 3;
+      lg.setAttribute('position', new THREE.BufferAttribute(eb, 3));
+      lg.setAttribute('aB', new THREE.BufferAttribute(new Float32Array(nE).fill(yMin), 1)); lg.setAttribute('aD', new THREE.BufferAttribute(new Float32Array(nE).fill(campusMode ? 1e4 : dist), 1));
+      const lines = new THREE.LineSegments(lg, lidar.mats.edge);
+      lines.frustumCulled = false; lines.renderOrder = 2; lines.visible = rs.edges;
+      wrap.add(lines); lm.edges.push(lines);
+    }
+    wrap.matrix.set(A, 0, B, o[0], 0, 1, 0, -y0, C, 0, D, o[1], 0, 0, 0, 1);
+    wrap.matrixAutoUpdate = false;
+    wrap.traverse(c => { c.matrixAutoUpdate = false; });
+    wrap.updateMatrixWorld(true);
+    lm.group.add(wrap);
+    lidarHide(rec.replaces);
+    Object.assign(rec, { status: 'loaded', triangles: tris, box: [x0, x1, z0, z1], topY: yMax - y0, baseY: yMin - y0, dist: +dist.toFixed(1), meshes: meshes.length, wrap,
+      centre: [(x0 + x1) / 2, (z0 + z1) / 2] });
+    lm.placed++;
+    requestRender();
+  }));
+  if (calmK > 0) lidarCalm(calmK);
+  if (lt.status === 'loaded') await ltCull(lm.meshes);
+  lm.status = 'loaded';
+  lm.ms.total = Math.round(performance.now() - t0);
+  lm.atMs = Math.round(performance.now());
+  buildPlaceNames();
+  syncAttribution(); syncControls(); shadowDirty();
+}
+
+// ---- lidar trees (tools/campus_detail.py: campus-trees.json) --------------------------------------------------------------------
+// 6441 trees of the 2021 lidar flight (±600 m square): instanced low-poly crowns from crown base to top (broad: ellipsoid of the crown
+// radius; conifer: cone; tallBroad, e.g. the eucalyptus grove: crown base >= 0.45 h, radius >= 0.16 h; small: a blob), trunks on desktop.
+// Four shared geometries, instance colour by type and height; one InstancedMesh per geometry and LT_CHUNK_M square (frustum-culled).
+// Base on this page's drawn terrain. Shown with the Map ground only (Photo shows the real trees), hidden with the surroundings; in Look
+// inside the trees within the neighbours' outer sink radius shrink away completely (no half-size bushes). Trees whose trunk point stands inside a modelled
+// building (own model, neighbour shells, landmarks) are dropped. The OSM tree points inside the square are not drawn while these are.
+const LT_COL = [[0.46, 0.57, 0.39], [0.36, 0.48, 0.38], [0.53, 0.59, 0.48], [0.52, 0.61, 0.42]];  // sRGB: broad, conifer, tallBroad (grey-green), small
+const LT_CHUNK_M = 400;
+const lt = { group: new THREE.Group(), status: 'not started', inFile: 0, shown: 0, dropped: {}, meshes: [], inSquare: null, ms: {}, chunks: 0, triangles: 0 };
+lt.group.name = 'lidar-trees';
+lt.group.visible = false;
+ctx.group.add(lt.group);
+const ltOn = () => lt.status === 'loaded' && terr.on && !GROUND.calm;
+function ltMaterial(depth) {  // instanced crowns / trunks with the Look-inside shrink (about the tree's foot, so nothing floats)
+  const m = depth ? new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }) : new THREE.MeshStandardMaterial({ color: 0xffffff, flatShading: true, roughness: 1, metalness: 0, envMapIntensity: 0.65 });
+  m.onBeforeCompile = sh => {
+    Object.assign(sh.uniforms, massSink);
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aG;\nattribute float aD;\nuniform float uSinkK;\nuniform vec2 uSinkR;\nuniform float uSinkH;')
+      .replace('#include <project_vertex>', `vec4 mvPosition = vec4( transformed, 1.0 );
+#ifdef USE_INSTANCING
+  mvPosition = instanceMatrix * mvPosition;
+  { float sk = uSinkK * (1.0 - smoothstep(uSinkR.y - 3.0, uSinkR.y, aD)); vec3 f = vec3(instanceMatrix[3].x, aG, instanceMatrix[3].z); mvPosition.xyz = f + (mvPosition.xyz - f) * (1.0 - sk); }
+#endif
+mvPosition = modelViewMatrix * mvPosition;
+gl_Position = projectionMatrix * mvPosition;`);
+  };
+  m.customProgramCacheKey = () => 'lidar-trees-v1' + (depth ? '-depth' : '');
+  return m;
+}
+const lmSettled = () => lm.status !== 'loading' && !(lm.status === 'not started' && ['loading', 'not started'].includes(lidar.status));  // landmarks placed, failed or not wanted
+const until = (fn, ms) => new Promise(res => { const t0 = performance.now(); const k = () => (fn() || performance.now() - t0 > ms ? res() : setTimeout(k, 60)); k(); });
+async function loadLidarTrees() {
+  if (lt.status !== 'not started') return;
+  if (!registry.campusTrees) { lt.status = 'not configured'; return; }
+  if (!ctx.available || !terr.available) { lt.status = 'no terrain'; return; }
+  lt.status = 'loading';
+  const t0 = performance.now(), T = await fetchJson(new URL(registry.campusTrees, registryUrl).href, true).catch(() => null);
+  if (!T || !T.origin || !Array.isArray(T.x)) { lt.status = 'no file'; return; }
+  lt.ms.fetch = Math.round(performance.now() - t0);
+  // the own model decides which trees go now; neighbour shells and landmarks remove theirs once they are placed (ltCull)
+  const t1 = performance.now();
+  const map = (x, z) => { const [la, lo] = sceneToLLOf(T.origin, 0, x, z); return llToScene(la, lo); };
+  const o = map(0, 0), ex = map(100, 0), ez = map(0, 100);
+  const A = (ex[0] - o[0]) / 100, B = (ez[0] - o[0]) / 100, C = (ex[1] - o[1]) / 100, D = (ez[1] - o[1]) / 100, det = A * D - B * C;
+  const area = T.area || { frameX: [-600, 600], frameZ: [-600, 600] };
+  lt.inSquare = (x, z) => { const u = x - o[0], w = z - o[1], fx = (D * u - B * w) / det, fz = (-C * u + A * w) / det; return fx > area.frameX[0] && fx < area.frameX[1] && fz > area.frameZ[0] && fz < area.frameZ[1]; };
+  const gx0 = terr.x0 + 1, gx1 = terr.x0 + (terr.nx - 1) * terr.sp - 1, gz0 = terr.z0 + 1, gz1 = terr.z0 + (terr.nz - 1) * terr.sp - 1;
+  const n = T.count || T.x.length, cand = [], drop = { offTerrain: 0, inBuilding: 0 };
+  for (let i = 0; i < n; i++) {
+    const fx = T.x[i] / 10, fz = T.z[i] / 10, x = A * fx + B * fz + o[0], z = C * fx + D * fz + o[1];
+    if (x < gx0 || x > gx1 || z < gz0 || z > gz1) { drop.offTerrain++; continue; }
+    cand.push([i, x, z, terrSurf(x, z)]);
+  }
+  const solids = [];  // own exterior (campus view: the anchor's shell)
+  for (const r of records) if (r.ext || campusMode) solids.push(r.mesh);
+  const inside = await treesInside(cand, solids);
+  lt.ms.inside = Math.round(performance.now() - t1);
+  const keep = cand.filter((k, j) => !inside.has(j));
+  drop.inBuilding = inside.size;
+  // geometries (unit sizes; crowns centred, the trunk stands on its origin)
+  const crown = new THREE.IcosahedronGeometry(1, 1), blob = new THREE.IcosahedronGeometry(1, 0), cone = new THREE.ConeGeometry(1, 1, 7, 1);
+  const trunk = new THREE.CylinderGeometry(0.7, 1, 1, 5, 1, true); trunk.translate(0, 0.5, 0);
+  for (const gg of [crown, blob, cone, trunk]) gg.deleteAttribute('uv');
+  const kinds = [crown, cone, crown, blob];  // by type code
+  const mat = ltMaterial(false), dmat = ltMaterial(true), trunkMat = ltMaterial(false);
+  const chunks = new Map(), key = (x, z) => Math.floor(x / LT_CHUNK_M) + ',' + Math.floor(z / LT_CHUNK_M);
+  for (const k of keep) { const c = key(k[1], k[2]); if (!chunks.has(c)) chunks.set(c, []); chunks.get(c).push(k); }
+  const M4 = new THREE.Matrix4(), Q = new THREE.Quaternion(), S = new THREE.Vector3(), V = new THREE.Vector3(), col = new THREE.Color(), up = new THREE.Vector3(0, 1, 0), I4 = new THREE.Quaternion();
+  let tris = 0;
+  const geoTris = gg => (gg.index ? gg.index.count : gg.attributes.position.count) / 3;
+  for (const list of chunks.values()) {
+    await new Promise(r => setTimeout(r, 0));  // one chunk per task
+    const byGeo = new Map();
+    for (const k of list) { const geo = kinds[T.t[k[0]]] || crown; if (!byGeo.has(geo)) byGeo.set(geo, []); byGeo.get(geo).push(k); }
+    if (!isPhone) byGeo.set(trunk, list);
+    for (const [geo, items] of byGeo) {
+      const isTrunk = geo === trunk, mesh = new THREE.InstancedMesh(geo, isTrunk ? trunkMat : mat, items.length);
+      const aG = new Float32Array(items.length), aD = new Float32Array(items.length);
+      items.forEach(([i, x, z, g], j) => {
+        const h = Math.max(2, T.h[i] / 10), t = T.t[i];
+        let b = Math.min(T.b[i] / 10, h * 0.6), r = Math.max(0.6, T.r[i] / 10);
+        if (t === 1) b = Math.min(b, h * 0.25);
+        if (t === 2) { b = Math.max(b, 0.45 * h); r = Math.max(r, 0.16 * h); }
+        if (t === 3) b = Math.min(b, h * 0.3);
+        const ch = Math.max(1, h - b), seed = ((T.x[i] * 7 + T.z[i] * 13) % 97 + 97) % 97 / 97;
+        if (isTrunk) {
+          const tr = Math.max(0.1, Math.min(0.9, 0.03 * h));
+          V.set(x, g - 0.3, z); S.set(tr, b + 0.3 + ch * 0.3, tr); M4.compose(V, I4, S);
+          col.setRGB(0.40, 0.35, 0.30, THREE.SRGBColorSpace);
+        } else {
+          Q.setFromAxisAngle(up, seed * 6.283);
+          V.set(x, g + b + ch / 2, z);
+          if (t === 1) S.set(r, ch, r); else S.set(r, ch / 2, r);
+          M4.compose(V, Q, S);
+          const kc = LT_COL[t] || LT_COL[0], v = (0.9 + 0.18 * seed) * (1.05 - 0.12 * Math.min(1, h / 40));
+          col.setRGB(kc[0] * v, kc[1] * v, kc[2] * v, THREE.SRGBColorSpace);
+        }
+        mesh.setMatrixAt(j, M4); mesh.setColorAt(j, col);
+        aG[j] = g; aD[j] = campusMode ? 1e4 : rectDist(x, z);
+      });
+      mesh.geometry = geo.clone();  // the unit shapes are tiny; per-chunk instanced attributes need a geometry of their own
+      mesh.geometry.setAttribute('aG', new THREE.InstancedBufferAttribute(aG, 1));
+      mesh.geometry.setAttribute('aD', new THREE.InstancedBufferAttribute(aD, 1));
+      mesh.instanceMatrix.needsUpdate = true; mesh.instanceColor.needsUpdate = true;
+      mesh.computeBoundingSphere(); mesh.computeBoundingBox();
+      mesh.castShadow = !isPhone; mesh.receiveShadow = false; mesh.customDepthMaterial = dmat;
+      mesh.matrixAutoUpdate = false; mesh.userData.lidarTrees = isTrunk ? 'trunks' : 'crowns';
+      mesh.userData.trees = items.map(k => k[0]);  // tree index per instance (ltCull)
+      noAO.push(mesh);
+      lt.group.add(mesh); lt.meshes.push(mesh);
+      tris += geoTris(geo) * items.length;
+    }
+  }
+  for (const gg of [crown, blob, cone, trunk]) gg.dispose();
+  lt.keep = new Map(keep.map(k => [k[0], k]));
+  Object.assign(lt, { status: 'loaded', inFile: n, shown: keep.length, dropped: drop, chunks: chunks.size, triangles: Math.round(tris) });
+  lt.ms.build = Math.round(performance.now() - t1); lt.ms.total = Math.round(performance.now() - t0); lt.atMs = Math.round(performance.now());
+  rebuildOsmTrees();
+  if (lm.meshes.length) await ltCull(lm.meshes);
+  updateContext(); syncControls(); shadowDirty();
+  // neighbour shells: plan buildings by their meshes, the BIM shell (Grimes, ~1 M triangles) by its placed outline
+  await until(() => nbShells.done, 15000);
+  const shellMeshes = [], rings = [];
+  for (const rec of nbShells.list) if (rec.status === 'loaded') { if (rec.external) { if (rec.ring) rings.push(rec.ring); } else shellMeshes.push(...rec.meshList); }
+  await ltCull(shellMeshes, rings);
+  lt.shellsCulled = true;
+  lt.ms.shellsCulledAt = Math.round(performance.now() - t0);
+}
+// trees whose trunk point lies inside one of the solids: a downward ray at the trunk hits the solid more than 1 m above the ground. The solids
+// are bucketed by their world boxes in 20 m cells, so a building page with a few thousand element meshes stays cheap.
+async function treesInside(list, solids) {  // list: [i, x, z, groundY]; -> Set of list positions
+  const CELL = 20, cells = new Map(), out = new Set(), bx = new THREE.Box3();
+  for (const m of solids) {
+    bx.setFromObject(m);
+    if (bx.isEmpty()) continue;
+    const b = bx.clone();
+    for (let i = Math.floor(b.min.x / CELL); i <= Math.floor(b.max.x / CELL); i++) for (let j = Math.floor(b.min.z / CELL); j <= Math.floor(b.max.z / CELL); j++) {
+      const k = i + ',' + j; if (!cells.has(k)) cells.set(k, []); cells.get(k).push([m, b]);
+    }
+  }
+  const rc = new THREE.Raycaster(), down = new THREE.Vector3(0, -1, 0), from = new THREE.Vector3();
+  let ts = performance.now();
+  for (let j = 0; j < list.length; j++) {
+    const [, x, z, g] = list[j], c = cells.get(Math.floor(x / CELL) + ',' + Math.floor(z / CELL));
+    if (!c) continue;
+    const hit = c.filter(([, b]) => x > b.min.x && x < b.max.x && z > b.min.z && z < b.max.z);
+    if (!hit.length) continue;
+    from.set(x, Math.max(...hit.map(q => q[1].max.y)) + 5, z); rc.set(from, down);
+    const hh = rc.intersectObjects(hit.map(q => q[0]), false)[0];
+    if (hh && hh.point.y > g + 1.0) out.add(j);
+    if (performance.now() - ts > 12) { await new Promise(r => setTimeout(r, 0)); ts = performance.now(); }
+  }
+  return out;
+}
+async function ltCull(solids, rings) {  // modelled buildings placed after the trees: their trees go (instances scaled to nothing)
+  if (lt.status !== 'loaded' || !lt.keep) return;
+  const list = [...lt.keep.values()], ins = await treesInside(list, solids);
+  if (rings && rings.length) list.forEach((k, j) => { if (rings.some(r => inRing(k[1], k[2], r))) ins.add(j); });
+  if (!ins.size) return;
+  const gone = new Set([...ins].map(j => list[j][0])), Z = new THREE.Matrix4().makeScale(0, 0, 0);
+  for (const m of lt.meshes) {
+    let ch = false;
+    m.userData.trees.forEach((ti, k) => { if (gone.has(ti)) { m.setMatrixAt(k, Z); ch = true; } });
+    if (ch) m.instanceMatrix.needsUpdate = true;
+  }
+  for (const ti of gone) lt.keep.delete(ti);
+  lt.shown -= gone.size; lt.dropped.inBuilding += gone.size;
+  shadowDirty();
+}
+function rebuildOsmTrees() {  // the OSM tree points again, now without those inside the lidar tree square
+  for (const o of [...ctx.dyn.children]) if (o.userData.trees) {
+    ctx.dyn.remove(o); const i = noAO.indexOf(o); if (i >= 0) noAO.splice(i, 1); o.geometry.dispose(); o.material.dispose();
+  }
+  buildTrees();
+  requestRender();
+}
+
+// ---- place names (campus view): glades, plazas, the creek, gates, groves, fields, landmark names -------------------------------------
+// HTML labels from campus-detail-ground.json "labels" (OpenStreetMap names; roads and artworks are left out, and point landmarks only when
+// they name a place such as a hill, rock or theatre), plus the names of the landmark models. Restrained: small text with a light halo, no
+// box; each name has a reach (larger places further) and fades out towards it; at most PN_CAP names at a time, nearest / largest first,
+// never over another name or a building label. Switch: Surroundings panel "Place names" (campus view only).
+const PN_CAP = isPhone ? 6 : 12;
+const pn = { on: true, items: [], built: false };
+const PN_REACH = { glade: 1300, plaza: 330, creek: 1200, gate: 420, grove: 480, park: 650, pitch: 900, water: 260, garden: 320, place: 600, landmark: 420, model: 1500 };
+function buildPlaceNames() {
+  if (!campusMode || !ctx.groundData || !ctx.groundData.labels && !lm.placed) return;
+  for (const it of pn.items) it.el.remove();
+  pn.items = [];
+  const seen = new Map();
+  for (const L of ctx.groundData.labels || []) {
+    const k = L.k;
+    if (!PN_REACH[k] || k === 'model') continue;
+    if (k === 'landmark' && !(L.a || L.len || /\b(Hill|Rock|Oak|Theatre|Village)\b/.test(L.n))) continue;  // plaques, busts, memorial points: not place names
+    if (k === 'landmark' && /Campanile|Sather Tower/.test(L.n)) continue;  // the landmark model carries the name
+    if (k === 'pitch' && !(L.a >= 5000)) continue;
+    const size = L.a ? Math.sqrt(L.a) : L.len ? L.len / 3 : 0;
+    const reach = Math.max(220, Math.min(1200, PN_REACH[k] + size * (k === 'plaza' || k === 'grove' || k === 'landmark' ? 5 : 2)));
+    const prev = seen.get(L.n);
+    if (prev && prev.reach >= reach) continue;
+    seen.set(L.n, { L, k, reach, size });
+  }
+  for (const r of lm.list) if (r.status === 'loaded') seen.set(r.name, { L: { n: r.name, x: r.centre[0], z: r.centre[1] }, k: 'model', reach: PN_REACH.model, size: 100, y: r.topY + 3 });
+  for (const { L, k, reach, size, y } of seen.values()) {
+    if (!terr.on && y == null) continue;
+    const el = h('div', { class: 'pname' + (k === 'creek' || k === 'water' ? ' w' : k === 'model' ? ' lm' : ''), text: L.n });
+    el.style.display = 'none';
+    labelBox.append(el);
+    pn.items.push({ el, k, reach: reach * (isPhone ? 0.6 : 1), size, p: new THREE.Vector3(L.x, y != null ? y : groundAt(L.x, L.z) + 1.2, L.z), w: 0, shown: false });
+  }
+  pn.built = true;
+  requestRender();
+}
+const _pp = new THREE.Vector3();
+function placePlaceNames(taken) {
+  if (!pn.items.length) return;
+  const on = pn.on && ctx.group.visible && !plan.on && !walk.active;
+  const w = pane.clientWidth, hh = pane.clientHeight, cand = [];
+  for (const it of pn.items) {
+    if (!on) { if (it.shown) { it.el.style.display = 'none'; it.shown = false; } continue; }
+    const d = camera.position.distanceTo(it.p), dep = (camera.position.y - it.p.y) / Math.max(1, d);  // sine of the look-down angle
+    const a = (1 - sstep(0.65 * it.reach, it.reach, d)) * (it.k === 'model' ? 1 : sstep(0.07, 0.16, dep));  // ground names fade out at grazing angles
+    _pp.copy(it.p).project(camera);
+    if (a < 0.05 || _pp.z > 1 || Math.abs(_pp.x) > 0.97 || _pp.y > 0.97 || _pp.y < -0.88) { if (it.shown) { it.el.style.display = 'none'; it.shown = false; } continue; }
+    cand.push({ it, a, x: (_pp.x + 1) / 2 * w, y: (1 - _pp.y) / 2 * hh, score: a * (1 + it.size / 60) * (it.k === 'model' ? 3 : it.k === 'glade' || it.k === 'creek' ? 1.6 : 1) / (1 + d / 400) });
+  }
+  cand.sort((p, q) => q.score - p.score);
+  const placed = taken ? taken.slice() : [];
+  let n = 0;
+  for (const c of cand) {
+    const it = c.it;
+    if (!it.shown) { it.el.style.display = ''; it.shown = true; }
+    if (!it.w) { it.w = it.el.offsetWidth || 80; it.hgt = it.el.offsetHeight || 14; }
+    const r = [c.x - it.w / 2 - 3, c.y - it.hgt / 2 - 2, c.x + it.w / 2 + 3, c.y + it.hgt / 2 + 2];
+    const clash = n >= PN_CAP || placed.some(q => r[0] < q[2] && r[2] > q[0] && r[1] < q[3] && r[3] > q[1]);
+    if (clash) { it.el.style.display = 'none'; it.shown = false; continue; }
+    placed.push(r); n++;
+    it.el.style.opacity = c.a.toFixed(2);
+    it.el.style.transform = `translate(${(c.x - it.w / 2).toFixed(1)}px, ${(c.y - it.hgt / 2).toFixed(1)}px)`;
+  }
+  pn.shown = n;
 }
 
 // ---- terrain helpers: base under the imagery, far apron, shadow receiver ---------------------------------------------
@@ -1685,7 +2156,7 @@ function syncAttribution() {
     : mapStyle ? (GROUND.layers.some(L => L.u === 'topo') ? 'Map: Esri, TomTom, HERE, Garmin, FAO, NOAA, USGS, © OpenStreetMap contributors, and the GIS User Community' : 'Map: Esri, HERE, Garmin, © OpenStreetMap contributors, and the GIS User Community')
     : 'Imagery: Esri, Vantor, Earthstar Geographics, UC Berkeley 2016, and the GIS User Community';
   const tail = terr.on ? ' · Elevation: USGS 3DEP lidar DEM · bare-earth terrain, buildings not from survey' : ' · flat ground, terrain not modelled';
-  const lid = lidarOn() ? ' · ' + LIDAR_NOTE : '';
+  const lid = lidarOn() ? ' · ' + lidarNote() : (ltOn() ? ' · Trees from USGS 3DEP lidar (2021), not surveyed' : '');
   el.textContent = drawn ? `${img}${tail}${lid}` : `${img} · Footprints © OpenStreetMap contributors${tail}${lid}`;
 }
 function initContext(data) {
@@ -1734,6 +2205,7 @@ function updateContext() {
   const vis = ctx.available && ctx.on && !plan.on;  // plan view: never any surroundings, whatever the manual toggle says
   ctx.group.visible = vis;
   lidar.group.visible = lidarOn();
+  lt.group.visible = ltOn();
   if (vis) startTiles();
   if (vis) {  // far ground plane under everything: below the lowest terrain when terrain is on
     ground.material.color.setHex(GROUND.far); ground.scale.setScalar(7.5); ground.visible = true;
@@ -1858,7 +2330,9 @@ function syncControls() {
   $('ctxNote').textContent = 'Surroundings switch off automatically in walk mode, with one level soloed and with the shell hidden. ' + (terr.on
     ? `Terrain is bare earth from USGS 3DEP; the building's height on it (model y = 0 at ${(terr.y0).toFixed(1)} m NAVD88) is an ${terr.y0src}.` : 'Ground is flat; terrain not modelled.');
   $('lidarNote').hidden = !lidarOn();
-  $('lidarNote').textContent = LIDAR_NOTE;
+  $('lidarNote').textContent = lidarNote();
+  $('placeNamesOn').checked = pn.on;
+  $('placeNamesOn').disabled = !pn.items.length;
   $('edgesOn').checked = rs.edges;
   $('aoOn').checked = rs.ao;
   $('shadowsOn').checked = rs.shadows;
@@ -1963,6 +2437,7 @@ function setEdges(on) {
   for (const ln of edgeLines.values()) ln.visible = rs.edges && groupHasMeshes(ln);
   for (const s of nbShells.list) if (s.edges) s.edges.visible = rs.edges;
   if (lidar.edges) lidar.edges.visible = rs.edges;
+  for (const ln of lm.edges) ln.visible = rs.edges;
   syncControls(); requestRender();
 }
 const groupHasMeshes = ln => ln.geometry.attributes.position && ln.geometry.attributes.position.count > 0;
@@ -2086,7 +2561,7 @@ if (entry.context) {  // georeference + neighbour footprints from tools/context_
     if (cd && cd.origin && Array.isArray(cd.neighbours)) {
       ctx.groundData = await groundP;
       if (ctx.groundData && !(ctx.groundData.areas || ctx.groundData.roads)) ctx.groundData = null;
-      if (ctx.groundData && ctx.groundData.origin && ctx.groundData.building === 'campus') groundToScene(ctx.groundData, cd);
+      if (isCampusGround(ctx.groundData)) groundToScene(ctx.groundData, cd);
       try { await loadTerrain(); } catch (e) { console.warn('terrain not usable:', e); terr.available = false; terr.on = false; }
       initContext(cd);
       applyTerrainState();
@@ -3917,8 +4392,17 @@ function hoverAt(cx, cy) {
   const pool = [];
   if (ctx.group.visible) nbShells.group.traverse(o => { if (o.isMesh) pool.push(o); });
   for (const rr of records) if (rr.mesh.visible && (rr.ext || campusMode)) pool.push(rr.mesh);
-  if (ctx.group.visible && lidar.group.visible && !browse.active) for (const m of lidar.meshes) pool.push(m);  // lidar buildings: name only, and they hide what is behind them
-  const hit = ray.intersectObjects(pool, false).find(hh => !sectionOn || hh.object.userData.neighbourShell || hh.object.userData.lidar || hh.point.y <= clipPlane.constant);
+  if (ctx.group.visible && lidar.group.visible && !browse.active) for (const m of [...lidar.meshes, ...lm.meshes]) pool.push(m);  // lidar buildings, landmarks: name only, and they hide what is behind them
+  const hit = ray.intersectObjects(pool, false).find(hh => !sectionOn || hh.object.userData.neighbourShell || hh.object.userData.lidar || hh.object.userData.landmark || hh.point.y <= clipPlane.constant);
+  if (hit && hit.object.userData.landmark) {
+    const rec = lm.list.find(x => x.slug === hit.object.userData.landmark);
+    setHover(null);
+    tip.replaceChildren(rec ? rec.name : 'Landmark', h('small', { text: 'exterior from lidar and photos · not surveyed' }));
+    tip.style.left = (cx - r.left + 14) + 'px'; tip.style.top = (cy - r.top + 12) + 'px';
+    tip.hidden = false;
+    lidarHover = 'landmark:' + hit.object.userData.landmark;
+    return null;
+  }
   if (hit && hit.object.userData.lidar) {
     const b = lidarBuildingAt(hit);
     setHover(null);
@@ -3993,7 +4477,8 @@ function labelAnchorOf(id) {
 }
 const _lp = new THREE.Vector3();
 function placeLabels() {
-  if (!labels.size) return;
+  const rects = [];
+  if (!labels.size) return rects;
   const w = pane.clientWidth, hh = pane.clientHeight, placed = [];
   const items = [];
   for (const [id, L] of labels) {
@@ -4013,11 +4498,13 @@ function placeLabels() {
     }
     top = Math.max(4, top);
     placed.push({ x: it.x, top, bw: it.bw, bh: it.bh });
+    rects.push([it.x - it.bw / 2 - 2, top - 2, it.x + it.bw / 2 + 2, it.y]);
     it.L.el.style.transform = `translate(${(it.x - it.bw / 2).toFixed(1)}px, ${top.toFixed(1)}px)`;
     it.L.stalk.style.height = Math.max(0, it.y - top - it.bh).toFixed(1) + 'px';
   }
+  return rects;
 }
-if (campusMode) afterRender = placeLabels;
+if (campusMode) afterRender = () => placePlaceNames(placeLabels());
 onShellLoaded = rec => {
   if (browse.active) calmSurroundings(calmK);
   if (campusMode) ensureLabel(rec.id, labelAnchorOf(rec.id));
@@ -4163,7 +4650,7 @@ function prefetchBuilding(b) {  // every file the building page asks for first; 
   };
   const tjUrl = b.terrain === false ? null : at(typeof b.terrain === 'string' ? b.terrain : 'terrain.json');
   const terrain = tjUrl ? fetch(tjUrl).then(r => (r.ok ? r.json() : null)).then(j => { st.files++; return j && j.grid ? one(new URL(j.grid.file || 'terrain.bin', tjUrl).href) : null; }) : null;
-  const urls = [b.glb, b.sidecar, b.config || 'model-config.json', b.context, b.ground === false ? null : (typeof b.ground === 'string' ? b.ground : 'ground.json'), ...(b.routes || [])].filter(Boolean).map(at);
+  const urls = [b.glb, b.sidecar, b.config || 'model-config.json', b.context, b.ground === false || detailGroundUrl ? null : (typeof b.ground === 'string' ? b.ground : 'ground.json'), ...(b.routes || [])].filter(Boolean).map(at);
   st.p = Promise.all([...urls.map(u => one(u).catch(() => {})), terrain && terrain.catch(() => {})]).then(() => { st.done = true; st.ms = Math.round(performance.now() - st.t0); });
   return st;
 }
@@ -4364,7 +4851,7 @@ function settleHandoff() {
   if (!handoff || !handoff.el) { done(); return; }
   const check = () => {
     const tilesOk = !ctx.group.visible || (ctx.started && ctx.tilesLoaded + ctx.tilesFailed >= 0.92 * ctx.tilesTotal);
-    if ((tilesOk && nbShells.done && edgesReady && lidar.status !== 'loading' && lidar.status !== 'not started') || performance.now() - t0 > 4000) { requestRender(); setTimeout(done, aoActive() ? 260 : 60); }
+    if ((tilesOk && nbShells.done && edgesReady && lidar.status !== 'loading' && lidar.status !== 'not started' && lt.status !== 'loading' && lt.status !== 'not started' && (lt.shellsCulled || lt.status !== 'loaded')) || performance.now() - t0 > 4000) { requestRender(); setTimeout(done, aoActive() ? 260 : 60); }
     else setTimeout(check, 50);
   };
   check();
@@ -4386,6 +4873,9 @@ requestRender();
 buildEdges();  // time-sliced; edge lines appear a moment after the first frame
 setTimeout(() => loadNeighbourShells().catch(e => console.info('neighbour shells not loaded:', e && e.message)), 0);  // after the first frame
 setTimeout(() => loadLidarBuildings().catch(e => { lidar.status = 'failed'; console.info('campus lidar buildings not loaded:', e && e.message); }), 0);
+setTimeout(() => loadLidarTrees().catch(e => { lt.status = 'failed'; console.info('lidar trees not loaded:', e && e.message); }), 0);
+setTimeout(() => { if (!pn.built) buildPlaceNames(); }, 0);  // names of places now; landmark names join when the models are placed
+$('placeNamesOn').addEventListener('change', () => { pn.on = $('placeNamesOn').checked; requestRender(); });
 // ?browse=1 (or ?browse=L3: that level in focus) opens Look inside once the page has settled (after the carried picture has faded)
 const browseWanted = campusMode || params.get('walk') || params.has('plan') || !params.has('browse') ? undefined
   : (/^(1|true|)$/i.test(params.get('browse')) ? null : normLevel(params.get('browse')));
@@ -4422,6 +4912,11 @@ window.viewerState = {
   get render() { return { ao: aoActive(), edges: rs.edges, shadows: rs.shadows, phone: isPhone, edgesReady }; },
   get _debug() { return { lidar, lidarBuildingAt, gltfScene: gltf.scene, scene, camera, planCam, controls, nbShells, renderer, ctx, imgU, terr, terrSurf, terrRaw, ground, THREE, sun, skyTex, get composer() { return composer; }, get gtao() { return gtao; }, requestRender }; },
   get readyAtMs() { return readyAtMs; },
+  get detail() { return { ground: ctx.groundData ? (ctx.groundData.detail ? 'campus-detail-ground' : ctx.groundData.kind || ctx.groundData.building || 'ground.json') : null,
+    trees: { status: lt.status, on: ltOn(), visible: lt.group.visible && ctx.group.visible, inFile: lt.inFile, shown: lt.shown, dropped: lt.dropped, chunks: lt.chunks, meshes: lt.meshes.length, triangles: lt.triangles, ms: { ...lt.ms }, atMs: lt.atMs },
+    landmarks: { status: lm.status, placed: lm.placed, list: lm.list.map(r => ({ slug: r.slug, status: r.status, triangles: r.triangles, dist: r.dist, feet: r.feet, baseY: r.baseY, topY: r.topY })), ms: { ...lm.ms }, atMs: lm.atMs },
+    colours: lidar.colourSource, hiddenLidar: [...lidar.hidden], placeNames: { on: pn.on, items: pn.items.length, shown: pn.shown || 0 },
+    settled: !['loading', 'not started'].includes(lt.status) && lmSettled() }; },
   get lidar() { return { status: lidar.status, on: lidarOn(), visible: lidar.group.visible && ctx.group.visible, counts: { ...lidar.counts }, ms: { ...lidar.ms }, atMs: lidar.atMs,
     photo: lidar.photo ? { z: lidar.photo.z, tiles: lidar.photo.tiles, loaded: lidar.photo.loaded, failed: lidar.photo.failed, px: lidar.photo.px } : null, edges: !!(lidar.edges && lidar.edges.visible) }; },
   get neighbourShells() { return nbShells.list.map(s => ({ id: s.id, status: s.status, distM: s.distM, dyM: s.dyM, meshes: s.meshes || 0, ms: s.ms, atMs: s.atMs, rotDeg: s.rotDeg, offset: s.offset, hides: s.hides })); },

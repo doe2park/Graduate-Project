@@ -186,6 +186,10 @@ body.fly:not(.fly-slow) #loading{visibility:hidden}
 .blabel:hover,.blabel.hover{border-color:#67e8f9;background:rgba(14,30,48,.92)}
 .blabel.sel{border-color:var(--gold);color:var(--gold)}
 .blabel .stalk{position:absolute;left:50%;top:100%;width:1px;background:rgba(255,255,255,.75);pointer-events:none}
+.pname{position:absolute;left:0;top:0;pointer-events:none;white-space:nowrap;font:500 10.5px/1.15 var(--font);color:#3e4a3b;letter-spacing:.02em;
+  text-shadow:0 0 2px rgba(255,255,255,.95),0 0 4px rgba(255,255,255,.85),0 0 6px rgba(255,255,255,.6);will-change:transform,opacity}
+.pname.w{color:#2e5876;font-style:italic}
+.pname.lm{font-weight:600;color:#3a3f47;font-size:11px}
 #hoverTip{position:absolute;z-index:35;pointer-events:none;font:600 11px/1.2 var(--font);color:#fff;background:rgba(8,12,24,.88);border:1px solid rgba(34,211,238,.45);border-radius:4px;padding:4px 7px;white-space:nowrap}
 #hoverTip small{font:500 9.5px var(--mono);color:#94a3b8;margin-left:6px}
 #right .bcard-name{font:700 16px/1.25 var(--font);color:#fff;margin:2px 0 3px}
@@ -290,6 +294,7 @@ body:not(.campus) .conly{display:none !important}
       <div class="hdr"><span>Surroundings &amp; rendering</span></div>
       <div class="row"><label><input type="checkbox" id="ctxOn" checked><span class="t" title="Imagery, neighbours, sky">Surroundings</span></label><label style="flex:none"><input type="checkbox" id="terrOn" checked disabled><span class="t">Terrain</span></label></div>
       <div class="row"><label for="groundStyle" style="flex:none"><span class="t">Ground</span></label><select id="groundStyle" title="Map: flat street-map ground (Esri, no labels). Photo: satellite imagery"><option value="map">Map</option><option value="photo">Photo</option></select></div>
+      <div class="row conly"><label><input type="checkbox" id="placeNamesOn" checked><span class="t" title="Glades, plazas, the creek, gates and landmark names (OpenStreetMap)">Place names</span></label></div>
       <div class="row"><label><input type="checkbox" id="edgesOn" checked><span class="t">Edge lines</span></label></div>
       <div class="row"><label><input type="checkbox" id="aoOn" checked><span class="t">Ambient occlusion</span></label></div>
       <div class="row"><label><input type="checkbox" id="shadowsOn" checked><span class="t">Sun shadows</span></label></div>
