@@ -145,31 +145,42 @@ body.planning #c{cursor:grab}
 body.walking #c{cursor:grab}
 /* look inside (whole-building view) */
 .walk-btn.on{background:rgba(253,181,21,.26);color:#ffd36b}
-#browseHud{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);width:min(700px,calc(100% - 120px));z-index:40;background:rgba(8,12,24,.86);backdrop-filter:blur(12px);border:1px solid rgba(253,181,21,.35);border-radius:8px;padding:8px 10px;display:flex;flex-direction:column;gap:6px}
-#browseHud .bh-top{display:flex;align-items:center;gap:8px;min-width:0}
-#browseHud .bh-level{font:700 12px/1 var(--mono);color:#0b1020;background:var(--gold);border-radius:4px;padding:4px 7px;white-space:nowrap}
-#browseHud .bh-sum{flex:1;min-width:0;font:600 12px/1.3 var(--font);color:#fff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#browseHud .bh-btns{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
-#browseHud .tb-btn{padding:7px 10px}
-#browseHud .tb-btn:disabled{opacity:.35;cursor:default}
-#browseHud .tb-btn.on{background:rgba(253,181,21,.18);border-color:rgba(253,181,21,.6);color:var(--gold)}
-#browseHud .tb-btn.exit{margin-left:auto;border-color:rgba(248,113,113,.5);color:#fca5a5}
-#browseHud .tb-btn.exit:hover{background:rgba(248,113,113,.14);color:#fecaca}
-#browseHud .bh-help{font:10px/1.45 var(--mono);color:#8aa0c0}
-#browseHud .bh-note{font:9.5px/1.4 var(--mono);color:var(--amber)}
-#browseRail{position:absolute;left:10px;top:50%;transform:translateY(-50%);z-index:41;display:flex;flex-direction:column;gap:3px;padding:5px;background:rgba(8,12,24,.72);border:1px solid var(--border);border-radius:8px;max-height:calc(100% - 140px);overflow:hidden;touch-action:none;user-select:none}
-#browseRail .rl{min-width:40px;padding:6px 6px;border:1px solid rgba(148,163,184,.22);background:rgba(255,255,255,.03);color:#cbd5e1;border-radius:5px;cursor:pointer;font:600 11px/1 var(--mono);text-align:center}
-#browseRail .rl:hover{border-color:rgba(253,181,21,.5);color:#ffd36b}
-#browseRail .rl.on{background:var(--gold);border-color:var(--gold);color:#0b1020}
+/* one slim bar (level + count, icon buttons), a level strip on the right edge, a hint that fades after the first drag */
+#browseHud{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);max-width:calc(100% - 96px);z-index:55;display:flex;align-items:center;gap:2px;background:rgba(8,12,24,.74);backdrop-filter:blur(10px);border:1px solid rgba(148,163,184,.2);border-radius:999px;padding:3px 3px 3px 13px;box-shadow:0 6px 22px rgba(0,0,0,.22)}
+#browseHud .bh-title{min-width:0;margin-right:6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:600 12.5px/1 var(--font);color:#fff;cursor:default}
+#browseHud .bh-title #bhSum{color:#a8b6cc;font-weight:500}
+#browseHud .bh-title #bhSum::before{content:'\00b7';margin:0 6px;color:#64748b}
+#browseHud .bh-div{flex:none;width:1px;height:18px;background:rgba(148,163,184,.22);margin:0 3px}
+.bh-ic{flex:none;display:inline-flex;align-items:center;justify-content:center;gap:5px;height:32px;min-width:32px;padding:0 10px;border:0;border-radius:999px;background:transparent;color:#cbd5e1;font:500 11.5px/1 var(--font);cursor:pointer}
+.bh-ic svg{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.bh-ic.sq{padding:0;width:32px}
+.bh-ic:hover{background:rgba(255,255,255,.08);color:#fff}
+.bh-ic.on{background:rgba(253,181,21,.16);color:var(--gold)}
+.bh-ic.info{color:var(--amber)}
+.bh-ic.exit:hover{background:rgba(248,113,113,.16);color:#fecaca}
+#bhPause .i-play,#bhPause.paused .i-pause{display:none}
+#bhPause.paused .i-play{display:block}
+.bh-pop{position:absolute;right:0;bottom:calc(100% + 8px);width:min(380px,calc(100vw - 24px));background:rgba(8,12,24,.94);border:1px solid rgba(148,163,184,.28);border-radius:8px;padding:9px 11px;font:11px/1.5 var(--font);color:#cbd5e1;box-shadow:0 6px 22px rgba(0,0,0,.3)}
+.bh-pop .bh-facts{color:#fff;margin-bottom:4px}
+.bh-pop .bh-note{font:10px/1.45 var(--mono);color:var(--amber)}
+.bh-pop dl{display:grid;grid-template-columns:auto 1fr;gap:3px 10px;margin:0}
+.bh-pop dt{font:600 10px/1.5 var(--mono);color:#8aa0c0;white-space:nowrap}
+.bh-pop dd{margin:0}
+#browseHint{position:absolute;left:50%;bottom:66px;transform:translateX(-50%);z-index:39;pointer-events:none;white-space:nowrap;max-width:calc(100% - 24px);overflow:hidden;text-overflow:ellipsis;font:500 12px/1 var(--font);color:#fff;background:rgba(8,12,24,.62);border-radius:999px;padding:8px 14px;transition:opacity .7s ease}
+#browseHint.gone{opacity:0}
+#browseRail{position:absolute;right:12px;top:50%;transform:translateY(-50%);z-index:41;display:flex;flex-direction:column;align-items:center;gap:2px;padding:4px;background:rgba(8,12,24,.6);backdrop-filter:blur(8px);border:1px solid rgba(148,163,184,.18);border-radius:22px;max-height:calc(100% - 120px);overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
+#browseRail .rl{width:36px;height:36px;padding:0;border:0;background:transparent;color:#cbd5e1;border-radius:50%;cursor:pointer;font:600 11.5px/1 var(--mono);text-align:center;transition:background .15s,color .15s}
+#browseRail .rl:hover{background:rgba(255,255,255,.08);color:#ffd36b}
+#browseRail .rl.on{background:var(--gold);color:#0b1020}
 #browseRail .rl:disabled{opacity:.3}
-#browseRail .rl.all{font-family:var(--font);font-weight:600;margin-bottom:3px}
+#browseRail .rl.all{font:600 10.5px/1 var(--font)}
 #browseLabels{position:absolute;inset:0;pointer-events:none;z-index:30;overflow:hidden}
-.lvlabel{position:absolute;left:0;top:0;pointer-events:auto;cursor:pointer;white-space:nowrap;font:700 11px/1.2 var(--mono);color:#fff;background:rgba(8,12,24,.72);border:1px solid rgba(148,163,184,.35);border-radius:4px;padding:2px 6px}
-.lvlabel span{font:500 9.5px/1.2 var(--font);color:#a8b6cc;margin-left:5px}
+.lvlabel{position:absolute;left:0;top:0;pointer-events:auto;cursor:pointer;white-space:nowrap;font:700 11px/1.2 var(--mono);color:#fff;background:rgba(8,12,24,.6);border:1px solid rgba(148,163,184,.3);border-radius:4px;padding:2px 6px}
 .lvlabel.on{border-color:var(--gold);color:var(--gold)}
 .lvlabel:hover{border-color:rgba(253,181,21,.6)}
+body.browsing #right{right:62px}
 body.browsing #hint{display:none !important}
-body.browse-closing #browseHud,body.browse-closing #browseRail,body.browse-closing #browseLabels{opacity:0;pointer-events:none;transition:opacity .3s ease}
+body.browse-closing #browseHud,body.browse-closing #browseRail,body.browse-closing #browseLabels,body.browse-closing #browseHint{opacity:0;pointer-events:none;transition:opacity .3s ease}
 /* entering a building from the campus view */
 body.entering #labels,body.entering #hoverTip{opacity:0;transition:opacity .35s ease;pointer-events:none}
 body.entering #right,body.entering #hint{display:none !important}
@@ -284,12 +295,14 @@ body.entering .epin{opacity:0}
   #planHud .tb-btn{padding:7px 8px}
   body.planning #right{top:auto;bottom:10px}
   #walkHud .wh-clip{margin-left:0}
-  #browseHud{bottom:auto;top:8px;width:calc(100% - 16px);padding:7px 8px}
-  #browseHud .bh-help,#browseHud #bhDown,#browseHud #bhUp{display:none}
-  #browseHud .tb-btn{padding:7px 8px}
-  #browseRail{left:auto;right:8px;top:auto;bottom:34px;transform:none;max-height:calc(100% - 210px);gap:2px;padding:4px}
-  #browseRail .rl{min-width:42px;padding:7px 5px}
-  body.browsing #right{top:auto;bottom:10px;left:70px}
+  #browseHud{bottom:max(10px,env(safe-area-inset-bottom));left:8px;right:8px;transform:none;max-width:none;padding-left:12px}
+  #browseHud .bh-title{flex:1}
+  .bh-ic .t,#browseHud .bh-div{display:none}
+  .bh-ic{padding:0;width:35px;height:38px}
+  #browseHint{bottom:auto;top:10px;font-size:11.5px}
+  #browseRail{right:8px;top:auto;bottom:72px;transform:none;max-height:calc(100% - 150px)}
+  #browseRail .rl{width:42px;height:42px;font-size:12px}
+  body.browsing #right{top:auto;bottom:64px;left:8px;right:62px;max-height:40%}
   #switcher{overflow-x:auto;min-width:0;flex:1 1 auto;scrollbar-width:none}
   #switcher::-webkit-scrollbar{display:none}
   .tb-spacer{display:none}
@@ -406,20 +419,20 @@ body.entering .epin{opacity:0}
     </div>
     <div id="browseRail" hidden aria-label="Levels"></div>
     <div id="browseLabels" hidden></div>
+    <div id="browseHint" hidden></div>
     <div id="browseHud" hidden>
-      <div class="bh-top"><span class="bh-level" id="bhLevel"></span><span class="bh-sum" id="bhSum"></span></div>
-      <div class="bh-btns">
-        <button class="tb-btn" id="bhDown" type="button" title="Level below (arrow down / PgDn)">Level down</button>
-        <button class="tb-btn" id="bhUp" type="button" title="Level above (arrow up / PgUp)">Level up</button>
-        <button class="tb-btn" id="bhAll" type="button" title="All levels (Home)">All levels</button>
-        <button class="tb-btn" id="bhTour" type="button" title="Step through every level with a slow orbit; any input stops it">Tour</button>
-        <button class="tb-btn" id="bhPause" type="button" hidden>Pause</button>
-        <button class="tb-btn" id="bhPlan" type="button" title="Floor-plan drawing of the level in focus">Plan</button>
-        <button class="tb-btn" id="bhWalk" type="button" title="First-person walk on the level in focus">Walk</button>
-        <button class="tb-btn exit" id="bhExit" type="button" title="Put the building back together (Esc)">Close</button>
-      </div>
-      <div class="bh-help">drag: orbit · wheel: zoom · arrows / PgUp / PgDn, Shift + wheel or the level list: step levels · click a level: focus · click a room: details · Esc: close</div>
-      <div class="bh-note" id="bhNote"></div>
+      <span class="bh-title"><span id="bhLevel"></span><span id="bhSum"></span></span>
+      <span class="bh-div"></span>
+      <button class="bh-ic" id="bhTour" type="button" aria-label="Tour" title="Tour: every level in turn with a slow orbit; any input stops it"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4.5v4h-4"/></svg><span class="t">Tour</span></button>
+      <button class="bh-ic sq" id="bhPause" type="button" hidden aria-label="Pause tour" title="Pause tour"><svg class="i-pause" viewBox="0 0 24 24" aria-hidden="true"><path class="i-pause" d="M9 6v12M15 6v12"/></svg><svg class="i-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5l10 6.5-10 6.5z"/></svg></button>
+      <button class="bh-ic" id="bhPlan" type="button" aria-label="Plan" title="Floor-plan drawing of the level in focus"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="1.5"/><path d="M3.5 12h7v8.5M14 3.5V9h6.5"/></svg><span class="t">Plan</span></button>
+      <button class="bh-ic" id="bhWalk" type="button" aria-label="Walk" title="First-person walk on the level in focus"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="13.5" cy="4.5" r="1.8"/><path d="M10 20.5l2.2-6 3 2.8v3.7M8.5 12l2.5-3.5h3.2l2.3 3.5M11 8.5l1.2 6"/></svg><span class="t">Walk</span></button>
+      <span class="bh-div"></span>
+      <button class="bh-ic sq info" id="bhInfo" type="button" aria-label="About this view" aria-expanded="false" title="About this view: how it is drawn and where the model comes from"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.6v.2"/></svg></button>
+      <button class="bh-ic sq" id="bhHelp" type="button" aria-label="Controls" aria-expanded="false" title="Controls"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.4a2.5 2.5 0 1 1 3.4 2.4c-.7.3-1 .8-1 1.5v.4M12 17v.2"/></svg></button>
+      <button class="bh-ic sq exit" id="bhExit" type="button" aria-label="Close look inside" title="Put the building back together (Esc)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></button>
+      <div class="bh-pop" id="bhInfoPop" hidden><div class="bh-facts" id="bhFacts"></div><div class="bh-note" id="bhNote"></div></div>
+      <div class="bh-pop" id="bhHelpPop" hidden><dl id="bhHelpList"></dl></div>
     </div>
     <div id="walkHud" hidden>
       <div class="wh-top"><span class="wh-floor" id="whFloor"></span><span class="wh-room" id="whRoom"></span></div>

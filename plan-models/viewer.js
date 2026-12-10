@@ -226,7 +226,8 @@ controls.maxDistance = 1500;
 // adjustment. frame() keeps calling controls.update() while the glide lasts, then the render loop sleeps again.
 const ORBIT_FEEL = { rotate: 0.55, zoom: 0.6, pan: 0.9, fine: 0.33 };
 controls.enableDamping = true;
-controls.dampingFactor = 0.14;
+const DAMPING = 0.14;
+controls.dampingFactor = DAMPING;
 controls.rotateSpeed = ORBIT_FEEL.rotate;
 controls.zoomSpeed = ORBIT_FEEL.zoom;
 controls.panSpeed = ORBIT_FEEL.pan;
@@ -378,6 +379,7 @@ function frame(t) {
     frameCount++;
     if (imgUpdate) imgUpdate();
     if (beforeRender) beforeRender();
+    if (browse.active) browseFog();
     const resting = !tween && !walkBusy && !browseBusy && !creep && performance.now() - lastMotion > 140;
     if (aoActive() && resting) {
       try { getComposer().render(); }
@@ -641,7 +643,7 @@ function applyGroundConfig(style) {
 const TILE_SPACING = { 16: 14, 17: 8, 18: 5, 19: 3, 20: 2.5, 21: 1.5 };  // terrain mesh spacing per tile layer, metres (x1.8 on phones)
 const TILE_LIFT = { 16: 0, 17: 0, 18: 0.015, 19: 0.03, 20: 0.045, 21: 0.06 };  // finer layers ride a few cm higher so the polygon offset never loses a tie on slopes
 const FEATHER_START = 0.78;  // the finest layer fades out over the last 22 % of its radius onto the layer below
-const FOG = new THREE.Fog(0xc9d8e8, 350, 2200);
+const FOG = new THREE.Fog(0xc9d8e8, 350, 2200), FOG0 = { near: FOG.near, far: FOG.far };
 const ctx = { available: false, data: null, on: true, autoOff: false, prev: true, started: false, tilesTotal: 0, tilesLoaded: 0, tilesFailed: 0,
   neighbours: 0, group: new THREE.Group(), tileGroup: new THREE.Group(), dyn: new THREE.Group(), centre: new THREE.Vector2(), rot: 0, loaded: [], groundStyle: 'map', gen: 0 };
 ctx.groundStyle = initialGround();
@@ -4094,7 +4096,8 @@ function pickAt(cx, cy) {
   const pool = records.filter(x => x.mesh.visible).map(x => x.mesh);
   if (ctx.group.visible) nbShells.group.traverse(o => { if (o.isMesh) pool.push(o); });  // modelled neighbours only block the ray
   const hits = ray.intersectObjects(pool, false);
-  const hit = hits.find(hh => plan.on ? hh.point.y <= plan.cutY : browse.active ? !browseCutAway(hh) : (!sectionOn || hh.object.userData.neighbourShell || hh.point.y <= clipPlane.constant));
+  let hit = hits.find(hh => plan.on ? hh.point.y <= plan.cutY : browse.active ? !browseCutAway(hh) : (!sectionOn || hh.object.userData.neighbourShell || hh.point.y <= clipPlane.constant));
+  if (browse.active && !plan.on) hit = preferRoom(hits.filter(hh => !browseCutAway(hh)), hit);
   const bid = hit && buildingOfHit(hit);
   if (bid) { selectBuilding(bid); return '@' + bid; }  // a modelled neighbour (or, in the campus view, any building): building card
   if (!hit) { clearSelection(); return null; }
@@ -4894,7 +4897,8 @@ $('phExit').addEventListener('click', exitPlan);
 // slab) the bands add up to the whole shell, so the swap does not show. Bands are not pickable: clicks go through them to the rooms.
 // While the stack is open: sun shadows off (they would lag behind the moving levels), section cut off, surroundings stay on.
 // Plan and walk work on the closed building: the stack closes instantly and opens again when they end.
-const BROWSE = { openMs: 2100, closeMs: 1500, focusMs: 1150, resumeMs: 900, elevOverview: 0.7, elevFocus: 0.8, dimMix: 0.5, edgeOpacity: isPhone ? 0.05 : 0.07,
+const BROWSE = { openMs: 2100, closeMs: 1500, focusMs: 1150, resumeMs: 900, elevOverview: 0.7, elevFocus: 0.64, fitFocus: 1.0, dimMix: 0.5,
+  driftRate: 0.045, driftMs: 22000, damping: 0.075, diveElev: 0.95, diveMs: 950, edgeOpacity: isPhone ? 0.05 : 0.07,
   cutMin: 2.1, cutK: 0.55, dimColor: new THREE.Color(0xb9b6b0), tourMoveMs: 1500, tourDwellMs: 2600, tourOrbit: 0.075, ghost: 0, slabT: 0.2, slabVis: 0.12,
   cap: new THREE.Color(0x77777a), bandCap: new THREE.Color(0x86868a), slab: new THREE.Color(0x8f8b85), bandDim: new THREE.Color(0xa09d98), bandDimMix: 0.5 };
 const easeIO = k => (k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2);
@@ -4930,6 +4934,11 @@ function browseInit() {
     lv.cutPlane = new THREE.Plane(new THREE.Vector3(0, -1, 0), lv.hiClosed);
     lv.nmat = new THREE.MeshNormalMaterial({ side: THREE.DoubleSide, clippingPlanes: [lv.cutPlane] }); lv.nmat.blending = THREE.NoBlending;
     lv.recs = records.filter(r => !r.ext && r.floor === f);
+    // footprint outline (convex hull of the elements' boxes, closed state): the camera frames the level by it, not by its axis-aligned
+    // box, whose corners are empty ground when the plan is turned against the map
+    const xz = [];
+    for (const r of lv.recs) { bb.setFromObject(r.mesh); if (!bb.isEmpty()) xz.push([bb.min.x, bb.min.z], [bb.max.x, bb.min.z], [bb.min.x, bb.max.z], [bb.max.x, bb.max.z]); }
+    lv.hull = hull2(xz);
   });
   const hs = floors.map(f => L.get(f).h).sort((a, b) => a - b);
   browse.storeyH = hs[Math.floor(hs.length / 2)] || 4;
@@ -4940,6 +4949,14 @@ function browseInit() {
   }
   browse.levels = L;
   browseBuildUi();
+}
+function hull2(p) {  // convex hull of [x, z] points (monotone chain)
+  p = p.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  if (p.length < 3) return p;
+  const cr = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]), lo = [], up = [];
+  for (const q of p) { while (lo.length >= 2 && cr(lo[lo.length - 2], lo[lo.length - 1], q) <= 0) lo.pop(); lo.push(q); }
+  for (let i = p.length - 1; i >= 0; i--) { const q = p[i]; while (up.length >= 2 && cr(up[up.length - 2], up[up.length - 1], q) <= 0) up.pop(); up.push(q); }
+  return lo.slice(0, -1).concat(up.slice(0, -1));
 }
 function browseCutAway(hit) {  // a ray hit on the part of an interior element above its level's section cut (not drawn)
   const r = hit.object.userData.neighbourShell ? null : records.find(x => x.mesh === hit.object), lv = r && r.floor != null && browse.levels && browse.levels.get(r.floor);
@@ -5157,9 +5174,9 @@ function browseLayout(focus) {
   const k = focus == null ? -1 : floors.indexOf(focus);
   let G = 0;
   if (k >= 0) {  // focus: the levels above (and the roof) lift clear of the line of sight into the focused level; the rest stays compact
-    const d = browseDir(BROWSE.elevFocus), lv = L.get(focus), b = lv.box, hz = Math.hypot(d.x, d.z) || 1;
+    const d = browseDir(focusElev(), browse.yaw || 0), lv = L.get(focus), b = lv.box, hz = Math.hypot(d.x, d.z) || 1;
     const depth = Math.abs(d.x / hz) * (b.max.x - b.min.x) + Math.abs(d.z / hz) * (b.max.z - b.min.z);
-    G = Math.max(0, 0.8 * depth * Math.tan(BROWSE.elevFocus) - (lv.cut - lv.e) - lv.void - G0);
+    G = Math.max(0, 0.8 * depth * Math.tan(focusElev()) - (lv.cut - lv.e) - lv.void - G0);
   }
   const off = new Map(), dim = new Map();
   let acc = lift0;
@@ -5177,7 +5194,10 @@ function browseLayout(focus) {
     const clear = dy => {
       for (const x of [bbox0.min.x, bbox0.max.x]) for (const z of [bbox0.min.z, bbox0.max.z]) {
         _fv.set(x, y0 + dy, z);
-        if (_fv.clone().applyMatrix4(_fc.matrixWorldInverse).z > -0.5) continue;  // behind the camera
+        if (_fv.clone().applyMatrix4(_fc.matrixWorldInverse).z > -0.5) {  // behind the camera: the slab reaches over the camera, so it is out of
+          if (y0 + dy < _fc.position.y + 0.5) return false;                    // the picture only once it is above the eye (seen edge-on or from below it fills the view)
+          continue;
+        }
         if (_fv.project(_fc).y < 1.04) return false;
       }
       return true;
@@ -5191,6 +5211,37 @@ function browseLayout(focus) {
   }
   return lay;
 }
+// The level in focus is looked at fairly low (BROWSE.elevFocus) so the rooms read as rooms; when a modelled neighbour would stand in the
+// line of sight from there, the view rises in steps, then turns (smallest turn first), until most of the level is in clear view.
+const focusElev = () => browse.elev ?? BROWSE.elevFocus;
+const _br = new THREE.Ray(), _bq = new THREE.Vector3(), _bh = new THREE.Vector3();
+function browseBlocked(focus, lay) {  // share of the level's outline points hidden behind a neighbour's box, seen from the pose
+  const boxes = ctx.group.visible ? nbShells.list.filter(r => r.status === 'loaded' && r.bbox && !r.bbox.isEmpty()).map(r => r.bbox) : [];
+  const lv = browse.levels.get(focus);
+  if (!boxes.length || !lv.hull || !lv.hull.length) return 0;
+  const p = browsePose(focus, lay), y = lv.e + lay.off.get(focus) + 0.5;
+  let n = 0;
+  for (const [x, z] of lv.hull) {
+    _bq.set(x, y, z);
+    const d = _bq.distanceTo(p.eye);
+    _br.origin.copy(p.eye); _br.direction.copy(_bq).sub(p.eye).normalize();
+    if (boxes.some(b => !b.containsPoint(_bq) && _br.intersectBox(b, _bh) && _bh.distanceTo(p.eye) < d - 1)) n++;
+  }
+  return n / lv.hull.length;
+}
+function browseFocusLayout(focus) {
+  browse.elev = null; browse.yaw = 0;
+  if (focus == null) return browseLayout(null);
+  let best = null;
+  search: for (const yaw of [0, 0.7, -0.7, 1.4, -1.4, Math.PI]) for (const e of [BROWSE.elevFocus, 0.76, 0.9]) {
+    browse.elev = e; browse.yaw = yaw;
+    const lay = browseLayout(focus), b = browseBlocked(focus, lay);
+    if (!best || b < best.b - 0.05) best = { e, yaw, lay, b };
+    if (b <= 0.12) break search;
+  }
+  browse.elev = best.e; browse.yaw = best.yaw;
+  return best.lay;
+}
 function browseGaps(lay) {  // metres between the top of each level's walls and the next slab (or the roof), for checks
   const L = browse.levels, o = {};
   floors.forEach((f, i) => {
@@ -5199,12 +5250,12 @@ function browseGaps(lay) {  // metres between the top of each level's walls and 
   });
   return o;
 }
-function browseDir(elev) {  // view direction from the target: the current compass direction of the camera at the given elevation
+function browseDir(elev, yaw = 0) {  // view direction from the target: the current compass direction of the camera (turned by yaw) at the given elevation
   const d = camera.position.clone().sub(controls.target);
   let hx = d.x, hz = d.z;
   if (hx * hx + hz * hz < 1e-6) { hx = aerialDir.x; hz = aerialDir.z; }
-  const l = Math.hypot(hx, hz) || 1;
-  return new THREE.Vector3(hx / l * Math.cos(elev), Math.sin(elev), hz / l * Math.cos(elev));
+  const l = Math.hypot(hx, hz) || 1, c = Math.cos(yaw), sn = Math.sin(yaw), x = (hx * c - hz * sn) / l, z = (hx * sn + hz * c) / l;
+  return new THREE.Vector3(x * Math.cos(elev), Math.sin(elev), z * Math.cos(elev));
 }
 function browsePose(focus, lay) {
   const pts = [], L = browse.levels;
@@ -5212,7 +5263,12 @@ function browsePose(focus, lay) {
     const b = L.get(f).box, o = lay.off.get(f);
     for (const x of [b.min.x, b.max.x]) for (const y of [b.min.y + o, b.max.y + o]) for (const z of [b.min.z, b.max.z]) pts.push(new THREE.Vector3(x, y, z));
   };
-  if (focus != null) add(focus); else for (const f of floors) if (floorOn.get(f) !== false) add(f);
+  const addHull = f => {  // the level in focus: its footprint outline from the slab to the cut
+    const lv = L.get(f), o = lay.off.get(f);
+    if (!lv.hull || lv.hull.length < 3) return add(f);
+    for (const [x, z] of lv.hull) for (const y of [lv.slabLo + o, lv.cut + o]) pts.push(new THREE.Vector3(x, y, z));
+  };
+  if (focus != null) addHull(focus); else for (const f of floors) if (floorOn.get(f) !== false) add(f);
   if (!pts.length) for (const f of floors) add(f);
   if (focus == null && lay.lid != null) {  // the whole stack with its facade bands and the lifted roof
     const y0 = L.get(floors[0]).slabLo + lay.off.get(floors[0]), y1 = Math.max(bbox0.max.y - L.get(floors[floors.length - 1]).wallTop, 0) + L.get(floors[floors.length - 1]).wallTop + lay.lid;
@@ -5220,13 +5276,13 @@ function browsePose(focus, lay) {
   }
   const bb = new THREE.Box3().setFromPoints(pts), c = bb.getCenter(new THREE.Vector3());
   if (focus != null) c.y = floorElev.get(focus) + lay.off.get(focus) + 1;
-  const dir = browseDir(focus == null ? BROWSE.elevOverview : BROWSE.elevFocus), fov = 45;
+  const dir = focus == null ? browseDir(BROWSE.elevOverview) : browseDir(focusElev(), browse.yaw || 0), fov = 45;
   // fit into the part of the pane the bar does not cover (bottom; top on phones), then shift the view so it sits in that part
   const hud = $('browseHud'), ph = pane.clientHeight, pw = pane.clientWidth;
   let barPx = 0, atTop = false;
   if (hud && !hud.hidden && ph > 0) { const r = hud.getBoundingClientRect(), pr = pane.getBoundingClientRect(); atTop = r.top - pr.top < ph / 2; barPx = Math.min(r.height + 12, ph * 0.35); }
   const fh = ph > 0 ? (ph - barPx) / ph : 1, fovFit = 2 * Math.atan(Math.tan(fov * Math.PI / 360) * fh) * 180 / Math.PI;
-  const eye = fitEye(dir, fovFit, pw > 0 && ph > barPx ? pw / (ph - barPx) : camera.aspect, focus == null ? 0.95 : 0.9, pts, c);
+  const eye = fitEye(dir, fovFit, pw > 0 && ph > barPx ? pw / (ph - barPx) : camera.aspect, focus == null ? 0.95 : BROWSE.fitFocus, pts, c);
   if (barPx) {
     const dist = eye.distanceTo(c), wy = (atTop ? -1 : 1) * barPx / ph * dist * Math.tan(fov * Math.PI / 360);
     const fwd = c.clone().sub(eye).normalize(), right = fwd.clone().cross(new THREE.Vector3(0, 1, 0)).normalize(), up = right.clone().cross(fwd);
@@ -5255,6 +5311,7 @@ function browseTick() {
     if (k >= 1) { browse.anim = null; if (a.done) a.done(); } else busy = true;
   }
   if (browse.touring && !browse.paused && tourTick()) busy = true;
+  else if (browse.drift && browse.on && driftTick()) busy = true;
   return busy;
 }
 const _bT = new THREE.Matrix4();
@@ -5341,6 +5398,7 @@ function enterBrowse(opts = {}) {
   const saved0 = opts.saved || (rs0 && rs0.saved) || null;
   if (walk.active || plan.on) { browse.hold++; if (walk.active) exitWalk(); if (plan.on) exitPlan(); browse.hold--; }
   browseInit();
+  const home = browseHome();
   clearSelection();
   if (browse.touring) stopTour();
   creep = null; tween = null;
@@ -5357,9 +5415,12 @@ function enterBrowse(opts = {}) {
   $('browseHud').hidden = false; $('browseRail').hidden = false; $('browseLabels').hidden = false;
   applyVisibility();  // all levels, stairs / lifts, surroundings; the shell as bands; edges (offsets follow in rebuildEdges)
   browseApply(true);
-  const lvl = opts.level == null || opts.level === true ? null : normLevel(opts.level);
-  browse.level = lvl;
-  const lay = browseLayout(lvl), ms = opts.instant ? 0 : (opts.ms ?? BROWSE.openMs);
+  const lvl = opts.level === undefined ? home : opts.level == null || opts.level === true ? null : normLevel(opts.level);
+  browse.level = lvl; browse.handMoved = false;
+  controls.dampingFactor = BROWSE.damping;  // a longer, gentler glide after a drag
+  browse.drift = opts.instant || opts.noDrift || reducedMotion() ? null : { t0: performance.now(), last: null };
+  browseHint(true);
+  const lay = browseFocusLayout(lvl), ms = opts.instant ? 0 : (opts.ms ?? BROWSE.openMs);
   const pose = browsePose(lvl, lay);
   browseAnimate({ ...lay, shell: BROWSE.ghost, spread: 1 }, ms, () => { applyVisibility(); syncBrowseUi(); });
   browse.gaps = browseGaps(lay);
@@ -5373,7 +5434,8 @@ function exitBrowse(opts = {}) {
   if (opts.instant) { browseFinish(!!opts.keepCamera); if (opts.then) opts.then(); return true; }
   if (browse.closing) return true;
   clearSelection();
-  browse.on = false; browse.closing = true; browse.camTaken = false;
+  browse.on = false; browse.closing = true; browse.camTaken = false; browse.drift = null;
+  browsePop(null);
   document.body.classList.add('browse-closing');  // bar, level list and labels fade at once; the stack closes under them
   const ms = opts.ms ?? BROWSE.closeMs, zero = new Map(floors.map(f => [f, 0]));
   browse.anim = null;
@@ -5392,6 +5454,8 @@ function browseFinish(keepCamera) {
   bandsDispose();
   calmSurroundings(false);
   browse.on = false; browse.active = false; browse.closing = false; browse.level = null; browse.saved = null; browse.shell = 1; browse.spread = 0;
+  browse.drift = null; controls.dampingFactor = DAMPING; FOG.near = FOG0.near; FOG.far = FOG0.far;
+  browseHint(false, true); browsePop(null);
   if (s) {
     for (const [g, on] of s.floorOn) floorOn.set(g, on);
     shellOn = s.shellOn;
@@ -5413,7 +5477,7 @@ function focusLevel(f, opts = {}) {
   if (!opts.fromTour && browse.touring) stopTour();
   browse.level = lvl;
   const ms = opts.instant ? 0 : (opts.ms ?? BROWSE.focusMs);
-  const lay = browseLayout(lvl), pose = browsePose(lvl, lay);
+  const lay = browseFocusLayout(lvl), pose = browsePose(lvl, lay);
   browse.gaps = browseGaps(lay);
   browseAnimate({ ...lay, shell: browse.anim && browse.anim.to.shell != null ? browse.anim.to.shell : browse.shell, spread: 1 }, ms);
   if (ms) flyTo(pose.eye, pose.target, pose.fov, ms); else setCamPose(pose);
@@ -5442,12 +5506,97 @@ function browseResume() {
   browse.resume = null;
   enterBrowse({ saved: r.saved, level: r.level, ms: BROWSE.resumeMs });
 }
+function browseHome() {  // the level Look inside opens on: the soloed level, else the entrance level (nearest to ground level)
+  const on = floors.filter(f => floorOn.get(f) !== false);
+  if (on.length === 1) return on[0];
+  let best = null;
+  for (const f of floors) if (best == null || Math.abs(floorElev.get(f)) < Math.abs(floorElev.get(best))) best = f;
+  return best;
+}
+const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+function driftTick() {  // a slow orbit after opening, until the first input (or after BROWSE.driftMs); paused while a flight runs
+  const D = browse.drift, now = performance.now();
+  if (now - D.t0 > BROWSE.driftMs) { browse.drift = null; return false; }
+  const dt = D.last == null ? 0 : Math.min(100, now - D.last);
+  D.last = now;
+  if (tween || browse.anim) return true;
+  const ease = Math.min(1, (now - D.t0) / 4000);  // starts from rest
+  _tv.copy(camera.position).sub(controls.target).applyAxisAngle(_up, BROWSE.driftRate * ease * dt / 1000);
+  camera.position.copy(controls.target).add(_tv);
+  controls.update();
+  return true;
+}
+function stopDrift() { browse.drift = null; }
+// fog closes in around the level while the stack is open: the map ground and the other buildings fade into the haze, the level stays clear
+const _fogBox = new THREE.Box3();
+function browseFog() {
+  if (scene.fog !== FOG) return;
+  const k = Math.max(0, Math.min(1, 1 - browse.shell)), lv = browse.level != null && browse.levels && browse.levels.get(browse.level);
+  _fogBox.copy(lv ? lv.box : bbox0);
+  const R = 0.5 * Math.hypot(_fogBox.max.x - _fogBox.min.x, _fogBox.max.z - _fogBox.min.z), d = camera.position.distanceTo(controls.target);
+  const near = d + 0.6 * R, far = near + Math.max(50, R + 0.5 * d);
+  FOG.near = FOG0.near + (near - FOG0.near) * k; FOG.far = FOG0.far + (far - FOG0.far) * k;
+}
+const coarse = matchMedia('(pointer: coarse)').matches;
+function browseHint(show, now) {  // one line shown on the first opening of the page, gone after the first drag (also under "?")
+  const el = $('browseHint');
+  clearTimeout(browse.hintT);
+  if (show) {
+    if (browse.hintShown) return;
+    browse.hintShown = true;
+    el.textContent = coarse ? 'Drag to look around · pinch to zoom · double-tap a room' : 'Drag to look around · scroll to zoom · double-click a room to go close';
+    el.hidden = false; el.classList.remove('gone');
+    browse.hintT = setTimeout(() => browseHint(false), 12000);
+    return;
+  }
+  if (el.hidden) return;
+  if (now) { el.hidden = true; return; }
+  el.classList.add('gone');
+  browse.hintT = setTimeout(() => { el.hidden = true; }, 750);
+}
+function browsePop(id) {  // the "i" (how the view is drawn, model provenance) and "?" (controls) pop-ups; one at a time
+  for (const [pop, btn] of [['bhInfoPop', 'bhInfo'], ['bhHelpPop', 'bhHelp']]) {
+    const open = pop === id && $(pop).hidden;
+    $(pop).hidden = !open; $(btn).classList.toggle('on', open); $(btn).setAttribute('aria-expanded', String(open));
+  }
+}
+// double-click / double-tap: fly in close to the room under the pointer (it is selected by the first click), looking down into it
+function browseRoomAt(cx, cy) {  // id of the interior element under the pointer (cut-away parts and modelled neighbours block nothing / everything)
+  const r = canvas.getBoundingClientRect();
+  mouse.set((cx - r.left) / r.width * 2 - 1, -((cy - r.top) / r.height) * 2 + 1);
+  ray.setFromCamera(mouse, camera);
+  const pool = records.filter(x => x.mesh.visible && !x.ext).map(x => x.mesh);
+  if (ctx.group.visible) nbShells.group.traverse(o => { if (o.isMesh) pool.push(o); });
+  const hits = ray.intersectObjects(pool, false).filter(hh => !browseCutAway(hh)), hit = preferRoom(hits, hits[0]);
+  if (!hit || hit.object.userData.neighbourShell || buildingOfHit(hit)) return null;
+  return idOf(hit.object) || null;
+}
+function preferRoom(hits, hit) {  // look inside: a room slab lying (almost) on a larger unnumbered space or corridor slab wins over it
+  if (!browse.active || !hit) return hit;
+  const el = elements[idOf(hit.object)];
+  if (!el || (el.class !== 'space' && el.class !== 'circulation')) return hit;
+  const r = hits.find(hh => hh.distance - hit.distance < 0.35 && hh.object !== hit.object && (elements[idOf(hh.object)] || {}).class === 'room');
+  return r || hit;
+}
+function browseDive(cx, cy) {
+  if (!browse.on || plan.on || walk.active) return false;
+  const id = browseRoomAt(cx, cy) || (selectedId && elements[selectedId] && elements[selectedId].floor === browse.level ? selectedId : null);
+  if (!id || !elementMeshes.has(id)) return false;
+  const bb = new THREE.Box3();
+  for (const m of elementMeshes.get(id)) bb.expandByObject(m);
+  const c = bb.getCenter(new THREE.Vector3()), sz = bb.getSize(new THREE.Vector3());
+  c.y = bb.min.y + 0.4;
+  const narrow = Math.max(1, 0.9 / (camera.aspect || 1)), dist = Math.min(90, Math.max(14, Math.hypot(sz.x, sz.z) * 2.1) * narrow), dir = browseDir(BROWSE.diveElev);  // a tall phone view needs more distance for the same width
+  stopDrift();
+  flyTo(c.clone().addScaledVector(dir, dist), c, camera.fov, BROWSE.diveMs);
+  return true;
+}
 
 // tour: every level in turn, bottom to top, with a slow orbit; ends on the whole building. Any input stops it.
 function startTour() {
   if (campusMode) return false;
-  if (!browse.on) enterBrowse({ ms: 1400 });
-  browse.touring = true; browse.paused = false;
+  if (!browse.on) enterBrowse({ ms: 1400, level: null, noDrift: true });
+  browse.touring = true; browse.paused = false; browse.drift = null;
   browse.tour = { i: -1, clock: 0, last: null, until: 0, end: false };
   tourNext();
   syncBrowseUi();
@@ -5492,7 +5641,8 @@ function pauseTour(p) {
   return browse.paused;
 }
 
-// UI: bar (level, summary, buttons), level list on the left edge of the pane (click, wheel, drag), level names next to the plates
+// UI: one slim bar (level, room count, icon buttons; "i" and "?" pop-ups), a level strip on the right edge of the pane (tap, drag along it,
+// wheel), level names next to the plates in the whole-building view, a room's name on hover
 const levelSummary = f => {
   const lv = browse.levels && browse.levels.get(f);
   if (!lv) return '';
@@ -5502,12 +5652,12 @@ const levelSummary = f => {
 };
 function browseBuildUi() {
   const rail = $('browseRail'), box = $('browseLabels');
-  rail.replaceChildren(h('button', { class: 'rl all', type: 'button', 'data-level': '', text: 'All', title: 'Whole building' }));
+  rail.replaceChildren(h('button', { class: 'rl all', type: 'button', 'data-level': '', text: 'All', title: 'All levels (Home)', 'aria-label': 'All levels' }));
   for (const f of [...floors].reverse()) {
     const lv = browse.levels.get(f);
-    lv.chip = h('button', { class: 'rl', type: 'button', 'data-level': f, text: f, title: f + ' · ' + levelSummary(f) });
+    lv.chip = h('button', { class: 'rl', type: 'button', 'data-level': f, text: f, title: levelName(f) + ' · ' + levelSummary(f), 'aria-label': levelName(f) });
     rail.append(lv.chip);
-    lv.label = h('div', { class: 'lvlabel', 'data-level': f, title: 'Bring ' + f + ' into focus' }, h('b', { text: f }), h('span', { text: lv.rooms + ' rooms' }));
+    lv.label = h('div', { class: 'lvlabel', 'data-level': f, title: 'Bring ' + levelName(f) + ' into focus' }, h('b', { text: f }));
     lv.label.addEventListener('click', ev => { ev.stopPropagation(); focusLevel(f); });
     box.append(lv.label);
   }
@@ -5520,7 +5670,8 @@ function browseBuildUi() {
     drag = { id: e.pointerId, lv };
     try { rail.setPointerCapture(e.pointerId); } catch (err) { /* synthetic pointer */ }
     e.preventDefault();
-    focusLevel(lv);
+    stopDrift(); browsePop(null);
+    if (lv !== browse.level) focusLevel(lv);
   });
   rail.addEventListener('pointermove', e => {
     if (!drag || drag.id !== e.pointerId) return;
@@ -5535,22 +5686,40 @@ function browseBuildUi() {
     if (Math.abs(acc) >= 40) { stepLevel(acc < 0 ? 1 : -1); acc = 0; }
   }, { passive: false });
 }
+const levelName = f => 'Level ' + (/^L\d+$/.test(f) ? f.slice(1) : f);
 function syncTourText() {
-  const lvl = browse.level;
-  $('bhLevel').textContent = lvl ?? 'All';
-  $('bhSum').textContent = lvl ? levelSummary(lvl) : `${entry.name} · ${floors.length} levels · ${[...(browse.levels || new Map()).values()].reduce((s, lv) => s + lv.rooms, 0)} rooms`;
+  const lvl = browse.level, L = browse.levels || new Map(), lv = lvl != null && L.get(lvl);
+  const total = [...L.values()].reduce((s, x) => s + x.rooms, 0);
+  $('bhLevel').textContent = lv ? levelName(lvl) : 'All levels';
+  $('bhSum').textContent = lv ? `${lv.rooms} room${lv.rooms === 1 ? '' : 's'}` : `${total} rooms`;
+  $('bhFacts').textContent = lv ? levelName(lvl) + ' · ' + levelSummary(lvl) : `${entry.name} · ${floors.length} levels · ${total} rooms`;
+  $('browseHud').querySelector('.bh-title').title = $('bhFacts').textContent;
+}
+function browseHelp() {  // the "?" list: every control of the view
+  const t = coarse;
+  const rows = [
+    [t ? 'One finger' : 'Drag', 'look around (the view glides on)'],
+    [t ? 'Two fingers' : 'Scroll', t ? 'pinch to zoom, drag to move' : 'zoom towards the pointer · right-drag or two fingers: move'],
+    [t ? 'Tap a room' : 'Click a room', 'details · on another level: bring it into focus'],
+    [t ? 'Double-tap' : 'Double-click', 'fly in close to the room'],
+    ['Level strip', 'tap or drag along it · All: whole building'],
+  ];
+  if (!t) rows.push(['Keys', '↑ ↓ or PgUp / PgDn: level · Shift + scroll: level · Home: all levels · Alt: fine · Esc: close']);
+  $('bhHelpList').replaceChildren(...rows.flatMap(([k, v]) => [h('dt', { text: k }), h('dd', { text: v })]));
 }
 function syncBrowseUi() {
   const b = $('browseBtn');
   if (b) { b.textContent = browse.on ? 'Close look inside' : 'Look inside'; b.classList.toggle('on', browse.on); }
   if (!browse.levels) return;
   syncTourText();
-  const vis = floors.filter(f => floorOn.get(f) !== false), i = vis.indexOf(browse.level);
-  $('bhDown').disabled = !browse.on || (i === 0); $('bhUp').disabled = !browse.on || (i >= 0 && i === vis.length - 1);
-  $('bhTour').textContent = browse.touring ? 'Stop tour' : 'Tour';
-  $('bhTour').classList.toggle('on', browse.touring);
-  $('bhPause').hidden = !browse.touring;
-  $('bhPause').textContent = browse.paused ? 'Resume' : 'Pause';
+  const tb = $('bhTour');
+  tb.classList.toggle('on', browse.touring); tb.setAttribute('aria-pressed', String(browse.touring));
+  tb.querySelector('.t').textContent = browse.touring ? 'Stop' : 'Tour';
+  tb.setAttribute('aria-label', browse.touring ? 'Stop tour' : 'Tour'); tb.title = browse.touring ? 'Stop the tour' : 'Tour: every level in turn with a slow orbit; any input stops it';
+  const pb = $('bhPause');
+  pb.hidden = !browse.touring; pb.classList.toggle('paused', browse.paused);
+  pb.setAttribute('aria-label', browse.paused ? 'Resume tour' : 'Pause tour'); pb.title = browse.paused ? 'Resume tour' : 'Pause tour';
+  // honesty: how the view is drawn and where the model comes from, always one tap away under "i" (the top status chip carries it too)
   $('bhNote').textContent = 'Levels spread apart and cut for viewing, nearby buildings lowered · plan-derived model, not surveyed · ' + heightsText();
   for (const [f, lv] of browse.levels) {
     lv.chip.classList.toggle('on', f === browse.level);
@@ -5571,7 +5740,7 @@ function placeBrowseLabels() {
     const rr = $('browseRail').getBoundingClientRect(), pl = pane.getBoundingClientRect().left;
     if (rr.left - pl < w / 2) minL = rr.right - pl + 6; else maxR = rr.left - pl - 6;
   }
-  const show = browse.spread > 0.45 && !plan.on && !walk.active;
+  const show = browse.spread > 0.45 && !plan.on && !walk.active && browse.level == null;  // with a level in focus the bar names it
   for (const [f, lv] of L) {
     const el = lv.label;
     if (!show || floorOn.get(f) === false) { el.style.display = 'none'; continue; }
@@ -5598,9 +5767,9 @@ function placeBrowseLabels() {
   }
 }
 $('browseBtn').addEventListener('click', () => { if (browse.on) exitBrowse(); else enterBrowse(); });
-$('bhUp').addEventListener('click', () => stepLevel(1));
-$('bhDown').addEventListener('click', () => stepLevel(-1));
-$('bhAll').addEventListener('click', () => focusLevel(null));
+browseHelp();
+$('bhInfo').addEventListener('click', () => browsePop('bhInfoPop'));
+$('bhHelp').addEventListener('click', () => browsePop('bhHelpPop'));
 $('bhTour').addEventListener('click', () => { if (browse.touring) stopTour(); else startTour(); });
 $('bhPause').addEventListener('click', () => pauseTour());
 $('bhPlan').addEventListener('click', () => enterPlan(browse.level ?? undefined));
@@ -5611,8 +5780,10 @@ $('bhExit').addEventListener('click', () => exitBrowse());
 addEventListener('keydown', e => {
   if (!browse.active || plan.on || walk.active) return;
   if (typing(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.key !== 'Shift') stopDrift();
   if (e.key === 'Escape') {
     if (browse.touring) { stopTour(); e.stopImmediatePropagation(); return; }
+    if (!$('bhInfoPop').hidden || !$('bhHelpPop').hidden) { browsePop(null); e.stopImmediatePropagation(); return; }
     if (!selectedId && browse.on) exitBrowse();
     return;
   }
@@ -5623,9 +5794,14 @@ addEventListener('keydown', e => {
   else if (browse.touring && e.key !== 'Shift') stopTour();
 }, true);
 // input on the view stops the tour and takes the camera from a running flight; Shift + wheel over the view steps levels
-pane.addEventListener('pointerdown', e => { if (browse.touring && !e.target.closest('#browseHud')) stopTour(); }, true);
+pane.addEventListener('pointerdown', e => {
+  if (!browse.active) return;
+  if (!e.target.closest('#browseHud')) { if (browse.touring) stopTour(); browsePop(null); }
+  stopDrift();
+}, true);
 pane.addEventListener('wheel', e => {
   if (!browse.on || plan.on || walk.active) return;
+  stopDrift();
   if (browse.touring && e.target === canvas) stopTour();
   if (e.shiftKey && e.target === canvas) {
     e.preventDefault(); e.stopPropagation();
@@ -5636,9 +5812,21 @@ pane.addEventListener('wheel', e => {
 }, { capture: true, passive: false });
 controls.addEventListener('start', () => {
   if (!browse.active) return;
+  stopDrift(); browseHint(false); browse.handMoved = true;
   if (tween) tween = null;
   if (browse.closing) browse.camTaken = true;
   if (browse.touring) stopTour();
+});
+
+let bTap = null, bLastTap = null;
+canvas.addEventListener('pointerdown', e => { bTap = e.isPrimary ? { x: e.clientX, y: e.clientY, t: performance.now() } : null; });
+canvas.addEventListener('pointerup', e => {
+  const d = bTap; bTap = null;
+  if (!browse.on || plan.on || walk.active || !d || !e.isPrimary) return;
+  const now = performance.now();
+  if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > 6 || now - d.t > 450) { bLastTap = null; return; }
+  if (bLastTap && now - bLastTap.t < 420 && Math.hypot(e.clientX - bLastTap.x, e.clientY - bLastTap.y) < 30) { bLastTap = null; if (browseDive(e.clientX, e.clientY)) browse.diveT = now; }
+  else bLastTap = { t: now, x: e.clientX, y: e.clientY };
 });
 
 // ---- buildings as objects: campus view, modelled neighbours, switching ------------------------------------------
@@ -5752,12 +5940,25 @@ function flyToBuilding(id) {
 }
 // hover (desktop): throttled ray against the shells (and the own building, which can hide a shell behind it)
 const tip = $('hoverTip');
-let hoverPending = null, lidarHover = null;  // lidarHover: OSM id of the lidar building named in the tip (no tint, no selection)
+let hoverPending = null, lidarHover = null, roomHover = null;  // roomHover: room named in the tip while looking inside
+// lidarHover: OSM id of the lidar building named in the tip (no tint, no selection)
 function hoverAt(cx, cy) {
   if (walk.active || plan.on) return null;
   const r = canvas.getBoundingClientRect();
   mouse.set((cx - r.left) / r.width * 2 - 1, -((cy - r.top) / r.height) * 2 + 1);
   ray.setFromCamera(mouse, camera);
+  if (browse.on) {  // look inside: a room under the pointer is named (labels are not drawn on the plates)
+    const id = browseRoomAt(cx, cy), el = id && elements[id], txt = el && roomLabel(el);
+    if (txt) {
+      setHover(null);
+      tip.replaceChildren(txt, h('small', { text: levelName(el.floor) }));
+      tip.style.left = (cx - r.left + 14) + 'px'; tip.style.top = (cy - r.top + 12) + 'px';
+      tip.hidden = false; canvas.style.cursor = 'pointer';
+      lidarHover = null; roomHover = id;
+      return null;
+    }
+  }
+  roomHover = null;
   const pool = [];
   if (ctx.group.visible) nbShells.group.traverse(o => { if (o.isMesh) pool.push(o); });
   for (const rr of records) if (rr.mesh.visible && (rr.ext || campusMode)) pool.push(rr.mesh);
@@ -5804,15 +6005,16 @@ function setHover(id, x, y) {
 }
 if (canHover) {
   canvas.addEventListener('pointermove', e => {
-    if (e.pointerType !== 'mouse' || e.buttons || walk.active || plan.on) { if (bsel.hover || lidarHover) { lidarHover = null; setHover(null); } return; }
+    if (e.pointerType !== 'mouse' || e.buttons || walk.active || plan.on) { if (bsel.hover || lidarHover || roomHover) { lidarHover = roomHover = null; setHover(null); } return; }
     const first = !hoverPending;
     hoverPending = [e.clientX, e.clientY];
     if (first) setTimeout(() => { const p = hoverPending; hoverPending = null; if (p) hoverAt(p[0], p[1]); }, 50);
   });
-  canvas.addEventListener('pointerleave', () => { hoverPending = null; lidarHover = null; setHover(null); });
+  canvas.addEventListener('pointerleave', () => { hoverPending = null; lidarHover = roomHover = null; setHover(null); });
 }
 canvas.addEventListener('dblclick', e => {
   if (walk.active || plan.on) return;
+  if (browse.active && performance.now() - (browse.diveT || 0) < 600) return;  // look inside: the double-click flew into a room
   const id = hoverAt(e.clientX, e.clientY);
   if (id && id !== (campusMode ? null : entry.id)) openBuilding(id);
 });
@@ -5880,6 +6082,7 @@ function placeLabels() {
 if (campusMode) afterRender = () => { const r = placeLabels(), taken = placePlaceNames(r) || r; if (energyPlace) energyPlace(taken); };
 onShellLoaded = rec => {
   if (browse.active) calmSurroundings(calmK);
+  if (browse.on && !browse.handMoved && !browse.touring && browse.level != null) focusLevel(browse.level, { ms: 900 });
   if (campusMode) ensureLabel(rec.id, labelAnchorOf(rec.id));
   if (pendingSelect === rec.id) { pendingSelect = null; selectBuilding(rec.id, { fly: true }); }
   if (bsel.id === rec.id || bsel.hover === rec.id) applyTints();
@@ -6216,7 +6419,7 @@ function settleHandoff() {
         try { history.replaceState({ ...(history.state || {}), fromCampus: true, arrivalCam: camToGeo() }, ''); } catch (e) { /* rate limited */ }
       }
       if (campusMode && flyBack) flyOut(flyBack, 0);
-      if (browseWanted !== undefined && !walk.active && !plan.on) enterBrowse({ level: browseWanted });
+      if (browseWanted !== undefined && !walk.active && !plan.on) enterBrowse({ level: browseWanted ?? undefined });
       arrival.doneMs = since();
     }, after);
   };
@@ -6595,7 +6798,7 @@ window.viewerState = {
   get plan() { return { on: plan.on, level: plan.on ? plan.level : null, cutY: plan.on ? plan.cutY : null, cutM: PLAN_CUT_M, view: plan.on ? { cx: plan.cx, cz: plan.cz, half: plan.half, fitHalf: plan.fitHalf } : null, labels: plan.labels.length, labelsShown: plan.on ? (plan.labelsShown || 0) : 0 }; },
   get walk() { return { active: walk.active, floor: walk.active ? walk.floor : null, pos: [walk.x, walk.y, walk.z], yaw: walk.yaw, room: walk.room }; },
   get browse() { return { on: browse.on, active: browse.active, closing: browse.closing, level: browse.level, spread: +browse.spread.toFixed(4), touring: browse.touring, paused: browse.paused,
-    animating: !!browse.anim, shell: +browse.shell.toFixed(4), resumePending: !!browse.resume, gaps: browse.gaps || null, storeyH: browse.storeyH,
+    animating: !!browse.anim, shell: +browse.shell.toFixed(4), elev: browse.elev, yaw: browse.yaw || 0, drifting: !!browse.drift, resumePending: !!browse.resume, gaps: browse.gaps || null, storeyH: browse.storeyH,
     bands: browse.bands ? browse.bands.slots.reduce((n, sl) => n + sl.meshes.length, 0) : 0, lid: +browse.lid.toFixed(3),
     offsets: browse.levels ? Object.fromEntries([...browse.levels].map(([f, lv]) => [f, +lv.movers.reduce((m, x) => Math.max(m, Math.abs(x.o.matrixWorld.elements[13] - (x.o.parent ? x.o.parent.matrixWorld.elements[13] : 0) - x.base.elements[13])), 0).toFixed(4)])) : {} }; },
   get energy() { return { on: en.on, status: en.status, listed: en.list ? en.list.length : 0, pins: [...en.pins.values()].filter(P => P.inFeed).length, placed: [...en.pins.values()].filter(P => P.anchor && P.inFeed).length, shown: [...en.pins.values()].filter(P => P.shown).length, top: en.top.slice(), loadedAt: en.loadedAt, generatedAt: en.feed ? en.feed.generated_at : null }; },
