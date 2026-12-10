@@ -1,6 +1,21 @@
 {
-  "heightsSource": "assumed; floor-to-floor is an estimate from stair tread lines in the space plans (14 tread lines per storey on L2-L7, about 16 risers at 7-7.75 in, so 2.8-3.2 m; 3.05 m used), not from a section drawing; wall, slab, door and glazing heights assumed",
-  "floorToFloorM": 3.05,
+  "heightsSource": "storey heights fitted to 2021 airborne lidar roof levels (USGS 3DEP CA_AlamedaCo_3_2021, QL0) on 9 Dec 2026: uniform 4.375 m floor-to-floor, L1 at 99.21 m NAVD88 (terrain.json y0). Lidar evidence (NAVD88): main roof deck 129.67 (model roof 129.84, residual -0.16 m), L7-level roof courts 125.67 (model L7 125.46, +0.21), north roof terrace reached by L6 doors 121.07 (model L6 121.09, -0.01), south podium deck at the L3 doors 107.92 (model L3 107.96, -0.04), ground at the east L2 door 103.38-103.45 (model L2 103.58, 0.13-0.20 step down to grade); consistent with the 3-flight stairs (about 23 risers per storey, 0.19 m). L1 (basement, no lidar view) is ESTIMATED one storey below L2. Horizontal scale checked (survey control points, room areas, lidar roof outline): correct. Wall, slab, door and glazing heights assumed.",
+  "floorToFloorM": 4.375,
+  "storeyElevationsM": {
+    "L1": 0.0,
+    "L2": 4.375,
+    "L3": 8.75,
+    "L4": 13.125,
+    "L5": 17.5,
+    "L6": 21.875,
+    "L7": 26.25
+  },
+  "storeyElevationsSource": {
+    "fit": "least squares over L3 = 107.92 (south deck at the L3 doors), L6 = 121.07 (north roof terrace at the L6 doors), L7 = 125.67 (sunken roof courts), roof = 129.67 (main roof deck): L3 107.957 m, 4.375 m per storey; residuals -0.04 / -0.01 / +0.21 / -0.16 m",
+    "L2": "one storey below L3 (east L2 door: ground 103.38-103.45 outside, L2 floor 103.58)",
+    "L1": "ESTIMATE: one storey below L2 (basement, nothing visible from the air)",
+    "previous": "3.05 m per storey from stair tread counts (14 lines seen per storey; the stairs have three flights, about 23 risers) and y0 96.22 from the DEM under the south podium deck (bare-earth interpolation 5.4 m below the deck); see reference/davis-exterior-notes.md"
+  },
   "wallHeightM": 2.85,
   "slabThicknessM": 0.2,
   "doorHeightM": 2.1,
@@ -9,10 +24,12 @@
   "glazingHeadM": 2.4,
   "basementBelowL1": true,
   "previousAssumption": {
-    "floorToFloorM": 4.0,
-    "wallHeightM": 3.0
+    "floorToFloorM": 3.05,
+    "wallHeightM": 2.85,
+    "y0M": 96.22,
+    "until": "2026-12-09"
   },
-  "note": "Estimate set 4 Dec 2026, uncertain by 10 % or more (the same stair count on McLaughlin implies 6.0-7.5 in risers). L1 high bay may span two storeys; not modelled. Replace with real elevations when a section drawing is available: add storeyElevationsM per floor label (see the McLaughlin config) or edit floorToFloorM, then rerun plan_to_model.py --building davis.",
+  "note": "Heights refitted 9 Dec 2026 to 2021 airborne lidar (see heightsSource and storeyElevationsSource; residuals within 0.25 m on the measured levels). The L2 structures bay rises through L3 (void in the L3 plan); not modelled as a double-height space. Replace with drawing elevations if a section drawing becomes available.",
   "exterior": {
     "enabled": true,
     "facadeColor": [
@@ -67,9 +84,9 @@
     "design": {
       "style": "davis",
       "axisDeg": 16.0,
-      "groundM": -0.25,
+      "groundM": 3.0,
       "wallOffsetM": 0.4,
-      "heightsNote": "Storey heights assumed (3.05 m); opening heights estimated from photos.",
+      "heightsNote": "Storey heights 4.375 m fitted to 2021 airborne lidar (roof deck, roof courts, north terrace, south deck, east door grade); opening heights estimated from photos in storey units, rescaled from 3.05 m to 4.375 m storeys on 9 Dec 2026.",
       "towerFloors": [
         "L3",
         "L4",
@@ -103,7 +120,7 @@
               5
             ],
             "widthM": 1.8,
-            "headM": 2.4,
+            "headM": 2.7,
             "canopyM": 1.2
           },
           {
@@ -117,8 +134,8 @@
               6
             ],
             "widthM": 5.4,
-            "sillM": 0.6,
-            "springM": 3.25,
+            "sillM": 0.87,
+            "springM": 5.85,
             "recessM": 0.6
           },
           {
@@ -131,8 +148,8 @@
               5,
               6
             ],
-            "sillM": 1.1,
-            "headM": 2.3,
+            "sillM": 1.58,
+            "headM": 3.3,
             "marginM": 0.35
           },
           {
@@ -149,8 +166,8 @@
               7,
               8
             ],
-            "sillM": 0.9,
-            "headM": 2.55,
+            "sillM": 1.0,
+            "headM": 2.85,
             "marginM": 0.3
           }
         ]
@@ -164,28 +181,26 @@
             "L6",
             "L7"
           ],
-          "sillM": 0.9,
-          "headM": 2.4
+          "sillM": 1.29,
+          "headM": 3.44
         }
       },
       "entrance": {
         "dir": "W",
         "pick": "south",
-        "heightM": 3.2,
+        "heightM": 3.6,
         "depthM": 2.5
       },
       "podium": {
         "baseCourseM": 0.6,
-        "gradeAtDeckFaces": [
-          "S"
-        ],
+        "gradeAtDeckFaces": [],
         "siteDepthM": 14.0,
-        "note": "west and east podium faces are rubble retaining walls (photos); south: grade at the walkway level (inferred)"
+        "note": "west, east and south podium faces: rubble retaining walls with coping and railing (photos for west / east). South: the 2021 lidar shows the paved deck at the L3 level (107.7-107.9 m NAVD88) continuing about 25 m south of the podium outline, over ground at about 102.2 m further south; the bare-earth DEM used by the viewer is interpolated under that deck (about 5.5 m low), so the deck extension is not modelled and the podium edge is shown as a retaining wall. West grade about 102.2, east 103.3 (L2 door)."
       },
       "roof": {
-        "riseM": 3.0,
+        "riseM": 3.75,
         "overhangM": 0.45,
-        "centralDeckAboveEaveM": 0.4,
+        "centralDeckAboveEaveM": 1.1,
         "stairTowerAboveRidgeM": 0.3,
         "louvreLengthM": 2.5,
         "penthouseSizeM": [
@@ -196,7 +211,9 @@
         "penthouseAt": [
           0.35,
           0.62
-        ]
+        ],
+        "eaveBelowRoofM": 1.1,
+        "note": "lidar 2021: outer eave of the tile strips 1.1 m below the main roof deck, strip tops about 2.65 m above it, central band at the deck level; two sunken courts at the L7 level in the central band are not modelled"
       },
       "palette": {
         "granite": [
@@ -266,12 +283,12 @@
           "eye": [
             -30,
             -30,
-            7.8
+            10.6
           ],
           "target": [
             5,
             -15,
-            11
+            15.0
           ],
           "fov": 62,
           "level": true
@@ -286,7 +303,7 @@
           "target": [
             0,
             0,
-            8
+            12.0
           ],
           "fov": 50
         },
@@ -295,12 +312,12 @@
           "eye": [
             -48,
             3,
-            1.5
+            4.7
           ],
           "target": [
             -30,
             1,
-            11
+            15.0
           ],
           "fov": 60,
           "level": true

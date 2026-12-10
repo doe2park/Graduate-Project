@@ -1979,6 +1979,8 @@ if (entry.context) {  // georeference + neighbour footprints from tools/context_
 function heightsText() {  // same rules as tools/campus_summary.py heights_text
   const src = meta.heightsSource || config.heightsSource || '';
   if (/^\s*(assumed|estimate|inferred)/i.test(src)) return 'heights: estimated';  // e.g. Soda, O'Brien: listed elevations that are estimates
+  const lid = src.match(/(\d{4}) airborne lidar/i);  // Davis, Soda: fitted to lidar roof levels, not a drawing
+  if (lid) return 'heights: fitted to ' + lid[1] + ' airborne lidar' + (/ESTIMATE/.test(src) ? ', partly estimated' : '');
   if (config.storeyElevationsM || /section drawing/i.test(src)) {
     const yr = (src.match(/(\d{4})[^.;]{0,40}?(section|drawing)/i) || [])[1];
     if (/ESTIMATE/.test(src)) return 'heights: partly from ' + (yr ? yr + ' ' : '') + 'section drawing, partly estimated';
