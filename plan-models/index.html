@@ -197,6 +197,13 @@ body.fly:not(.fly-slow) #loading{visibility:hidden}
 #hoverTip small{font:500 9.5px var(--mono);color:#94a3b8;margin-left:6px}
 #right .bcard-name{font:700 16px/1.25 var(--font);color:#fff;margin:2px 0 3px}
 #right .bcard-line{font:500 11px/1.45 var(--font);color:#cbd5e1}
+#right .chdr .bcard-name{flex:1;margin:0}
+#right .bcard-more{margin-top:9px}
+#right .bcard-more summary,.campus-about summary{display:block;cursor:pointer;font:600 10px/1.4 var(--mono);color:#64748b;list-style:none}
+#right .bcard-more summary::-webkit-details-marker,.campus-about summary::-webkit-details-marker{display:none}
+#right .bcard-more summary::before,.campus-about summary::before{content:'+ '}
+#right .bcard-more[open] summary::before,.campus-about[open] summary::before{content:'\2212  '}
+#right .bcard-more summary:hover,.campus-about summary:hover{color:#cbd5e1}
 #right .bcard-note{font:10px/1.5 var(--mono);color:#94a3b8;margin-top:3px}
 .open-btn{display:block;width:100%;margin:10px 0 2px;padding:10px 12px;border:1px solid rgba(253,181,21,.7);background:rgba(253,181,21,.18);color:var(--gold);border-radius:6px;cursor:pointer;font:600 13px/1 var(--font)}
 .open-btn:hover{background:rgba(253,181,21,.3);color:#ffd36b}
@@ -268,7 +275,7 @@ body:not(.campus) .conly{display:none !important}
       <input id="bq" type="search" placeholder="Find a building by name" autocomplete="off" spellcheck="false">
       <div id="bresults"></div>
       <div id="campusList"></div>
-      <div class="note" id="campusNote"></div>
+      <details class="note campus-about" id="campusNote"><summary>About these models</summary><div id="campusNoteText"></div></details>
     </div>
     <div class="sec bonly">
       <input id="q" type="search" placeholder="Find room by number or name" autocomplete="off" spellcheck="false">
@@ -304,9 +311,11 @@ body:not(.campus) .conly{display:none !important}
       <div class="row"><label><input type="checkbox" id="edgesOn" checked><span class="t">Edge lines</span></label></div>
       <div class="row"><label><input type="checkbox" id="aoOn" checked><span class="t">Ambient occlusion</span></label></div>
       <div class="row"><label><input type="checkbox" id="shadowsOn" checked><span class="t">Sun shadows</span></label></div>
-      <div class="note" id="ctxNote">Surroundings switch off automatically in walk mode, with one level soloed and with the shell hidden. Ground is flat; terrain not modelled.</div>
-      <div class="note" id="lidarNote" hidden></div>
-      <div class="note" id="czNote" hidden></div>
+      <details class="note campus-about"><summary>About the surroundings</summary>
+      <div id="ctxNote">Surroundings switch off automatically in walk mode, with one level soloed and with the shell hidden. Ground is flat; terrain not modelled.</div>
+      <div id="lidarNote" hidden style="margin-top:5px"></div>
+      <div id="czNote" hidden style="margin-top:5px"></div>
+      </details>
     </div>
     <div class="sec bonly" id="routeSec" hidden>
       <div class="hdr"><span>Capture routes</span></div>

@@ -2842,8 +2842,8 @@ function syncAttribution() {
   const img = drawn ? 'Map data © OpenStreetMap contributors' : !ctx.tilesLoaded ? (ctx.started && ctx.tilesLoaded + ctx.tilesFailed < ctx.tilesTotal ? 'Loading ground…' : (mapStyle ? 'Map tiles not available (offline?)' : 'Satellite imagery not available (offline?)'))
     : mapStyle ? (GROUND.layers.some(L => L.u === 'topo') ? 'Map: Esri, TomTom, HERE, Garmin, FAO, NOAA, USGS, © OpenStreetMap contributors, and the GIS User Community' : 'Map: Esri, HERE, Garmin, © OpenStreetMap contributors, and the GIS User Community')
     : 'Imagery: Esri, Vantor, Earthstar Geographics, UC Berkeley 2016, and the GIS User Community';
-  const tail = terr.on ? ' · Elevation: USGS 3DEP lidar DEM · bare-earth terrain, buildings not from survey' : ' · flat ground, terrain not modelled';
-  const lid = lidarOn() ? ' · ' + lidarNote() : (ltOn() ? ' · Trees from USGS 3DEP lidar (2021), not surveyed' : '');
+  const tail = terr.on || lidarOn() || ltOn() ? ' · USGS 3DEP lidar' : '';
+  const lid = lidarOn() && lidar.names ? ' · names: UC Berkeley campus map, OSM, Wikidata' : '';
   el.textContent = drawn ? `${img}${tail}${lid}` : `${img} · Footprints © OpenStreetMap contributors${tail}${lid}`;
 }
 function initContext(data) {
@@ -5022,28 +5022,29 @@ function applyTints() {
   for (const el of document.querySelectorAll('.campus-row')) el.classList.toggle('sel', el.dataset.id === bsel.id);
   requestRender();
 }
-function cardFacts(id) {
-  const b = regById.get(id), inf = infoOf(id), out = [];
+function cardFacts(id) {  // [summary line, provenance notes]: the line is always shown, the notes sit behind "About this model"
+  const b = regById.get(id), inf = infoOf(id), notes = [];
+  let line;
   if (b.external) {
-    out.push(['line', b.kind || 'BIM twin']);
-    out.push(['note', b.note || 'Opens in its own viewer.']);
+    line = b.kind || 'BIM twin';
+    if (b.note) notes.push(b.note);
     const r = nbShells.list.find(s => s.id === id);
-    out.push(['note', 'Exterior shown here: ' + (b.placementNote || 'placement approximate') + (r && r.status !== 'loaded' ? ' (not loaded: ' + r.status + ')' : '')]);
+    notes.push('Exterior here: ' + (b.placementNote || 'placement approximate') + (r && r.status !== 'loaded' ? ' (not loaded: ' + r.status + ')' : ''));
   } else {
-    if (inf) out.push(['line', `${inf.floorCount} floors (${inf.floors.join(' ')}) · ${inf.rooms} numbered rooms`]);
-    out.push(['note', inf ? `${inf.status}; ${inf.heights}` : 'plan-derived model']);
-    if (!campusMode || id !== entry.id) out.push(['note', 'Shown here as its exterior shell; opening loads the full model with floors, rooms and walk mode.']);
+    line = inf ? `${inf.floorCount} floors · ${inf.rooms} rooms` : 'plan-derived model';
+    notes.push(inf ? `${inf.status}; ${inf.heights}` : 'plan-derived model, not surveyed');
   }
-  return out;
+  return [line, notes];
 }
 function showBuildingCard(id) {
-  const b = regById.get(id), card = $('right');
+  const b = regById.get(id), card = $('right'), [line, notes] = cardFacts(id);
   card.replaceChildren();
-  card.append(h('div', { class: 'chdr' }, h('div', { class: 'id', text: b.external ? 'BIM twin' : 'plan-derived model' }), h('button', { type: 'button', title: 'Close (Esc)', text: '✕', onclick: () => clearBuilding() })));
-  card.append(h('div', { class: 'bcard-name', text: b.name }));
-  for (const [k, t] of cardFacts(id)) card.append(h('div', { class: k === 'line' ? 'bcard-line' : 'bcard-note', text: t }));
-  card.append(h('button', { class: 'open-btn', type: 'button', text: b.external ? 'Open the BIM viewer' : 'Open this building', onclick: () => openBuilding(id) }));
-  if (canHover) card.append(h('div', { class: 'tiny', text: 'Double-click a building to open it directly.' }));
+  card.append(h('div', { class: 'chdr' }, h('div', { class: 'bcard-name', text: b.name }), h('button', { type: 'button', title: 'Close (Esc)', text: '✕', onclick: () => clearBuilding() })));
+  card.append(h('div', { class: 'bcard-line', text: line }));
+  card.append(h('button', { class: 'open-btn', type: 'button', text: b.external ? 'Open the BIM viewer' : 'Open', onclick: () => openBuilding(id) }));
+  const more = h('details', { class: 'bcard-more' }, h('summary', { text: 'About this model' }));
+  for (const t of notes) more.append(h('div', { class: 'bcard-note', text: t }));
+  card.append(more);
   card.dataset.building = id;
   card.classList.add('show');
 }
@@ -5225,12 +5226,11 @@ function renderCampusList() {
     const row = h('div', { class: 'campus-row' + (bsel.id === b.id ? ' sel' : ''), 'data-id': b.id, onclick: () => { selectBuilding(b.id, { fly: true }); if (innerWidth <= 820) document.body.classList.remove('panel-open'); } },
       h('div', { class: 'cr-top' }, h('span', { class: 'cr-name', text: b.name }),
         h('button', { class: 'mini', type: 'button', text: b.external ? 'viewer' : 'open', title: b.external ? 'Open its own BIM viewer' : 'Open this building', onclick: ev => { ev.stopPropagation(); openBuilding(b.id); } })),
-      h('div', { class: 'cr-line', text: b.external ? (b.kind || 'BIM twin') + ' · own viewer' : inf ? `${inf.floorCount} floors · ${inf.rooms} rooms` : 'plan-derived model' }),
-      h('div', { class: 'cr-note', text: b.external ? (b.placementNote || 'placement approximate') : inf ? `${inf.heights}; ${inf.status.replace('plan-derived, ', '')}` : '' }),
+      h('div', { class: 'cr-line', text: b.external ? (b.kind || 'BIM twin') : inf ? `${inf.floorCount} floors · ${inf.rooms} rooms` : 'plan-derived model' }),
       !inScene && r && r.status !== 'pending' ? h('div', { class: 'cr-note', text: 'not in the scene: ' + r.status }) : null);
     box.append(row);
   }
-  $('campusNote').textContent = 'Each building is placed from its own OpenStreetMap footprint fit (Davis and Grimes corrected against the 2021 airborne lidar) and terrain estimate: adjoining models may still overlap or leave a small gap. Exteriors are approximated; none is surveyed.';
+  $('campusNoteText').textContent = 'Each building is placed from its own OpenStreetMap footprint fit (Davis and Grimes corrected against the 2021 airborne lidar) and terrain estimate: adjoining models may still overlap or leave a small gap. Exteriors are approximated; none is surveyed.';
 }
 
 // ---- switching pages ----------------------------------------------------------------------------------------
@@ -5510,9 +5510,9 @@ function campusFit(instant) {
   return true;
 }
 if (campusMode) {
-  $('statusChip').textContent = 'Campus overview · plan-derived models + the Grimes BIM twin · exteriors approximated · not surveyed';
+  $('statusChip').textContent = 'Campus overview · not surveyed';
   $('statusChip').title = 'Each plan-derived building is drawn as its exterior shell here; open one for floors, rooms and walk mode. Grimes is the BIM twin with its own viewer; its exterior here is a simplified context copy, placed by an OpenStreetMap footprint fit corrected against the 2021 airborne lidar of its retained plaza deck (not surveyed).';
-  $('hint').textContent = canHover ? 'click a building: select · double-click: open · drag: orbit · right-drag: move · wheel: zoom to pointer · Alt: fine' : 'tap a building, then Open';
+  $('hint').textContent = canHover ? 'click: select · double-click: open · drag: orbit · right-drag: move' : 'tap a building, then Open';
   ensureLabel(entry.id, labelAnchorOf(entry.id));
   renderCampusList();
   await campusGeometry();

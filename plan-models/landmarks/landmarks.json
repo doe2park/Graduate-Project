@@ -1,6 +1,6 @@
 {
  "version": 1,
- "built": "2026-12-09",
+ "built": "2026-12-10",
  "generator": "tools/campus_landmarks.py",
  "frame": {
   "name": "local ENU around origin (equirectangular, viewer.js mdeg rule)",
@@ -938,53 +938,72 @@
     -131.324
    ],
    "heightsM": {
+    "roofClassImagery": "light",
+    "roofFit": "flat slabs at lidar levels",
+    "roofLevelsM": [
+     127.53,
+     132.71
+    ],
+    "plantBoxes": 24,
     "groundRefM": 104.16,
     "groundMinM": 99.63,
-    "eaveMedianM": 127.55,
+    "eaveMedianM": 128.53,
     "roofTopM": 133.07,
     "storeys": 6
    },
-   "triangles": 21716,
-   "glbBytes": 53624,
+   "triangles": 26384,
+   "glbBytes": 58864,
    "roofResidualLidarMinusModelM": {
     "median": -0.01,
     "p10": -0.11,
-    "p90": 0.04,
-    "meanAbs": 0.06,
-    "cells": 8452,
+    "p90": 0.19,
+    "meanAbs": 0.21,
+    "cells": 8465,
     "footprintCells": 8465
    },
    "footprintResidual": {
-    "iou": 0.969,
+    "iou": 0.971,
     "osmAreaM2": 2116.2,
-    "modelPlanAreaM2": 2176.5,
+    "modelPlanAreaM2": 2179.8,
     "modelOutsideOsmM2": 63.5,
-    "osmUncoveredM2": 3.2,
+    "osmUncoveredM2": 0.0,
     "outlineDistanceM": {
-     "mean": 0.6,
-     "p90": 2.0
+     "mean": 0.29,
+     "p90": 1.5
     }
    },
    "footprintNote": null,
    "parts": {
     "roof": {
-     "triangles": 1414,
+     "triangles": 144,
      "materials": [
-      "ext-roof-flat"
+      "ext-roof-membrane-grey",
+      "ext-wall-tan-masonry"
      ],
      "provenance": {
-      "lidar": "roof surface = TIN of the cleaned lidar grid (0.3 m tolerance)",
-      "photos": "roof material (aerial imagery)"
+      "lidar": "flat slab at lidar level 127.53 m",
+      "photos": "flat roof (aerial imagery)",
+      "inferred": "plain step walls (no openings)"
+     }
+    },
+    "rooftop-plant": {
+     "triangles": 288,
+     "materials": [
+      "ext-roof-equipment"
+     ],
+     "provenance": {
+      "lidar": "lidar cells standing above the slab level (85th percentile)",
+      "inferred": "penthouses / plant as boxes"
      }
     },
     "facade": {
-     "triangles": 20110,
+     "triangles": 25760,
      "materials": [
       "ext-wall-tan-masonry",
       "ext-glass"
      ],
      "provenance": {
-      "lidar": "roof, penthouses, edge heights (TIN of the lidar grid)",
+      "lidar": "roof levels, penthouses, edge heights (flat slabs at the lidar levels)",
       "osm": "outline",
       "photos": "tan precast panels with narrow windows between vertical fins, deep cantilevered balconies on the end bays (berkeley.edu campus-map photo, Wikimedia Commons Etcheverry_Hall.jpg)",
       "inferred": "storey heights 3.9 / 4.2 m"
@@ -996,7 +1015,7 @@
       "ext-wall-tan-masonry"
      ],
      "provenance": {
-      "lidar": "roof, penthouses, edge heights (TIN of the lidar grid)",
+      "lidar": "roof levels, penthouses, edge heights (flat slabs at the lidar levels)",
       "osm": "outline",
       "photos": "tan precast panels with narrow windows between vertical fins, deep cantilevered balconies on the end bays (berkeley.edu campus-map photo, Wikimedia Commons Etcheverry_Hall.jpg)",
       "inferred": "storey heights 3.9 / 4.2 m"
@@ -1006,8 +1025,10 @@
    "sources": [
     "berkeley.edu campus map photo (etcheverry-hall)",
     "Wikimedia Commons: Etcheverry_Hall.jpg (west end with cantilevered balconies, fins)",
-    "lidar: roof TIN, edge heights"
+    "lidar: roof levels (flat slabs), edge heights",
+    "audit 10 Dec: Esri World Imagery (dark grey flat roof, penthouses); Commons: Etcheverry_Hall.jpg, Straight_on_shot_of_Etcheverry_Hall_windows_(6951478202).jpg"
    ],
+   "differsFromReality": "Roof = flat dark slabs at two lidar levels, penthouses as boxes; facade colour is a single tan tone (photos show brown brick-tone panels in a light concrete frame).",
    "provenanceKey": {
     "lidar": "2021 USGS 3DEP point cloud (heights)",
     "osm": "OpenStreetMap footprint (plan outline)",
@@ -1276,47 +1297,99 @@
    ],
    "heightsM": {
     "roofClassImagery": "light",
+    "courtRoofM": 99.71,
+    "courtPlantBoxes": 0,
+    "roofFit": "hip ring + deck",
+    "hipPlanes": {
+     "N": {
+      "eaveM": 106.0,
+      "pitchDeg": 17.5,
+      "cells": 730,
+      "rmsM": 0.21
+     },
+     "E": {
+      "eaveM": 105.66,
+      "pitchDeg": 12.3,
+      "cells": 595,
+      "rmsM": 0.22
+     },
+     "W": {
+      "eaveM": 105.83,
+      "pitchDeg": 13.1,
+      "cells": 491,
+      "rmsM": 0.18
+     },
+     "S": {
+      "eaveM": 105.83,
+      "pitchDeg": 13.1,
+      "cells": 0,
+      "note": "not fitted: median of the other sides"
+     }
+    },
+    "deckM": 108.12,
+    "eaveEstimateM": 105.66,
+    "plantBoxes": 16,
+    "hipBoxUV": [
+     -32.61,
+     32.7,
+     -28.11,
+     28.38
+    ],
+    "lowerWingsM": [],
     "groundRefM": 88.7,
     "groundMinM": 87.07,
-    "eaveMedianM": 106.27,
+    "eaveMedianM": 106.01,
     "roofTopM": 111.19,
     "storeys": 4
    },
-   "triangles": 14423,
-   "glbBytes": 46288,
+   "triangles": 14742,
+   "glbBytes": 45564,
    "roofResidualLidarMinusModelM": {
-    "median": 0.0,
-    "p10": -0.6,
-    "p90": 1.79,
-    "meanAbs": 0.78,
-    "cells": 13280,
+    "median": 0.11,
+    "p10": -1.04,
+    "p90": 1.01,
+    "meanAbs": 0.67,
+    "cells": 13491,
     "footprintCells": 13491
    },
    "footprintResidual": {
-    "iou": 0.916,
+    "iou": 0.931,
     "osmAreaM2": 3372.8,
-    "modelPlanAreaM2": 3570.0,
+    "modelPlanAreaM2": 3622.8,
     "modelOutsideOsmM2": 250.0,
-    "osmUncoveredM2": 52.8,
+    "osmUncoveredM2": 0.0,
     "outlineDistanceM": {
-     "mean": 3.57,
-     "p90": 12.71
+     "mean": 0.94,
+     "p90": 1.41
     }
    },
    "footprintNote": null,
    "parts": {
     "roof": {
-     "triangles": 1509,
+     "triangles": 392,
      "materials": [
-      "ext-roof-flat"
+      "ext-roof-flat",
+      "ext-wall-granite",
+      "ext-roof-tile"
      ],
      "provenance": {
-      "lidar": "roof surface = TIN of the cleaned lidar grid (0.3 m tolerance)",
-      "photos": "roof material (aerial imagery)"
+      "lidar": "court roof level (median)",
+      "photos": "flat roof (aerial)",
+      "inferred": "inner walls of the ring, no openings"
+     }
+    },
+    "rooftop-plant": {
+     "triangles": 192,
+     "materials": [
+      "ext-roof-equipment"
+     ],
+     "provenance": {
+      "lidar": "lidar cells standing above the fitted roof (85th percentile)",
+      "inferred": "penthouses / plant as boxes"
      }
     },
     "facade": {
-     "triangles": 12182,
+     "triangles": 13426,
      "materials": [
       "ext-wall-granite",
       "ext-glass",
@@ -1325,7 +1398,7 @@
       "ext-wall-granite-base"
      ],
      "provenance": {
-      "lidar": "hip tile roof, edge heights (TIN of the lidar grid)",
+      "lidar": "hip tile ring + deck (planes fitted to the lidar grid), edge heights",
       "osm": "outline",
       "photos": "granite, rusticated base, giant Ionic colonnade on the south front, tall arched pavilion windows, red tile roof (Wikimedia Commons Wheeler_Building.JPG)",
       "inferred": "column count and sizes"
@@ -1337,7 +1410,7 @@
       "ext-trim"
      ],
      "provenance": {
-      "lidar": "hip tile roof, edge heights (TIN of the lidar grid)",
+      "lidar": "hip tile ring + deck (planes fitted to the lidar grid), edge heights",
       "osm": "outline",
       "photos": "granite, rusticated base, giant Ionic colonnade on the south front, tall arched pavilion windows, red tile roof (Wikimedia Commons Wheeler_Building.JPG)",
       "inferred": "column count and sizes"
@@ -1346,8 +1419,10 @@
    },
    "sources": [
     "Wikimedia Commons: Wheeler_Building.JPG (south front colonnade, pavilion, tile roof)",
-    "lidar: roof TIN"
+    "lidar: hip planes and deck fitted to the grid",
+    "audit 10 Dec: Esri World Imagery (red tile hip ring, light flat deck, lower central roof); Commons: Wheeler_Hall.jpg, Wheeler_Hall,_University_of_California,_Berkeley.jpg, Wheeler_Hall_-_panoramio.jpg"
    ],
+   "differsFromReality": "Roof simplified: one fitted plane per side of the outline box plus a flat deck and the lower central roof (no dormers, skylights or hips round the corner pavilions); the south slope (colonnade side) was not fitted (median of the other sides); rooftop plant as boxes; inner ring walls without openings; arched ground-floor openings and window details estimated.",
    "provenanceKey": {
     "lidar": "2021 USGS 3DEP point cloud (heights)",
     "osm": "OpenStreetMap footprint (plan outline)",
@@ -1369,47 +1444,67 @@
    ],
    "heightsM": {
     "roofClassImagery": "light",
+    "roofFit": "flat slabs at lidar levels",
+    "roofLevelsM": [
+     85.22,
+     89.47,
+     95.72,
+     99.32
+    ],
+    "plantBoxes": 290,
     "groundRefM": 72.43,
     "groundMinM": 70.4,
-    "eaveMedianM": 96.08,
+    "eaveMedianM": 86.22,
     "roofTopM": 103.08,
-    "storeys": 5
+    "storeys": 3
    },
-   "triangles": 32396,
-   "glbBytes": 93000,
+   "triangles": 31668,
+   "glbBytes": 86728,
    "roofResidualLidarMinusModelM": {
-    "median": -0.02,
-    "p10": -1.65,
-    "p90": 1.07,
-    "meanAbs": 0.95,
-    "cells": 34558,
+    "median": -0.0,
+    "p10": -0.44,
+    "p90": 0.66,
+    "meanAbs": 0.52,
+    "cells": 35322,
     "footprintCells": 35322
    },
    "footprintResidual": {
-    "iou": 0.941,
+    "iou": 0.962,
     "osmAreaM2": 8830.5,
-    "modelPlanAreaM2": 8988.0,
+    "modelPlanAreaM2": 9179.0,
     "modelOutsideOsmM2": 348.5,
-    "osmUncoveredM2": 191.0,
+    "osmUncoveredM2": 0.0,
     "outlineDistanceM": {
-     "mean": 4.78,
-     "p90": 16.95
+     "mean": 0.57,
+     "p90": 0.71
     }
    },
    "footprintNote": null,
    "parts": {
     "roof": {
-     "triangles": 3700,
+     "triangles": 1388,
      "materials": [
-      "ext-roof-flat"
+      "ext-roof-membrane-grey",
+      "ext-wall-cream"
      ],
      "provenance": {
-      "lidar": "roof surface = TIN of the cleaned lidar grid (0.3 m tolerance)",
-      "photos": "roof material (aerial imagery)"
+      "lidar": "flat slab at lidar level 85.22 m",
+      "photos": "flat roof (aerial imagery)",
+      "inferred": "plain step walls (no openings)"
+     }
+    },
+    "rooftop-plant": {
+     "triangles": 3480,
+     "materials": [
+      "ext-roof-equipment"
+     ],
+     "provenance": {
+      "lidar": "lidar cells standing above the slab level (85th percentile)",
+      "inferred": "penthouses / plant as boxes"
      }
     },
     "facade": {
-     "triangles": 27472,
+     "triangles": 24644,
      "materials": [
       "ext-wall-cream",
       "ext-glass",
@@ -1417,20 +1512,20 @@
       "ext-trim"
      ],
      "provenance": {
-      "lidar": "roof, edge heights (TIN of the lidar grid)",
+      "lidar": "roof levels, edge heights (flat slabs at the lidar levels)",
       "osm": "outline",
       "photos": "cream concrete, tall dark window bays between giant piers, plain cornice band (berkeley.edu campus-map photo)",
       "inferred": "pier pitch 3.4 m, storey heights"
      }
     },
     "court": {
-     "triangles": 1224,
+     "triangles": 2156,
      "materials": [
       "ext-wall-cream",
       "ext-trim"
      ],
      "provenance": {
-      "lidar": "roof, edge heights (TIN of the lidar grid)",
+      "lidar": "roof levels, edge heights (flat slabs at the lidar levels)",
       "osm": "outline",
       "photos": "cream concrete, tall dark window bays between giant piers, plain cornice band (berkeley.edu campus-map photo)",
       "inferred": "pier pitch 3.4 m, storey heights"
@@ -1439,8 +1534,10 @@
    },
    "sources": [
     "berkeley.edu campus map photo (valley-life-sciences-building)",
-    "lidar: roof TIN"
+    "lidar: roof levels (flat slabs)",
+    "audit 10 Dec: Esri World Imagery (flat dark membrane roofs at several levels, light wells, plant); Commons: VLSB_exterior_1.JPG, VLSB_north_exterior.JPG, Exterior_of_the_Valley_Life_Sciences_Building_dllu.jpg"
    ],
+   "differsFromReality": "Roof = flat slabs at four lidar levels with plain steps and plant as boxes (no parapet detail, no skylights); the decorative frieze, lattice window grilles and entrance porticoes are not modelled.",
    "provenanceKey": {
     "lidar": "2021 USGS 3DEP point cloud (heights)",
     "osm": "OpenStreetMap footprint (plan outline)",
@@ -1461,55 +1558,78 @@
     55.673
    ],
    "heightsM": {
+    "roofClassImagery": "light",
+    "roofFit": "flat slabs at lidar levels",
+    "roofLevelsM": [
+     121.92,
+     123.7,
+     128.41,
+     133.14,
+     142.65,
+     147.1
+    ],
+    "plantBoxes": 163,
     "groundRefM": 112.58,
     "groundMinM": 108.06,
-    "eaveMedianM": 133.55,
+    "eaveMedianM": 129.41,
     "roofTopM": 150.08,
     "storeys": 4
    },
-   "triangles": 25997,
-   "glbBytes": 77360,
+   "triangles": 28348,
+   "glbBytes": 75756,
    "roofResidualLidarMinusModelM": {
-    "median": -0.04,
-    "p10": -2.69,
-    "p90": 0.84,
-    "meanAbs": 1.08,
-    "cells": 17143,
+    "median": -0.01,
+    "p10": -0.46,
+    "p90": 0.37,
+    "meanAbs": 0.38,
+    "cells": 17497,
     "footprintCells": 17497
    },
    "footprintResidual": {
-    "iou": 0.98,
+    "iou": 1.0,
     "osmAreaM2": 4374.2,
-    "modelPlanAreaM2": 4286.2,
-    "modelOutsideOsmM2": 0.5,
-    "osmUncoveredM2": 88.5,
+    "modelPlanAreaM2": 4376.0,
+    "modelOutsideOsmM2": 1.8,
+    "osmUncoveredM2": 0.0,
     "outlineDistanceM": {
-     "mean": 3.22,
-     "p90": 12.36
+     "mean": 0.01,
+     "p90": 0.0
     }
    },
    "footprintNote": null,
    "parts": {
     "roof": {
-     "triangles": 1827,
+     "triangles": 1368,
      "materials": [
-      "ext-roof-metal",
-      "ext-roof-flat"
+      "ext-roof-flat",
+      "ext-wall-panel-light",
+      "ext-roof-metal"
      ],
      "provenance": {
-      "lidar": "roof surface = TIN of the cleaned lidar grid (0.3 m tolerance)",
-      "photos": "roof material (aerial imagery)"
+      "lidar": "flat slab at lidar level 121.92 m",
+      "photos": "flat roof (aerial imagery)",
+      "inferred": "plain step walls (no openings)"
+     }
+    },
+    "rooftop-plant": {
+     "triangles": 1956,
+     "materials": [
+      "ext-roof-equipment"
+     ],
+     "provenance": {
+      "lidar": "lidar cells standing above the slab level (85th percentile)",
+      "inferred": "penthouses / plant as boxes"
      }
     },
     "facade": {
-     "triangles": 24170,
+     "triangles": 25024,
      "materials": [
       "ext-wall-panel-light",
       "ext-glass-green",
       "ext-frame"
      ],
      "provenance": {
-      "lidar": "roof, edge heights (TIN of the lidar grid)",
+      "lidar": "roof levels, edge heights (flat slabs at the lidar levels)",
       "osm": "outline",
       "photos": "light grey-white panels with continuous window bands, green glazing, pale green metal roofs on the lower wing (berkeley.edu campus-map aerial photo)",
       "inferred": "band heights"
@@ -1518,8 +1638,10 @@
    },
    "sources": [
     "berkeley.edu campus map photo (stanley-hall, aerial)",
-    "lidar: roof TIN"
+    "lidar: roof levels (flat slabs)",
+    "audit 10 Dec: Esri World Imagery (flat grey roofs at several levels); Commons: Stanley_Biosciences_and_Bioengineering_Facility_Under_Construction_From_West.jpg (pale green metal cladding on the top storey)"
    ],
+   "differsFromReality": "Roof = flat slabs at six lidar levels; the upper storeys of the tall wing above the low wings are plain step walls without windows (light panel colour), the top storey pale green metal; curved glass and sunshades not modelled; few photos (one from the west during construction).",
    "provenanceKey": {
     "lidar": "2021 USGS 3DEP point cloud (heights)",
     "osm": "OpenStreetMap footprint (plan outline)",
@@ -1541,47 +1663,98 @@
    ],
    "heightsM": {
     "roofClassImagery": "light",
+    "courtRoofM": 134.04,
+    "courtPlantBoxes": 1,
+    "roofFit": "hip ring + deck",
+    "hipPlanes": {
+     "N": {
+      "eaveM": 130.41,
+      "pitchDeg": 35.2,
+      "cells": 449,
+      "rmsM": 0.2
+     },
+     "S": {
+      "eaveM": 131.26,
+      "pitchDeg": 35.4,
+      "cells": 367,
+      "rmsM": 0.2
+     },
+     "W": {
+      "eaveM": 130.53,
+      "pitchDeg": 27.8,
+      "cells": 527,
+      "rmsM": 0.21
+     },
+     "E": {
+      "eaveM": 130.53,
+      "pitchDeg": 35.2,
+      "cells": 0,
+      "note": "not fitted: median of the other sides"
+     }
+    },
+    "deckM": 137.94,
+    "eaveEstimateM": 130.96,
+    "plantBoxes": 53,
+    "hipBoxUV": [
+     -14.73,
+     14.62,
+     -21.24,
+     21.57
+    ],
+    "lowerWingsM": [],
     "groundRefM": 104.87,
     "groundMinM": 104.57,
-    "eaveMedianM": 131.42,
+    "eaveMedianM": 130.68,
     "roofTopM": 140.26,
     "storeys": 6
    },
-   "triangles": 16418,
-   "glbBytes": 48076,
+   "triangles": 16818,
+   "glbBytes": 48652,
    "roofResidualLidarMinusModelM": {
-    "median": 0.0,
-    "p10": -0.25,
-    "p90": 0.18,
-    "meanAbs": 0.2,
-    "cells": 4793,
+    "median": -0.06,
+    "p10": -2.15,
+    "p90": 0.68,
+    "meanAbs": 0.88,
+    "cells": 4800,
     "footprintCells": 4800
    },
    "footprintResidual": {
-    "iou": 0.948,
+    "iou": 0.95,
     "osmAreaM2": 1200.0,
-    "modelPlanAreaM2": 1262.0,
+    "modelPlanAreaM2": 1263.8,
     "modelOutsideOsmM2": 63.8,
-    "osmUncoveredM2": 1.8,
+    "osmUncoveredM2": 0.0,
     "outlineDistanceM": {
-     "mean": 0.61,
+     "mean": 0.46,
      "p90": 0.5
     }
    },
    "footprintNote": null,
    "parts": {
     "roof": {
-     "triangles": 1440,
+     "triangles": 660,
      "materials": [
-      "ext-roof-flat"
+      "ext-roof-flat",
+      "ext-roof-tile"
      ],
      "provenance": {
-      "lidar": "roof surface = TIN of the cleaned lidar grid (0.3 m tolerance)",
-      "photos": "roof material (aerial imagery)"
+      "lidar": "court roof level (median)",
+      "photos": "flat roof (aerial)",
+      "inferred": "inner walls of the ring, no openings"
+     }
+    },
+    "rooftop-plant": {
+     "triangles": 648,
+     "materials": [
+      "ext-roof-equipment"
+     ],
+     "provenance": {
+      "lidar": "lidar cells standing above the court roof (85th percentile)",
+      "inferred": "plant as boxes"
      }
     },
     "facade": {
-     "triangles": 14978,
+     "triangles": 15510,
      "materials": [
       "ext-wall-cream",
       "ext-glass",
@@ -1589,7 +1762,7 @@
       "ext-trim"
      ],
      "provenance": {
-      "lidar": "roof, penthouse, edge heights (TIN of the lidar grid)",
+      "lidar": "hip tile roof + lower plant deck (planes fitted to the lidar grid), edge heights",
       "osm": "outline",
       "photos": "cream precast with a regular punched-window grid, light cornice, taller ground storey (berkeley.edu campus-map photo)",
       "inferred": "storey heights, window sizes"
@@ -1598,8 +1771,10 @@
    },
    "sources": [
     "berkeley.edu campus map photo (tan-hall)",
-    "lidar: roof TIN, edge heights"
+    "lidar: hip planes, ridge level and plant deck fitted to the grid, edge heights",
+    "audit 10 Dec: Esri World Imagery (tile hip roof, flat plant deck in the middle); Commons: UC-Berkeley-018-college-of-chemistry.jpg (cream walls, tile hip roof, from Sather Tower)"
    ],
+   "differsFromReality": "Roof simplified: tile hip planes to the ridge level with the lower flat plant deck cut out as a pit with vertical tile-coloured sides (the real inner slopes are not modelled); the east slope is the median of the other sides; plant as boxes; walls and window grid from one distant photo, sizes estimated.",
    "provenanceKey": {
     "lidar": "2021 USGS 3DEP point cloud (heights)",
     "osm": "OpenStreetMap footprint (plan outline)",
@@ -1621,48 +1796,99 @@
    ],
    "heightsM": {
     "roofClassImagery": "tile",
+    "roofFit": "hip ring + deck",
+    "hipPlanes": {
+     "N": {
+      "eaveM": 108.42,
+      "pitchDeg": 27.2,
+      "cells": 528,
+      "rmsM": 0.13
+     },
+     "E": {
+      "eaveM": 105.17,
+      "pitchDeg": 40.3,
+      "cells": 586,
+      "rmsM": 0.22
+     },
+     "S": {
+      "eaveM": 105.6,
+      "pitchDeg": 42.9,
+      "cells": 238,
+      "rmsM": 0.23
+     },
+     "W": {
+      "eaveM": 105.6,
+      "pitchDeg": 40.3,
+      "cells": 0,
+      "note": "not fitted: median of the other sides"
+     }
+    },
+    "deckM": 112.12,
+    "eaveEstimateM": 105.81,
+    "plantBoxes": 34,
+    "hipBoxUV": [
+     -15.76,
+     21.47,
+     -26.29,
+     28.3
+    ],
+    "lowerWingsM": [
+     100.62
+    ],
     "groundRefM": 89.96,
     "groundMinM": 89.5,
-    "eaveMedianM": 105.86,
+    "eaveMedianM": 100.62,
     "roofTopM": 116.11,
-    "storeys": 3
+    "storeys": 2
    },
-   "triangles": 8901,
-   "glbBytes": 36956,
+   "triangles": 8626,
+   "glbBytes": 32656,
    "roofResidualLidarMinusModelM": {
-    "median": 0.0,
-    "p10": -0.51,
-    "p90": 0.83,
-    "meanAbs": 0.41,
-    "cells": 9332,
+    "median": -0.02,
+    "p10": -0.98,
+    "p90": 0.9,
+    "meanAbs": 0.63,
+    "cells": 9463,
     "footprintCells": 9463
    },
    "footprintResidual": {
-    "iou": 0.912,
+    "iou": 0.925,
     "osmAreaM2": 2365.8,
-    "modelPlanAreaM2": 2524.8,
+    "modelPlanAreaM2": 2557.5,
     "modelOutsideOsmM2": 191.8,
-    "osmUncoveredM2": 32.8,
+    "osmUncoveredM2": 0.0,
     "outlineDistanceM": {
-     "mean": 2.41,
-     "p90": 4.95
+     "mean": 0.85,
+     "p90": 1.0
     }
    },
    "footprintNote": null,
    "parts": {
     "roof": {
-     "triangles": 1485,
+     "triangles": 278,
      "materials": [
-      "ext-roof-tile",
-      "ext-roof-flat"
+      "ext-roof-flat",
+      "ext-wall-granite",
+      "ext-roof-tile"
      ],
      "provenance": {
-      "lidar": "roof surface = TIN of the cleaned lidar grid (0.3 m tolerance)",
-      "photos": "roof material (aerial imagery)"
+      "lidar": "lower wing: flat at the lidar median",
+      "photos": "flat roof (aerial)",
+      "inferred": "wall between the wings and the eave"
+     }
+    },
+    "rooftop-plant": {
+     "triangles": 408,
+     "materials": [
+      "ext-roof-equipment"
+     ],
+     "provenance": {
+      "lidar": "lidar cells standing above the fitted roof (85th percentile)",
+      "inferred": "penthouses / plant as boxes"
      }
     },
     "facade": {
-     "triangles": 6780,
+     "triangles": 7304,
      "materials": [
       "ext-wall-granite",
       "ext-glass",
@@ -1671,7 +1897,7 @@
       "ext-wall-granite-base"
      ],
      "provenance": {
-      "lidar": "roof, edge heights (TIN of the lidar grid)",
+      "lidar": "hip tile ring + deck + penthouse (planes fitted to the lidar grid), edge heights",
       "osm": "outline",
       "photos": "granite like Doe, tall ground-floor windows, upper window row, small attic windows under the cornice, tile roof (Wikimedia Commons Bancroft_Library.jpg)",
       "inferred": "window sizes"
@@ -1683,7 +1909,7 @@
       "ext-glass"
      ],
      "provenance": {
-      "lidar": "roof, edge heights (TIN of the lidar grid)",
+      "lidar": "hip tile ring + deck + penthouse (planes fitted to the lidar grid), edge heights",
       "osm": "outline",
       "photos": "granite like Doe, tall ground-floor windows, upper window row, small attic windows under the cornice, tile roof (Wikimedia Commons Bancroft_Library.jpg)",
       "inferred": "window sizes"
@@ -1692,8 +1918,10 @@
    },
    "sources": [
     "Wikimedia Commons: Bancroft_Library.jpg (east front)",
-    "lidar: roof TIN"
+    "lidar: hip planes, deck and penthouse fitted to the grid",
+    "audit 10 Dec: Esri World Imagery (tile hip ring round a flat deck and penthouse); Commons: The_Bancroft_Library,_Berkeley,_2022.jpg, Bancroft_Library_-_University_of_California,_Berkeley_-_DSC04902.JPG"
    ],
+   "differsFromReality": "Roof simplified: fitted hip planes round a flat deck, the west slope is the median of the other sides; the penthouse and plant as boxes; the lower west wing is a flat slab at its lidar median; attic windows estimated.",
    "provenanceKey": {
     "lidar": "2021 USGS 3DEP point cloud (heights)",
     "osm": "OpenStreetMap footprint (plan outline)",
@@ -1914,21 +2142,21 @@
     "groundM": 82.62,
     "lidarTopM": 90.17
    },
-   "triangles": 620,
-   "glbBytes": 7380,
+   "triangles": 836,
+   "glbBytes": 8064,
    "roofResidualLidarMinusModelM": {
-    "median": -1.18,
+    "median": -1.15,
     "p10": -2.88,
-    "p90": 0.37,
-    "meanAbs": 1.42,
-    "cells": 18,
+    "p90": 0.19,
+    "meanAbs": 1.41,
+    "cells": 19,
     "footprintCells": 82
    },
    "footprintResidual": null,
    "footprintNote": "no OSM footprint: placed at the OSM gate node across the footway; residuals are over a 15 x 1.4 m rectangle and mostly measure the open arch",
    "parts": {
     "piers": {
-     "triangles": 264,
+     "triangles": 480,
      "materials": [
       "ext-wall-granite",
       "ext-trim",
@@ -1970,8 +2198,10 @@
    "sources": [
     "Wikimedia Commons: Berkeley_University_Sather_Gate.jpg (south side)",
     "lidar: raw points at the gate",
-    "OSM node 288992419 (man_made=gate)"
+    "OSM node 288992419 (man_made=gate)",
+    "audit 10 Dec: Commons: Sather_Gate_looking_North.jpg, Sather_Gate_looking_south.jpg (globes on the end piers)"
    ],
+   "differsFromReality": "Proportions from photos; the bronze grilles are bars, the arched tops of the side grilles and the relief panels are not modelled.",
    "provenanceKey": {
     "lidar": "2021 USGS 3DEP point cloud (heights)",
     "osm": "OpenStreetMap footprint (plan outline)",
