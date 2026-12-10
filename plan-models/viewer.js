@@ -27,6 +27,48 @@ function h(tag, props, ...kids) {
   for (const k of kids) if (k != null) e.append(k);
   return e;
 }
+// THREE.EdgesGeometry (r169) with numeric keys: the same edges in the same order (vertices welded by their position rounded to 1e-4,
+// an edge drawn where its two faces meet at more than the threshold angle or where it has one face only), without building two strings
+// per triangle edge; the crease lines of the lidar buildings, landmarks and shells are a large part of the campus page's load time
+const _eA = new THREE.Vector3(), _eB = new THREE.Vector3(), _eC = new THREE.Vector3(), _eN = new THREE.Vector3();
+function edgesGeometry(geometry, thresholdAngle = 1) {
+  const precision = 1e4, thresholdDot = Math.cos(THREE.MathUtils.DEG2RAD * thresholdAngle);
+  const ix = geometry.getIndex(), pos = geometry.getAttribute('position'), count = ix ? ix.count : pos.count, n = pos.count;
+  // welding: hash of the three rounded coordinates, chained, compared exactly (what the string key "x,y,z" compares)
+  const head = new Map(), idOf = new Int32Array(n).fill(-1), W = new Float64Array(3 * n), next = new Int32Array(n);
+  const same = (a, b) => a === b || (a !== a && b !== b);  // NaN welds with NaN, as "NaN" === "NaN"
+  let nW = 0;
+  const keyOf = i => {
+    let id = idOf[i];
+    if (id >= 0) return id;
+    const x = Math.round(pos.getX(i) * precision), y = Math.round(pos.getY(i) * precision), z = Math.round(pos.getZ(i) * precision);
+    const h = (Math.imul(x | 0, 73856093) ^ Math.imul(y | 0, 19349663) ^ Math.imul(z | 0, 83492791)) >>> 0;
+    let c = head.get(h);
+    for (id = c === undefined ? -1 : c; id >= 0; id = next[id]) if (same(W[3 * id], x) && same(W[3 * id + 1], y) && same(W[3 * id + 2], z)) break;
+    if (id < 0) { id = nW++; W[3 * id] = x; W[3 * id + 1] = y; W[3 * id + 2] = z; next[id] = c === undefined ? -1 : c; head.set(h, id); }
+    idOf[i] = id;
+    return id;
+  };
+  const edges = new Map(), out = [], idx = [0, 0, 0], ids = [0, 0, 0], V = [_eA, _eB, _eC];
+  for (let i = 0; i < count; i += 3) {
+    for (let j = 0; j < 3; j++) idx[j] = ix ? ix.getX(i + j) : i + j;
+    _eA.fromBufferAttribute(pos, idx[0]); _eB.fromBufferAttribute(pos, idx[1]); _eC.fromBufferAttribute(pos, idx[2]);
+    THREE.Triangle.getNormal(_eA, _eB, _eC, _eN);
+    for (let j = 0; j < 3; j++) ids[j] = keyOf(idx[j]);
+    if (ids[0] === ids[1] || ids[1] === ids[2] || ids[2] === ids[0]) continue;
+    for (let j = 0; j < 3; j++) {
+      const jn = (j + 1) % 3, h = ids[j] * n + ids[jn], r = ids[jn] * n + ids[j], e = edges.get(r);
+      if (e) {
+        if (_eN.x * e.nx + _eN.y * e.ny + _eN.z * e.nz <= thresholdDot) { const v0 = V[j], v1 = V[jn]; out.push(v0.x, v0.y, v0.z, v1.x, v1.y, v1.z); }
+        edges.set(r, null);
+      } else if (!edges.has(h)) edges.set(h, { i0: idx[j], i1: idx[jn], nx: _eN.x, ny: _eN.y, nz: _eN.z });
+    }
+  }
+  for (const e of edges.values()) if (e) { _eA.fromBufferAttribute(pos, e.i0); _eB.fromBufferAttribute(pos, e.i1); out.push(_eA.x, _eA.y, _eA.z, _eB.x, _eB.y, _eB.z); }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(out, 3));
+  return g;
+}
 const fmtM = v => (v >= 0 ? '+' : '-') + Math.abs(v).toFixed(2) + ' m';
 const fmtMB = b => (b / 1048576).toFixed(1);
 
@@ -66,6 +108,39 @@ const fetchJson = async (url, optional) => {
 // camera is also kept in history.state for Back / Forward / reload). Before leaving, the current frame is stored as a JPEG in
 // sessionStorage; the next page shows that picture over the canvas until its own scene (same view) is ready, then fades it out.
 const SS = (() => { try { const s = sessionStorage; s.getItem('x'); return s; } catch (e) { return null; } })();
+// Derived data that is slow to compute and the same on every load of a page (the lidar-tree clearance fit and its ground mask) is kept in
+// IndexedDB, so a page shown again (back from a building, reload) skips the computation. Each entry carries the version of its inputs and
+// is checked against the scene once everything is placed (see loadLidarTrees); a mismatch recomputes as before. The connection is opened
+// per call and closed again (an open connection must not keep the page out of the back / forward cache). Unavailable storage: no cache.
+const dcache = (() => {
+  const open = () => new Promise(res => {
+    try { const rq = indexedDB.open('nbk-derived', 1); rq.onupgradeneeded = () => rq.result.createObjectStore('kv'); rq.onsuccess = () => res(rq.result); rq.onerror = rq.onblocked = () => res(null); }
+    catch (e) { res(null); }
+  });
+  const run = async (mode, fn) => {
+    const db = await open();
+    if (!db) return null;
+    return new Promise(res => {
+      try {
+        const t = db.transaction('kv', mode), rq = fn(t.objectStore('kv'));
+        t.oncomplete = () => { db.close(); res(rq ? rq.result : true); };
+        t.onerror = t.onabort = () => { db.close(); res(null); };
+      } catch (e) { db.close(); res(null); }
+    });
+  };
+  return { get: k => run('readonly', s => s.get(k)), put: (k, v) => run('readwrite', s => s.put(v, k)), del: k => run('readwrite', s => s.delete(k)) };
+})();
+// 64-bit (two 32-bit lanes) running hash of strings and numbers; numbers are rounded to 1e-3 first
+const hasher = () => {
+  let a = 0x811c9dc5, b = 0x2545f491;
+  const mix = v => { a = Math.imul(a ^ v, 0x01000193); b = Math.imul(b ^ v, 0x5bd1e995); b ^= b >>> 15; };
+  const H = {
+    s(str) { str = String(str); for (let i = 0; i < str.length; i++) mix(str.charCodeAt(i)); mix(0xff); return H; },
+    n(x) { const r = Math.round(x * 1000); mix(r | 0); mix(Math.floor(r / 4294967296) | 0); return H; },
+    out() { return (a >>> 0).toString(36) + '.' + (b >>> 0).toString(36); }
+  };
+  return H;
+};
 const handoff = (() => {  // set up by the inline script in index.html (it runs before this module has loaded)
   const ho = window.__nbkHandoff;
   if (!ho || !ho.from) return null;
@@ -131,6 +206,7 @@ const rs = { ao: !isPhone, edges: true, shadows: true };  // render options (api
 const pixelRatio = () => Math.min(devicePixelRatio || 1, rs.ao ? DPR_CAP_AO : DPR_CAP);
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
 renderer.setPixelRatio(pixelRatio());
+renderer.debug.checkShaderErrors = !!params.get('debug');  // the per-program error check reads the info logs synchronously (~150 ms per page load)
 renderer.shadowMap.enabled = true;
 renderer.localClippingEnabled = true;  // the section cut is set per material (own model only), so neighbour shells are never cut
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -234,6 +310,21 @@ function getComposer() {
   return composer;
 }
 function aoActive() { return rs.ao && !isPhone && !aoFailed && !plan.on; }  // plan view: flat drawing, no ambient occlusion
+// Shader programs of a newly loaded group, compiled before the group is first drawn: compileAsync lets the driver compile them off the main
+// thread (KHR_parallel_shader_compile) and resolves when they are ready, so the first frame that shows the group does not wait for them.
+// Both variants: the plain frame (to the screen) and, where the view rests with ambient occlusion, the composer's render target.
+async function precompile(obj) {
+  try {
+    await renderer.compileAsync(obj, camera, scene);
+    if (aoActive()) {
+      const c = getComposer(), prev = renderer.getRenderTarget();
+      renderer.setRenderTarget(c.readBuffer);
+      const p = renderer.compileAsync(obj, camera, scene);
+      renderer.setRenderTarget(prev);
+      await p;
+    }
+  } catch (e) { /* drawn anyway: the first frame compiles them */ }
+}
 
 let needsRender = true;
 const requestRender = () => { needsRender = true; schedule(); };
@@ -1031,12 +1122,19 @@ async function gmTrees(R, keep) {
   }
   if (await breathe() || !await blur(S, A, 1)) return;
   for (let i = 0; i < N * N; i++) data[2 * i + 1] = Math.round(255 * Math.min(1, A[i]));
+  gmApply(data, N);
+  gm.ms.mask = Math.round(performance.now() - t0);
+  return data;
+}
+// the mask (gmTrees, or the same bytes from the derived-data cache) as the ground's texture
+function gmApply(data, N) {
+  const ext = Math.max(terr.nx - 1, terr.nz - 1) * terr.sp;
   const tex = new THREE.DataTexture(data, N, N, THREE.RGFormat, THREE.UnsignedByteType);
   tex.generateMipmaps = true; tex.minFilter = THREE.LinearMipmapLinearFilter; tex.magFilter = THREE.LinearFilter;
   tex.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy()); tex.needsUpdate = true;
   const old = gmU.uGM.value; gmU.uGM.value = tex; if (old) old.dispose();
-  gmU.uGMBox.value.set(x0, z0, 1 / ext, 1 / ext);
-  gm.mask = true; gm.ms.mask = Math.round(performance.now() - t0); gm.size = N;
+  gmU.uGMBox.value.set(terr.x0, terr.z0, 1 / ext, 1 / ext);
+  gm.mask = true; gm.size = N;
   gmSync(); requestRender();
 }
 function drawMaterial(tex, t) {
@@ -1196,11 +1294,15 @@ function startTiles() {
   if (list.length && list[0].patch) {  // self-drawn ground: render one canvas patch per tick (nearest first)
     const gen = ctx.gen, aniso = renderer.capabilities.getMaxAnisotropy();
     let i = 0;
-    const step = () => {
+    const step = () => {  // as many patches per task as fit in ~10 ms (one per task queued behind every other loader's slices: ~2 s)
       if (gen !== ctx.gen) return;
-      const t = list[i++], tex = new THREE.CanvasTexture(renderPatch(t.patch));
-      tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = aniso;
-      ctx.loaded.push({ t, tex }); addTile(t, tex); ctx.tilesLoaded++; requestRender();
+      const ts = performance.now();
+      do {
+        const t = list[i++], tex = new THREE.CanvasTexture(renderPatch(t.patch));
+        tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = aniso;
+        ctx.loaded.push({ t, tex }); addTile(t, tex); ctx.tilesLoaded++;
+      } while (i < list.length && performance.now() - ts < 10);
+      requestRender();
       if (i < list.length) setTimeout(step, 0); else onTilesDone();
     };
     step();
@@ -1288,7 +1390,7 @@ function buildMasses() {
     const g = new THREE.ExtrudeGeometry(new THREE.Shape(n.ring.map(p => new THREE.Vector2(p[0], -p[1]))), { depth: hgt, bevelEnabled: false });
     g.rotateX(-Math.PI / 2);
     g.translate(0, baseY, 0);
-    const ea = new THREE.EdgesGeometry(g, 30).attributes.position.array, dist = ringDist(n.ring);
+    const ea = edgesGeometry(g, 30).attributes.position.array, dist = ringDist(n.ring);
     edgeParts.push(ea); edgeB.push([ea.length / 3, baseY]); edgeD.push(dist);
     let hsh = 0; for (const ch of String(n.id)) hsh = (hsh * 31 + ch.charCodeAt(0)) >>> 0;
     const v = 1 + ((hsh % 9) - 4) * 0.012;  // faint per-building variation, still clearly secondary
@@ -1361,8 +1463,68 @@ nbShells.group.name = 'neighbour-shells';
 ctx.group.add(nbShells.group);
 const NB_MASS_OVERLAP = 0.5;  // a mass is replaced when at least this share of its footprint lies inside the shell's footprint
 const ringArea = r => Math.abs(r.reduce((s, p, i) => { const q = r[(i + 1) % r.length]; return s + p[0] * q[1] - q[0] * p[1]; }, 0)) / 2;
+// Picking on very large meshes (the Grimes BIM exterior is ~630k triangles in one mesh: a hover ray that crossed it tested every triangle,
+// up to ~60 ms every 50 ms of mouse movement). A picking copy of the index with the triangles in spatial (Morton) order, cut into runs of
+// PICK_RUN triangles with a box each; the ray is tested by three's own Mesh.raycast on the runs whose box it crosses (draw range of the
+// copy, which shares the vertex attributes), and the hits are handed back as hits on the mesh itself (same object, face, point, uv).
+// Built in idle time after the shell is placed (mouse pointers only; until then picking is the plain full test).
+const PICK_RUN = 2048, PICK_MIN_TRIS = 50000;
+const _pkInv = new THREE.Matrix4(), _pkRay = new THREE.Ray(), _pkV = new THREE.Vector3();
+function pickRuns(mesh) {
+  const g = mesh.geometry, ix = g.index, pos = g.attributes.position, n = ix ? ix.count : pos.count, nt = Math.floor(n / 3);
+  if (nt < PICK_MIN_TRIS || g.groups.length || g.morphAttributes.position || mesh.isSkinnedMesh || mesh.isInstancedMesh || g.drawRange.start !== 0 || g.drawRange.count !== Infinity) return false;
+  if (!g.boundingBox) g.computeBoundingBox();
+  if (!g.boundingSphere) g.computeBoundingSphere();
+  const bb = g.boundingBox, sx = 1023 / Math.max(1e-6, bb.max.x - bb.min.x), sy = 1023 / Math.max(1e-6, bb.max.y - bb.min.y), sz = 1023 / Math.max(1e-6, bb.max.z - bb.min.z);
+  const vi = t => (ix ? ix.getX(t) : t);
+  const spread = v => { v &= 1023; v = (v | (v << 16)) & 0x030000ff; v = (v | (v << 8)) & 0x0300f00f; v = (v | (v << 4)) & 0x030c30c3; return (v | (v << 2)) & 0x09249249; };
+  const keys = new Float64Array(nt);
+  for (let t = 0; t < nt; t++) {
+    let cx = 0, cy = 0, cz = 0;
+    for (let k = 0; k < 3; k++) { const v = vi(3 * t + k); cx += pos.getX(v); cy += pos.getY(v); cz += pos.getZ(v); }
+    const code = (spread(Math.round((cx / 3 - bb.min.x) * sx)) | (spread(Math.round((cy / 3 - bb.min.y) * sy)) << 1) | (spread(Math.round((cz / 3 - bb.min.z) * sz)) << 2)) >>> 0;
+    keys[t] = code * 1048576 * 4 + t;  // code < 2^30, t < 2^22: exact in a double
+  }
+  keys.sort();
+  const order = new Uint32Array(nt), idx = new Uint32Array(3 * nt);
+  for (let j = 0; j < nt; j++) { const t = keys[j] % 4194304; order[j] = t; idx[3 * j] = vi(3 * t); idx[3 * j + 1] = vi(3 * t + 1); idx[3 * j + 2] = vi(3 * t + 2); }
+  const pg = new THREE.BufferGeometry();
+  for (const [k, a] of Object.entries(g.attributes)) pg.setAttribute(k, a);  // shared, not copied
+  pg.setIndex(new THREE.BufferAttribute(idx, 1));
+  pg.boundingBox = g.boundingBox; pg.boundingSphere = g.boundingSphere;
+  const runs = [];
+  for (let s = 0; s < 3 * nt; s += 3 * PICK_RUN) {
+    const e = Math.min(3 * nt, s + 3 * PICK_RUN), b = new THREE.Box3();
+    for (let i = s; i < e; i++) b.expandByPoint(_pkV.fromBufferAttribute(pos, idx[i]));
+    runs.push([s, e - s, b]);
+  }
+  const proxy = new THREE.Mesh(pg, mesh.material), hits = [];
+  mesh.raycast = function (raycaster, out) {
+    proxy.matrixWorld.copy(this.matrixWorld); proxy.material = this.material;
+    _pkInv.copy(this.matrixWorld).invert();
+    _pkRay.copy(raycaster.ray).applyMatrix4(_pkInv);
+    hits.length = 0;
+    for (const [s, c, b] of runs) {
+      if (!_pkRay.intersectsBox(b)) continue;
+      pg.drawRange.start = s; pg.drawRange.count = c;
+      THREE.Mesh.prototype.raycast.call(proxy, raycaster, hits);
+    }
+    for (const hh of hits) { hh.object = this; if (hh.faceIndex != null) hh.faceIndex = order[hh.faceIndex]; out.push(hh); }
+  };
+  return true;
+}
+function pickRunsLater(meshes) {
+  if (!canHover) return;
+  const todo = meshes.filter(m => (m.geometry.index ? m.geometry.index.count : m.geometry.attributes.position.count) >= 3 * PICK_MIN_TRIS);
+  const next = () => { const m = todo.shift(); if (!m) return; pickRuns(m); later(); };
+  const later = () => { if (todo.length) (window.requestIdleCallback ? requestIdleCallback(next, { timeout: 4000 }) : setTimeout(next, 500)); };
+  later();
+}
 function ringOverlap(mass, shell) {  // share of the mass footprint inside the shell footprint, by point sampling (rings are non-convex)
   const xs = mass.map(p => p[0]), zs = mass.map(p => p[1]), x0 = Math.min(...xs), x1 = Math.max(...xs), z0 = Math.min(...zs), z1 = Math.max(...zs);
+  let sx0 = Infinity, sx1 = -Infinity, sz0 = Infinity, sz1 = -Infinity;  // boxes apart: no sample can be inside the shell (same result, no sampling)
+  for (const p of shell) { sx0 = Math.min(sx0, p[0]); sx1 = Math.max(sx1, p[0]); sz0 = Math.min(sz0, p[1]); sz1 = Math.max(sz1, p[1]); }
+  if (sx0 > x1 || sx1 < x0 || sz0 > z1 || sz1 < z0) return 0;
   const st = Math.max(0.25, Math.sqrt(Math.max(1, ringArea(mass))) / 40);
   let n = 0, both = 0;
   for (let x = x0 + st / 2; x < x1; x += st) for (let z = z0 + st / 2; z < z1; z += st) if (inRing(x, z, mass)) { n++; if (inRing(x, z, shell)) both++; }
@@ -1378,7 +1540,7 @@ function y0Of(tj) { const p = (tj && tj.placement) || {}; return Number.isFinite
 const FOOT_SINK_M = 0.3, FOOT_REACH_M = 3.0;
 function clampFeet(meshes, toScene) {  // toScene(x, z) -> [x, z] of the scene (identity for the own model); y offsets via dy
   if (!terr.on) return null;
-  const C = 0.5, cells = new Map(), key = (x, z) => Math.floor(x / C) + ':' + Math.floor(z / C), v = new THREE.Vector3();
+  const C = 0.5, cells = new Map(), key = (x, z) => Math.floor(x / C) * 1e6 + Math.floor(z / C), v = new THREE.Vector3();  // numeric keys: |cell| < 1e5
   const put = (x, y, z) => { const k = key(x, z), q = cells.get(k); if (q === undefined || y < q) cells.set(k, y); };
   const uses = new Map();
   for (const m of meshes) uses.set(m.geometry, (uses.get(m.geometry) || 0) + 1);
@@ -1403,7 +1565,7 @@ function clampFeet(meshes, toScene) {  // toScene(x, z) -> [x, z] of the scene (
     }
     list.push([m, W]);
   }
-  const low = (x, z) => { let y = Infinity; const i = Math.floor(x / C), j = Math.floor(z / C); for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const q = cells.get((i + a) + ':' + (j + b)); if (q !== undefined && q < y) y = q; } return y; };
+  const low = (x, z) => { let y = Infinity; const i = Math.floor(x / C), j = Math.floor(z / C); for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const q = cells.get((i + a) * 1e6 + (j + b)); if (q !== undefined && q < y) y = q; } return y; };
   const g = (x, z) => Math.min(terrSurf(x, z), terrSurf(x + 0.6, z), terrSurf(x - 0.6, z), terrSurf(x, z + 0.6), terrSurf(x, z - 0.6));
   let moved = 0, maxDrop = 0;
   for (const [m, W] of list) {
@@ -1481,7 +1643,7 @@ async function loadNeighbourShells() {
         }
       }
       if (b.external) continue;  // BIM detail (Grimes): crease lines of ~1M triangles would read as a wireframe and cost seconds
-      const eg = new THREE.EdgesGeometry(m.geometry, 35), p = eg.attributes.position, arr = new Float32Array(p.count * 3);
+      const eg = edgesGeometry(m.geometry, 35), p = eg.attributes.position, arr = new Float32Array(p.count * 3);
       for (let i = 0; i < p.count; i++) { tmp.fromBufferAttribute(p, i).applyMatrix4(m.matrixWorld); arr[3 * i] = tmp.x; arr[3 * i + 1] = tmp.y; arr[3 * i + 2] = tmp.z; }
       eg.dispose();
       edgeParts.push(arr);
@@ -1498,6 +1660,7 @@ async function loadNeighbourShells() {
     wrap.matrixAutoUpdate = false;
     wrap.updateMatrixWorld(true);
     wrap.traverse(c => { c.matrixAutoUpdate = false; });
+    await precompile(wrap);
     nbShells.group.add(wrap);
     if (/footprint/.test(params.get('debug') || '')) {  // debug: the neighbour's own OSM outline as placed here (green), shell hidden with debug=footprint-noshell
       const pts = ring.concat([ring[0]]).map(q => new THREE.Vector3(q[0], groundAt(q[0], q[1]) + 0.4, q[1]));
@@ -1506,6 +1669,7 @@ async function loadNeighbourShells() {
       if (/noshell/.test(params.get('debug'))) wrap.visible = false;
     }
     rec.meshList = meshList;
+    pickRunsLater(meshList);
     rec.bbox = new THREE.Box3();
     for (const m of meshList) rec.bbox.expandByObject(m);
     Object.assign(rec, { status: 'loaded', meshes, edges: lines, wrap, rotDeg: +(Math.atan2(-(ex[1] - o[1]), ex[0] - o[0]) * 180 / Math.PI).toFixed(4), offset: [+o[0].toFixed(2), +o[1].toFixed(2)] });
@@ -1838,6 +2002,7 @@ async function loadLidarBuildings() {
   lidar.counts = { inFile: root.children.length, shown: shown.length, hiddenMasses: [...lidar.hides].filter(i => ctxIds.has(i)).length,
     additions: shown.filter(b => !ctxIds.has(b.id)).length, fallback: shown.filter(b => b.quality === 'osm-fallback').length, chunks: chunks.size, meshes: lidar.meshes.length, triangles: tris, ...skip };
   g.scene.traverse(m => { if (m.isMesh) m.geometry.dispose(); });  // the merged copies are what is drawn
+  await precompile(lidar.group);
   lidar.status = 'loaded';
   lidar.ms.build = Math.round(performance.now() - t0 - lidar.ms.fetchDecode);
   if (ctx.groundStyle === 'photo') lidarRoofStyle();
@@ -1861,7 +2026,7 @@ async function loadLidarBuildings() {
     let k = 0;
     for (const c of b.conv) for (let i = 0; i < c.idx.length; i++, k++) { const j = c.idx[i] * 3; pos[3 * k] = c.P[j]; pos[3 * k + 1] = c.P[j + 1]; pos[3 * k + 2] = c.P[j + 2]; }
     const tg = new THREE.BufferGeometry(); tg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    const eg = new THREE.EdgesGeometry(tg, LIDAR_EDGE_DEG), ea = eg.attributes.position.array;
+    const eg = edgesGeometry(tg, LIDAR_EDGE_DEG), ea = eg.attributes.position.array;
     tg.dispose(); eg.dispose();
     parts.push(ea); tmpE.push([ea.length / 3, b.baseY, b.dist]);
     b.conv = null;  // vertex copies no longer needed (the merged buffers hold them)
@@ -2165,7 +2330,7 @@ async function loadLandmarks() {
       }
       if (performance.now() - tsL > 12) { await new Promise(r => setTimeout(r, 0)); tsL = performance.now(); }
       if (!isPhone) {  // crease lines in the model's own frame (they sink with it)
-        const eg = new THREE.EdgesGeometry(m.geometry, 35), ep = eg.attributes.position, arr = new Float32Array(ep.count * 3);
+        const eg = edgesGeometry(m.geometry, 35), ep = eg.attributes.position, arr = new Float32Array(ep.count * 3);
         for (let i = 0; i < ep.count; i++) { tmp.fromBufferAttribute(ep, i).applyMatrix4(m.matrixWorld); arr[3 * i] = tmp.x; arr[3 * i + 1] = tmp.y; arr[3 * i + 2] = tmp.z; }
         eg.dispose(); edgeParts.push(arr);
       }
@@ -2188,6 +2353,8 @@ async function loadLandmarks() {
     wrap.matrixAutoUpdate = false;
     wrap.traverse(c => { c.matrixAutoUpdate = false; });
     wrap.updateMatrixWorld(true);
+    await precompile(wrap);
+    if (lidar.status !== 'loaded') { rec.status = 'dropped'; return; }
     lm.group.add(wrap);
     lidarHide(rec.replaces);
     Object.assign(rec, { status: 'loaded', triangles: tris, box: [x0, x1, z0, z1], topY: yMax - y0, baseY: yMin - y0, dist: +dist.toFixed(1), meshes: meshes.length, wrap,
@@ -2659,7 +2826,7 @@ async function ltRaster(solids, box) {
       }
       if ((t & 4095) === 0 && performance.now() - ts > 12) { await new Promise(r => setTimeout(r, 0)); ts = performance.now(); }
     }
-    await new Promise(r => setTimeout(r, 0)); ts = performance.now();
+    if (performance.now() - ts > 12) { await new Promise(r => setTimeout(r, 0)); ts = performance.now(); }  // on the time budget, not per solid
   }
   const R = { box, tiles, nTx, nI, nJ, triangles: nTri };
   R.top = (i, j) => { if (i < 0 || j < 0 || i >= nI || j >= nJ) return -Infinity; const a = tiles.get((i >> 5) + (j >> 5) * nTx); return a ? a[(i & 31) + (j & 31) * TS] : -Infinity; };
@@ -2771,22 +2938,92 @@ async function loadLidarTrees() {
     for (const m of lt.meshes) { m.material = m.userData.mat; m.userData.mat = null; }
     rr.autoClear = ac;
   };
+  // a fit of this page kept from an earlier load (same inputs): shown now, before the buildings it was fitted against have arrived;
+  // checked against the buildings as drawn below and fitted again when they differ
+  lt.ver = ltVersion(T, cand);
+  const hit = await ltCacheGet(lt.ver);
+  const shown = () => {
+    lt.status = 'loaded';
+    lt.ms.total = Math.round(performance.now() - t0); lt.atMs = Math.round(performance.now());
+    rebuildOsmTrees();
+    updateContext(); syncControls(); syncAttribution(); shadowDirty();
+    lt.shellsCulled = true;  // (name kept: the arrival hand-off waits for it)
+  };
+  if (hit) {
+    const t2 = performance.now();
+    await ltBuild(hit.keep, hit.fit, hit.dropped);
+    await precompile(lt.group);
+    gmApply(hit.mask, hit.N);
+    lt.cache = 'shown'; lt.ms.fromCache = Math.round(performance.now() - t2);
+    shown();
+  }
   // the fit needs the buildings as drawn: wait for the lidar buildings, the landmarks and the modelled shells (late ones re-run it)
-  await until(() => !['loading', 'not started'].includes(lidar.status) && lmSettled() && nbShells.done, 20000);
+  await until(ltInputsSettled, 20000);
   lt.ms.waited = Math.round(performance.now() - t0);
   lt.fitStarted = true;
-  await ltFit();
-  lt.status = 'loaded';
-  lt.ms.total = Math.round(performance.now() - t0); lt.atMs = Math.round(performance.now());
-  rebuildOsmTrees();
-  updateContext(); syncControls(); syncAttribution(); shadowDirty();
-  lt.shellsCulled = true;  // (name kept: the arrival hand-off waits for it)
+  if (hit && ltSig(ltSolids()) === hit.sig) lt.cache = 'hit';
+  else {
+    if (hit) lt.cache = 'stale';  // the buildings differ from the ones the kept fit saw: fit again (the trees are replaced in place)
+    await ltFit();
+    if (!hit) { await precompile(lt.group); shown(); } else requestRender();
+  }
   lt.fitDone = true;
   if (lt.again) { lt.again = false; ltRefit(); }
 }
+const ltInputsSettled = () => !['loading', 'not started'].includes(lidar.status) && lmSettled() && nbShells.done;
+// ---- the fit in the derived-data cache: one entry per page; the campus view's is always kept, of the building pages the most recent few
+const LT_CACHE_V = 1, LT_CACHE_KEEP = 3, LT_KF = ['i', 'x', 'z', 'g', 'gT', 'cx', 'cz', 'r', 'b', 'ch', 's', 'o', 't', 'rad'];
+const ltCacheKey = () => 'lt:' + (campusMode ? '@campus' : entry.id);
+// everything the fit depends on apart from the buildings: the fit code itself, its constants, the tree file, the terrain grid
+function ltVersion(T, cand) {
+  const H = hasher().s(LT_CACHE_V).s(ltCacheKey()).s(isPhone ? 'phone' : 'desk');
+  for (const f of [ltFit, ltRaster, ltFitTree, ltTree, ltSolids, gmTrees, gmApply, ltBuild, ltMesh]) H.s(f.toString());
+  for (const v of [LT_CELL, LT_CELL_R, LT_WALL_M, LT_GAP_M, LT_DECK_M, LT_MOVE_M, LT_CHUNK_M, terr.x0, terr.z0, terr.nx, terr.nz, terr.sp, T.count || T.x.length, cand.length]) H.n(v);
+  H.s(JSON.stringify(T.origin || null)).s(JSON.stringify(T.area || null));
+  for (const k of ['x', 'z', 'h', 'r', 'b', 't']) { const a = T[k] || []; for (let i = 0; i < a.length; i += 7) H.n(a[i]); }
+  for (const c of cand) H.n(c[3]);  // the terrain heights under the trees
+  if (terr.h) for (let i = 0; i < terr.h.length; i += 13) H.n(terr.h[i]);  // and a sample of the whole grid (trunk positions read it nearby)
+  return H.out();
+}
+// the buildings as drawn (what the raster sees): count, index and a sample of the positions of every solid, its world matrix, the hidden lidar buildings
+// (order-free: the landmarks and shells arrive in a different order on every load)
+function ltSig(solids) {
+  const each = solids.map(m => {
+    m.updateWorldMatrix(true, false);
+    const p = m.geometry.attributes.position, a = p.array, ix = m.geometry.index, H = hasher();
+    let sum = 0;
+    for (let i = 0; i < a.length; i += 11) sum += a[i] * (1 + (i % 7));
+    H.n(p.count).n(ix ? ix.count : -1).n(sum);
+    for (const e of m.matrixWorld.elements) H.n(e);
+    return H.out();
+  }).sort();
+  return hasher().n(solids.length).s([...lidar.hidden].sort().join(',')).s(each.join(',')).out();
+}
+async function ltCacheGet(ver) {
+  const t0 = performance.now(), e = await dcache.get(ltCacheKey()).catch(() => null);
+  lt.ms.cacheRead = Math.round(performance.now() - t0);
+  if (!e || e.v !== ver || !(e.keep instanceof Float64Array) || !(e.mask instanceof Uint8Array) || e.keep.length !== e.n * LT_KF.length) { lt.cache = e ? 'outdated' : 'none'; return null; }
+  const keep = [];
+  for (let j = 0; j < e.n; j++) { const k = {}; LT_KF.forEach((f, q) => { k[f] = e.keep[j * LT_KF.length + q]; }); keep.push(k); }
+  return { keep, fit: e.fit, dropped: e.dropped, mask: e.mask, N: e.N, sig: e.sig };
+}
+async function ltCachePut(sig, keep, fit, dropped, mask, N) {
+  if (!lt.ver) return;
+  const flat = new Float64Array(keep.length * LT_KF.length);
+  keep.forEach((k, j) => LT_KF.forEach((f, q) => { flat[j * LT_KF.length + q] = k[f]; }));
+  const key = ltCacheKey();
+  await dcache.put(key, { v: lt.ver, sig, n: keep.length, keep: flat, fit, dropped, mask, N, t: Date.now() });
+  lt.cacheStored = (lt.cacheStored || 0) + 1;
+  if (campusMode) return;
+  const idx = ((await dcache.get('lt:index')) || []).filter(k => k !== key);
+  idx.push(key);
+  while (idx.length > LT_CACHE_KEEP) await dcache.del(idx.shift());
+  await dcache.put('lt:index', idx);
+}
 // raster the drawn buildings, fit every candidate, (re)build the chunk meshes and the ground mask
 async function ltFit() {
-  const t1 = performance.now(), R = await ltRaster(ltSolids(), [terr.x0, terr.x0 + (terr.nx - 1) * terr.sp, terr.z0, terr.z0 + (terr.nz - 1) * terr.sp]);
+  const t1 = performance.now(), solids = ltSolids(), settled = ltInputsSettled(), sig = settled ? ltSig(solids) : null;
+  const R = await ltRaster(solids, [terr.x0, terr.x0 + (terr.nx - 1) * terr.sp, terr.z0, terr.z0 + (terr.nz - 1) * terr.sp]);
   lt.ms.raster = Math.round(performance.now() - t1);
   const why = { wall: 0, noRoom: 0 }, keep = [], stat = { untouched: 0, shrunk: 0, moved: 0 };
   let ts = performance.now();
@@ -2796,7 +3033,17 @@ async function ltFit() {
     if (performance.now() - ts > 12) { await new Promise(r => setTimeout(r, 0)); ts = performance.now(); }
   }
   lt.ms.fit = Math.round(performance.now() - t1 - lt.ms.raster);
-  // replace the meshes
+  const fit = { ...stat, dropped: why.wall + why.noRoom, droppedWall: why.wall, droppedNoRoom: why.noRoom, rasterTriangles: R.triangles, solids: solids.length };
+  const dropped = { offTerrain: lt.offTerrain, inBuilding: why.wall, noRoom: why.noRoom };
+  await ltBuild(keep, fit, dropped);
+  lt.ms.build = Math.round(performance.now() - t1);
+  // ground mask: contact shade at the walls, soil under the crowns; kept with the fit when every building was in place for it
+  gmTrees(R, keep).then(mask => { if (mask && sig) ltCachePut(sig, keep, fit, dropped, mask, gm.size).catch(() => {}); });
+  shadowDirty();
+}
+// the fitted trees -> the chunk meshes (replacing the previous ones) and the fit statistics
+async function ltBuild(keep, fit, dropped) {
+  let ts = performance.now();
   for (const m of lt.meshes) { lt.group.remove(m); m.geometry.dispose(); }
   lt.meshes = [];
   const F = lt.forms, chunks = new Map(), key = (x, z) => Math.floor(x / LT_CHUNK_M) + ',' + Math.floor(z / LT_CHUNK_M);
@@ -2813,16 +3060,13 @@ async function ltFit() {
       tris[lod === 'trunk' || form === 'trunkX' ? 'trunk' : lod] += m.userData.tris;
       if (lod !== 'lo') m.visible = false;  // the LOD check before the first frame decides
     }
-    await new Promise(r => setTimeout(r, 0));
+    if (performance.now() - ts > 12) { await new Promise(r => setTimeout(r, 0)); ts = performance.now(); }
   }
   lt.keep = new Map(keep.map(k => [k.i, k]));
-  lt.fit = { ...stat, dropped: why.wall + why.noRoom, droppedWall: why.wall, droppedNoRoom: why.noRoom, rasterTriangles: R.triangles, solids: ltSolids().length };
+  lt.fit = fit;
   lt.fits++;
-  Object.assign(lt, { shown: keep.length, dropped: { offTerrain: lt.offTerrain, inBuilding: why.wall, noRoom: why.noRoom }, chunks: chunks.size,
+  Object.assign(lt, { shown: keep.length, dropped, chunks: chunks.size,
     triangles: Math.round(tris.x + tris.hi + tris.lo + tris.trunk), tris: Object.fromEntries(Object.entries(tris).map(([k, v]) => [k, Math.round(v)])) });
-  lt.ms.build = Math.round(performance.now() - t1);
-  gmTrees(R, keep);  // ground mask: contact shade at the walls, soil under the crowns
-  shadowDirty();
 }
 // a landmark or shell placed after the fit: fit again against everything drawn now (one at a time; a request during a fit queues one more)
 async function ltRefit() {
@@ -3514,7 +3758,7 @@ async function buildEdges() {
   let t0 = performance.now();
   for (const r of records) {
     if (!r.ext && r.cls !== 'wall' && r.cls !== 'column') continue;
-    const eg = new THREE.EdgesGeometry(r.mesh.geometry, 35), p = eg.attributes.position, arr = new Float32Array(p.count * 3);
+    const eg = edgesGeometry(r.mesh.geometry, 35), p = eg.attributes.position, arr = new Float32Array(p.count * 3);
     const dy = levelDy(r.floor);  // Look inside may already have moved the level: edges are kept in the unmoved frame
     for (let i = 0; i < p.count; i++) { tmp.fromBufferAttribute(p, i).applyMatrix4(r.mesh.matrixWorld); arr[3 * i] = tmp.x; arr[3 * i + 1] = tmp.y - dy; arr[3 * i + 2] = tmp.z; }
     eg.dispose();
@@ -4406,7 +4650,7 @@ function planLines(f) {  // outlines (doors, glazing, markers) and fine room bou
     if (r.floor !== f || r.ext) continue;
     const out = PLAN_OUTLINED.has(r.cls), slab = PLAN_SLAB.has(r.cls);
     if (!out && !slab) continue;
-    const eg = new THREE.EdgesGeometry(r.mesh.geometry, 35), p = eg.attributes.position;
+    const eg = edgesGeometry(r.mesh.geometry, 35), p = eg.attributes.position;
     let top = -Infinity;
     for (let i = 0; i < p.count; i++) top = Math.max(top, tmp.fromBufferAttribute(p, i).applyMatrix4(r.mesh.matrixWorld).y);
     for (let i = 0; i + 1 < p.count; i += 2) {
@@ -5979,7 +6223,7 @@ function settleHandoff() {
   if (!handoff || !handoff.el) { done(); return; }
   const check = () => {
     const tilesOk = !ctx.group.visible || (ctx.started && ctx.tilesLoaded + ctx.tilesFailed >= 0.92 * ctx.tilesTotal);
-    if ((tilesOk && nbShells.done && edgesReady && lidar.status !== 'loading' && lidar.status !== 'not started' && lt.status !== 'loading' && lt.status !== 'not started' && (lt.shellsCulled || lt.status !== 'loaded')) || performance.now() - t0 > 4000) { requestRender(); setTimeout(done, aoActive() ? 260 : 60); }
+    if ((tilesOk && nbShells.done && edgesReady && lidar.status !== 'loading' && lidar.status !== 'not started' && lt.status !== 'loading' && lt.status !== 'not started' && (lt.shellsCulled || lt.status !== 'loaded') && lmSettled()) || performance.now() - t0 > 4000) { requestRender(); setTimeout(done, aoActive() ? 260 : 60); }
     else setTimeout(check, 50);
   };
   check();
@@ -6333,12 +6577,12 @@ window.viewerState = {
   get shell() { return shellOn; },
   get context() { return { on: ctx.available && ctx.on, available: ctx.available, terrain: terr.available && terr.on, terrainAvailable: terr.available, terrainY0: terr.available ? terr.y0 : null, tilesLoaded: ctx.tilesLoaded, tilesTotal: ctx.tilesTotal, tilesFailed: ctx.tilesFailed, groundStyle: ctx.groundStyle, groundDrawn: drawing(), trees: ctx.trees || 0, neighbours: ctx.neighbours, autoOff: ctx.autoOff }; },
   get render() { return { ao: aoActive(), edges: rs.edges, shadows: rs.shadows, phone: isPhone, edgesReady }; },
-  get _debug() { return { lidar, lidarBuildingAt, lt, gm, gmU, llToScene, gltfScene: gltf.scene, scene, camera, planCam, controls, nbShells, renderer, ctx, imgU, terr, terrSurf, terrRaw, ground, THREE, sun, skyTex, get composer() { return composer; }, get gtao() { return gtao; }, requestRender }; },
+  get _debug() { return { lidar, lidarBuildingAt, lt, gm, gmU, llToScene, gltfScene: gltf.scene, scene, camera, planCam, controls, nbShells, renderer, ctx, imgU, terr, terrSurf, terrRaw, ground, THREE, sun, skyTex, edgesGeometry, get composer() { return composer; }, get gtao() { return gtao; }, requestRender }; },
   get readyAtMs() { return readyAtMs; },
   get construction() { return { on: cz.on, status: cz.status, source: cz.source, checkedAt: cz.checkedAt && cz.checkedAt.toISOString(), zones: cz.zones.length, lines: cz.lines.length, buildings: [...cz.buildings], tinted: cz.tinted, repainted: cz.repainted || 0, labels: cz.labels.length, labelsShown: cz.labels.filter(l => l.shown).length, req: cz.req, outlineSegments: cz.group.children[1] ? cz.group.children[1].geometry.attributes.position.count / 2 : 0, note: $('czNote').textContent }; },
   get roofs() { return lidar.roofStats || null; },
   get detail() { return { ground: ctx.groundData ? (ctx.groundData.detail ? 'campus-detail-ground' : ctx.groundData.kind || ctx.groundData.building || 'ground.json') : null,
-    trees: { status: lt.status, on: ltOn(), visible: lt.group.visible && ctx.group.visible, inFile: lt.inFile, shown: lt.shown, dropped: lt.dropped, chunks: lt.chunks, meshes: lt.meshes.length, triangles: lt.triangles, faded: lt.faded, lodHiddenTrunkMeshes: lt.lodHidden, lodNearMeshes: lt.lodNear, trianglesByLod: { ...lt.tris }, ms: { ...lt.ms }, atMs: lt.atMs },
+    trees: { status: lt.status, cache: lt.cache || null, on: ltOn(), visible: lt.group.visible && ctx.group.visible, inFile: lt.inFile, shown: lt.shown, dropped: lt.dropped, chunks: lt.chunks, meshes: lt.meshes.length, triangles: lt.triangles, faded: lt.faded, lodHiddenTrunkMeshes: lt.lodHidden, lodNearMeshes: lt.lodNear, trianglesByLod: { ...lt.tris }, ms: { ...lt.ms }, atMs: lt.atMs },
     landmarks: { status: lm.status, placed: lm.placed, list: lm.list.map(r => ({ slug: r.slug, status: r.status, triangles: r.triangles, dist: r.dist, feet: r.feet, baseY: r.baseY, topY: r.topY })), ms: { ...lm.ms }, atMs: lm.atMs },
     colours: lidar.colourSource, hiddenLidar: [...lidar.hidden], placeNames: { on: pn.on, items: pn.items.length, shown: pn.shown || 0 },
     settled: !['loading', 'not started'].includes(lt.status) && lmSettled() }; },
