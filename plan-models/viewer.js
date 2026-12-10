@@ -203,6 +203,7 @@ scene.add(fillLight);
 
 let composer = null, gtao = null, aoFailed = false;
 const noAO = [];  // translucent / helper objects that must not enter the AO normal-depth pass
+let aoExtra = null;  // (renderer, target): draws extra objects into the AO normal-depth target after the override pass (see getComposer)
 function getComposer() {
   if (composer) return composer;
   const w = Math.max(2, pane.clientWidth), hgt = Math.max(2, pane.clientHeight);
@@ -219,8 +220,12 @@ function getComposer() {
   const ov = gtao.overrideVisibility.bind(gtao);
   const rv = gtao.restoreVisibility.bind(gtao);
   let bgSaved = null;  // the sky background must not be drawn with the normal override material
-  gtao.overrideVisibility = () => { ov(); for (const o of noAO) o.visible = false; bgSaved = scene.background; scene.background = null; };
+  gtao.overrideVisibility = () => { ov(); for (const o of noAO) o.visible = false; if (aoExtra && aoExtra.hide) aoExtra.hide(); bgSaved = scene.background; scene.background = null; };
   gtao.restoreVisibility = () => { rv(); scene.background = bgSaved; };
+  // the normal / depth pass draws every mesh with one override material, which has no clipping planes: objects that are clipped per mesh
+  // (Look inside: the storey bands of the facade) are left out of it and drawn here afterwards, each with its own clipped normal material
+  const ro = gtao.renderOverride.bind(gtao);
+  gtao.renderOverride = (r, mat, rt, cc, ca) => { ro(r, mat, rt, cc, ca); if (mat === gtao.normalMaterial && aoExtra) aoExtra(r, rt); };
   composer.addPass(gtao);
   composer.addPass(new OutputPass());
   return composer;
@@ -247,7 +252,7 @@ const activeCam = () => plan.on ? planCam : camera;
 // "Look inside" (whole-building view: the levels are spread apart vertically, see the section further down). Same reason again: frame()
 // drives its animation, so the state is declared before the data has loaded. active = open or closing; on = open.
 const browse = { on: false, active: false, closing: false, level: null, spread: 0, shell: 1, touring: false, paused: false, tour: null,
-  saved: null, anim: null, resume: null, hold: 0, levels: null, frames: 0 };
+  saved: null, anim: null, resume: null, hold: 0, levels: null, frames: 0, lid: 0, lidDim: 0, bands: null, storeyH: 4 };
 // Entering a building from the campus view: after the camera has flown in, the view keeps narrowing very slowly (field of view only,
 // which on screen is an exact zoom about the centre) until the building page has drawn the same view; that page continues the same zoom on
 // the carried picture and in its own camera, so the hand-over never stands still. null when not running.
@@ -978,8 +983,27 @@ function setGroundStyle(style) {  // 'map' | 'photo': drop the old tiles and tex
 
 // ---- neighbouring buildings ----------------------------------------------------------------------------------
 const MASS_WALL = [0.69, 0.65, 0.59], MASS_ROOF = [0.47, 0.46, 0.44];  // sRGB; roofs a little darker and cooler than the walls
+// Look inside: neighbour masses close to the building sink to low plinths (whole buildings, by their distance to this building's
+// footprint), so the opened stack is not hidden behind them; far ones keep their height. k follows the calm-down of the surroundings.
+const massSink = { uSinkK: { value: 0 }, uSinkR: { value: new THREE.Vector2(28, 60) }, uSinkH: { value: 1.6 } };
+const massSinkVertex = sh => {
+  Object.assign(sh.uniforms, massSink);
+  sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aB;\nattribute float aD;\nuniform float uSinkK;\nuniform vec2 uSinkR;\nuniform float uSinkH;')
+    .replace('#include <begin_vertex>', '#include <begin_vertex>\n{ float sk = uSinkK * (1.0 - smoothstep(uSinkR.x, uSinkR.y, aD)); float hh = transformed.y - aB; transformed.y = aB + mix(hh, min(hh, uSinkH), sk); }');
+};
+let massNormalMat = null;  // the same sink in the AO normal / depth pass
+const rectDist = (x, z) => Math.hypot(Math.max(0, bbox0.min.x - x, x - bbox0.max.x), Math.max(0, bbox0.min.z - z, z - bbox0.max.z));
+function ringDist(ring) {  // distance from a footprint to this building's plan rectangle (edges sampled every 2 m; 0 if they overlap)
+  let d = Infinity;
+  for (let i = 0; i < ring.length; i++) {
+    const [x0, z0] = ring[i], [x1, z1] = ring[(i + 1) % ring.length], st = Math.max(1, Math.ceil(Math.hypot(x1 - x0, z1 - z0) / 2));
+    for (let j = 0; j < st; j++) d = Math.min(d, rectDist(x0 + (x1 - x0) * j / st, z0 + (z1 - z0) * j / st));
+  }
+  if (inRing((bbox0.min.x + bbox0.max.x) / 2, (bbox0.min.z + bbox0.max.z) / 2, ring)) d = 0;
+  return d;
+}
 function buildMasses() {
-  const geos = [], tmp = new THREE.Color(), edgeParts = [];
+  const geos = [], tmp = new THREE.Color(), edgeParts = [], edgeB = [], edgeD = [];
   for (const n of ctx.data.neighbours || []) {
     if (!n.ring || n.ring.length < 3 || nbShells.hides.has(n.id)) continue;  // drawn as a modelled shell instead (loadNeighbourShells)
     let baseY = groundY, hgt = Math.max(2, n.heightM);
@@ -994,11 +1018,14 @@ function buildMasses() {
     const g = new THREE.ExtrudeGeometry(new THREE.Shape(n.ring.map(p => new THREE.Vector2(p[0], -p[1]))), { depth: hgt, bevelEnabled: false });
     g.rotateX(-Math.PI / 2);
     g.translate(0, baseY, 0);
-    edgeParts.push(new THREE.EdgesGeometry(g, 30).attributes.position.array);
+    const ea = new THREE.EdgesGeometry(g, 30).attributes.position.array, dist = ringDist(n.ring);
+    edgeParts.push(ea); edgeB.push([ea.length / 3, baseY]); edgeD.push(dist);
     let hsh = 0; for (const ch of String(n.id)) hsh = (hsh * 31 + ch.charCodeAt(0)) >>> 0;
     const v = 1 + ((hsh % 9) - 4) * 0.012;  // faint per-building variation, still clearly secondary
     const pos = g.attributes.position, nrm = g.attributes.normal;
     const col = new Float32Array(pos.count * 3), hAttr = new Float32Array(pos.count), bands = hgt >= 6.5;
+    g.setAttribute('aB', new THREE.BufferAttribute(new Float32Array(pos.count).fill(baseY), 1));
+    g.setAttribute('aD', new THREE.BufferAttribute(new Float32Array(pos.count).fill(dist), 1));
     for (let i = 0; i < pos.count; i++) {
       const roof = nrm.getY(i) > 0.5, side = Math.abs(nrm.getY(i)) < 0.5, c = roof ? MASS_ROOF : MASS_WALL;
       tmp.setRGB(c[0] * v, c[1] * v, c[2] * v, THREE.SRGBColorSpace);  // vertex colours are linear: convert from sRGB
@@ -1015,12 +1042,13 @@ function buildMasses() {
   const merged = mergeGeometries(geos, false);
   const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.92, metalness: 0, envMapIntensity: 1.0 });
   mat.onBeforeCompile = sh => {  // faint horizontal window band per 3.5 m storey on the walls (hint only)
+    massSinkVertex(sh);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aH;\nvarying float vH;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvH = aH;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vH;')
       .replace('#include <color_fragment>', `#include <color_fragment>
   if (vH > 0.0) { float f = fract(vH / 3.5); float win = smoothstep(0.30, 0.36, f) - smoothstep(0.68, 0.74, f); diffuseColor.rgb *= 1.0 - 0.17 * win; }`);
   };
-  mat.customProgramCacheKey = () => 'mass-bands-v1';
+  mat.customProgramCacheKey = () => 'mass-bands-v2';
   const mesh = new THREE.Mesh(merged, mat);
   mesh.castShadow = true; mesh.receiveShadow = true; mesh.matrixAutoUpdate = false;
   mesh.userData.masses = true;
@@ -1028,7 +1056,12 @@ function buildMasses() {
   const eb = new Float32Array(edgeParts.reduce((a, p) => a + p.length, 0));
   let o = 0; for (const p of edgeParts) { eb.set(p, o); o += p.length; }
   const eg = new THREE.BufferGeometry(); eg.setAttribute('position', new THREE.BufferAttribute(eb, 3));
-  const el = new THREE.LineSegments(eg, new THREE.LineBasicMaterial({ color: 0x4b5563, transparent: true, opacity: 0.3, depthWrite: false }));
+  const nE = eb.length / 3, eB = new Float32Array(nE), eD = new Float32Array(nE);  // the edges sink with their masses (Look inside)
+  o = 0; edgeB.forEach(([cnt, y], i) => { eB.fill(y, o, o + cnt); eD.fill(edgeD[i], o, o + cnt); o += cnt; });
+  eg.setAttribute('aB', new THREE.BufferAttribute(eB, 1)); eg.setAttribute('aD', new THREE.BufferAttribute(eD, 1));
+  const elm = new THREE.LineBasicMaterial({ color: 0x4b5563, transparent: true, opacity: 0.3, depthWrite: false });
+  elm.onBeforeCompile = massSinkVertex; elm.customProgramCacheKey = () => 'mass-edges-sink-v1';
+  const el = new THREE.LineSegments(eg, elm);
   el.matrixAutoUpdate = false; el.frustumCulled = false;
   el.userData.masses = true;
   ctx.dyn.add(el);
@@ -1401,6 +1434,7 @@ function applyVisibility() {
   updateShadowCasters();
   if (routeGroup) for (const ln of routeGroup.children) ln.visible = routeGroup.userData.on && floorOn.get(ln.userData.floor) !== false;
   rebuildEdges();
+  if (browse.active && !edgesReady) browseApply(true);  // otherwise rebuildEdges does it (band visibility follows the level ticks)
   syncControls();
   shadowDirty();
 }
@@ -1498,8 +1532,9 @@ function rebuildEdges() {
   if (!edgesReady) return;
   const groups = new Map();
   for (const r of records) {
-    if (!r.edge || !r.mesh.visible) continue;
-    const k = (browse.active && r.ext ? 'x:' : '') + (r.floor ?? '_');  // look inside: shell edges apart, they fade with the shell
+    // look inside: the shell is drawn as storey bands (the shell meshes themselves are hidden); its edges are kept apart and fade out
+    if (!r.edge || !(r.mesh.visible || (browse.active && r.ext && bandShown(r)))) continue;
+    const k = (browse.active && r.ext ? 'x:' : '') + (r.floor ?? '_');
     if (!groups.has(k)) groups.set(k, []);
     groups.get(k).push(r.edge);
   }
@@ -1808,7 +1843,7 @@ function pickAt(cx, cy) {
   const pool = records.filter(x => x.mesh.visible).map(x => x.mesh);
   if (ctx.group.visible) nbShells.group.traverse(o => { if (o.isMesh) pool.push(o); });  // modelled neighbours only block the ray
   const hits = ray.intersectObjects(pool, false);
-  const hit = hits.find(hh => plan.on ? hh.point.y <= plan.cutY : (!sectionOn || hh.object.userData.neighbourShell || hh.point.y <= clipPlane.constant));
+  const hit = hits.find(hh => plan.on ? hh.point.y <= plan.cutY : browse.active ? !browseCutAway(hh) : (!sectionOn || hh.object.userData.neighbourShell || hh.point.y <= clipPlane.constant));
   const bid = hit && buildingOfHit(hit);
   if (bid) { selectBuilding(bid); return '@' + bid; }  // a modelled neighbour (or, in the campus view, any building): building card
   if (!hit) { clearSelection(); return null; }
@@ -2593,60 +2628,111 @@ $('phLevel').addEventListener('change', () => setPlanLevel($('phLevel').value));
 $('phExit').addEventListener('click', exitPlan);
 
 // ---- look inside (whole-building view) -----------------------------------------------------------------------------
-// The main way into a building: instead of walking one level at a time through empty plan-derived rooms, the exterior shell fades
-// out and the levels spread apart vertically (an exploded stack), so every level's rooms, walls, stairs and lifts are visible at once
-// from an oblique view. One level can be brought into focus (the levels above it lift further, the others are drawn paler), and a tour
+// The main way into a building: instead of walking one level at a time through empty plan-derived rooms, the building opens like a
+// sliced section model: every level is cut a little above its floor (walls and facade alike) and the levels move apart by a fraction
+// of a storey, so the whole building still reads as one. One level can be brought into focus (the levels above it lift out of the
+// picture, the others are drawn calmer), and a tour
 // steps through all levels with a slow orbit. The GLB already groups elements per level (one storey node per level, no transforms),
 // so a level moves by giving its storey node a vertical translation: no geometry is copied, picking follows the moved matrices, and
-// the per-level edge lines get the same translation. Materials are swapped for per-level copies (colour only, used to draw the other
-// levels paler) and put back on close. While the stack is open: sun shadows off (floating floors would shade each other), section cut
-// off, surroundings stay on. Plan and walk work on the closed building: the stack closes instantly and opens again when they end.
-const BROWSE = { openMs: 2100, closeMs: 1500, focusMs: 1150, resumeMs: 900, elevOverview: 0.58, elevFocus: 0.68, dimMix: 0.6, edgeOpacity: isPhone ? 0.12 : 0.2,
-  dimColor: new THREE.Color(0xe4e8ee), tourMoveMs: 1500, tourDwellMs: 2600, tourOrbit: 0.075, ghost: 0 };
+// the per-level edge lines get the same translation. Materials are swapped for per-level copies (model-like tones, darker cut wall
+// tops, used to draw the other levels calmer) and put back on close.
+// The exterior travels with the levels: while the stack is open the shell meshes are hidden and drawn instead as storey bands, extra
+// Mesh objects that share the shell's geometry (nothing is copied) and are cut by two horizontal clipping planes each: from the slab
+// under a level up to the top of its walls (the cut of a physical section model; the top of the walls is below the next slab, so the
+// facade between them is left out), the roof and everything above the top level's walls form a lid. Closed (offsets 0, cut at the next
+// slab) the bands add up to the whole shell, so the swap does not show. Bands are not pickable: clicks go through them to the rooms.
+// While the stack is open: sun shadows off (they would lag behind the moving levels), section cut off, surroundings stay on.
+// Plan and walk work on the closed building: the stack closes instantly and opens again when they end.
+const BROWSE = { openMs: 2100, closeMs: 1500, focusMs: 1150, resumeMs: 900, elevOverview: 0.7, elevFocus: 0.8, dimMix: 0.5, edgeOpacity: isPhone ? 0.05 : 0.07,
+  cutMin: 2.1, cutK: 0.55, dimColor: new THREE.Color(0xb9b6b0), tourMoveMs: 1500, tourDwellMs: 2600, tourOrbit: 0.075, ghost: 0, slabT: 0.2, slabVis: 0.12,
+  cap: new THREE.Color(0x77777a), bandCap: new THREE.Color(0x86868a), slab: new THREE.Color(0x8f8b85), bandDim: new THREE.Color(0xa09d98), bandDimMix: 0.5 };
 const easeIO = k => (k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2);
 function browseInit() {
   if (browse.levels) return;
   const L = new Map();
-  for (const f of floors) L.set(f, { f, movers: new Set(), box: new THREE.Box3(), rooms: 0, spaces: 0, stairs: 0, lifts: 0, off: 0, dim: 0, appOff: 0, appDim: 0, mats: new Map(), edgeMat: null, label: null, chip: null });
+  for (const f of floors) L.set(f, { f, movers: new Set(), box: new THREE.Box3(), rooms: 0, spaces: 0, stairs: 0, lifts: 0, off: 0, dim: 0, appOff: 0, appDim: 0, mats: new Map(), edgeMat: null, label: null, chip: null, wallTop: -Infinity });
   const storeyOf = o => {
     for (let n = o.parent; n && n !== gltf.scene; n = n.parent) { const nm = (n.userData && n.userData.name) || n.name; if (elements[nm] && elements[nm].class === 'storey') return n; }
     return null;
   };
+  const bb = new THREE.Box3();
   for (const r of records) {
     const lv = r.floor != null && L.get(r.floor);
     if (!lv) continue;
     lv.movers.add(storeyOf(r.mesh) || r.mesh);  // the storey node; a mesh outside any storey node moves on its own
     if (!r.ext) lv.box.expandByObject(r.mesh);
+    if (r.cls === 'wall') lv.wallTop = Math.max(lv.wallTop, bb.setFromObject(r.mesh).max.y);
   }
-  for (const lv of L.values()) {
+  // per level: slab underside, top of the walls (the cut), the empty height between the walls and the next slab
+  floors.forEach((f, i) => {
+    const lv = L.get(f), e = floorElev.get(f), nx = floors[i + 1] != null ? floorElev.get(floors[i + 1]) : null;
     lv.movers = [...lv.movers].map(o => ({ o, base: o.matrix.clone() }));
-    if (lv.box.isEmpty()) { const e = floorElev.get(lv.f); lv.box.set(new THREE.Vector3(bbox0.min.x, e, bbox0.min.z), new THREE.Vector3(bbox0.max.x, e + 3, bbox0.max.z)); }
-  }
+    if (lv.box.isEmpty()) lv.box.set(new THREE.Vector3(bbox0.min.x, e, bbox0.min.z), new THREE.Vector3(bbox0.max.x, e + 3, bbox0.max.z));
+    lv.e = e; lv.slabLo = e - BROWSE.slabT;
+    if (!Number.isFinite(lv.wallTop) || lv.wallTop <= e + 0.5) lv.wallTop = nx != null ? Math.max(e + 0.5, nx - BROWSE.slabT) : e + 3;
+    if (nx != null) lv.wallTop = Math.min(lv.wallTop, nx - BROWSE.slabT);
+    lv.h = nx != null ? nx - e : lv.wallTop - e + BROWSE.slabT;
+    // the section cut: walls (and the facade band) end here while the stack is open; tall walls are cut lower, as in a section model
+    lv.cut = e + Math.min(lv.wallTop - e, Math.max(BROWSE.cutMin, BROWSE.cutK * lv.h));
+    lv.hiClosed = nx != null ? nx - BROWSE.slabT : lv.wallTop;  // closed: nothing is cut (the walls end below the next slab)
+    lv.void = nx != null ? Math.max(0, nx - BROWSE.slabT - lv.cut) : 0;
+    lv.cutPlane = new THREE.Plane(new THREE.Vector3(0, -1, 0), lv.hiClosed);
+    lv.nmat = new THREE.MeshNormalMaterial({ side: THREE.DoubleSide, clippingPlanes: [lv.cutPlane] }); lv.nmat.blending = THREE.NoBlending;
+    lv.recs = records.filter(r => !r.ext && r.floor === f);
+  });
+  const hs = floors.map(f => L.get(f).h).sort((a, b) => a - b);
+  browse.storeyH = hs[Math.floor(hs.length / 2)] || 4;
   for (const el of Object.values(elements)) {
     const lv = el.floor != null && L.get(el.floor);
     if (!lv) continue;
     if (el.class === 'room') lv.rooms++; else if (el.class === 'space') lv.spaces++; else if (el.class === 'stair') lv.stairs++; else if (el.class === 'elevator') lv.lifts++;
   }
   browse.levels = L;
-  browse.ghosts = new Map();
   browseBuildUi();
+}
+function browseCutAway(hit) {  // a ray hit on the part of an interior element above its level's section cut (not drawn)
+  const r = hit.object.userData.neighbourShell ? null : records.find(x => x.mesh === hit.object), lv = r && r.floor != null && browse.levels && browse.levels.get(r.floor);
+  return !!lv && hit.point.y > lv.cutPlane.constant + 1e-3;
 }
 function levelDy(f) {  // vertical offset currently applied to a level's storey node (0 when the stack is closed)
   const lv = browse.levels && f != null && browse.levels.get(f), m = lv && lv.movers[0];
   return m ? m.o.matrix.elements[13] - m.base.elements[13] : 0;
 }
-function browseVisible(r) {  // look inside: every level (unless unticked), every interior class (markers too), the shell only while it fades
+function browseVisible(r) {  // look inside: every level (unless unticked), every interior class (markers too); the shell is drawn as bands
   if ((r.floor != null && floorOn.get(r.floor) === false) || classOn.get(r.cls) === false) return false;
-  return !r.ext || browse.shell > 0.004;
+  return !r.ext;
 }
-function levelMat(lv, m) {
-  let c = lv.mats.get(m);
-  if (!c) { c = m.clone(); c.clippingPlanes = sectionPlanes; c.userData = { base: m.color ? m.color.clone() : new THREE.Color(1, 1, 1) }; lv.mats.set(m, c); }
-  return c;
+const bandShown = r => classOn.get(r.cls) !== false;  // a band of a shell element: shown with its class (its level's tick is checked per band)
+// Look inside palette: a physical model's tones instead of the white plan colours. Floors by room type when the sidecar gives one
+// (offices warm, labs green-grey, teaching blue-grey, service grey), circulation lighter so corridors read; walls a light warm grey
+// with dark cut tops; columns a little darker.
+const BPAL = { wall: [0xc4beb3, true], 'door-header': [0xc4beb3, true], column: [0xa29d95, true], circulation: [0xf0e8d4], space: [0xb7b2a8], room: [0xd4c6ab] };
+function roomTone(r) {
+  if (r.cls !== 'room') return null;
+  const t = String(elements[r.id].type || '').toUpperCase();
+  if (!t) return null;
+  if (/LAB|RESEARCH|RSCH|SHOP/.test(t) && !/OFF\b/.test(t)) return 0xa9bc9e;
+  if (/OFF|SCHOLAR/.test(t)) return 0xd8bf94;
+  if (/CLASS|CONFERENCE|STUDY|SEMINAR|LECTURE/.test(t)) return 0xa9b9c9;
+  if (/STOR|SVC|SRV|REST|CUSTOD|STACK|MECH|ELEC|JANIT/.test(t)) return 0xbdb8ae;
+  return null;
 }
-function ghostMat(m) {
-  let c = browse.ghosts.get(m);
-  if (!c) { c = m.clone(); c.clippingPlanes = sectionPlanes; if (!m.transparent) c.depthWrite = true; c.userData = { baseOpacity: m.opacity ?? 1, wasTransparent: !!m.transparent }; browse.ghosts.set(m, c); }
+const wallCapCompile = sh => {  // cut wall tops: faces pointing up take the dark section tone (unlit), like the cut of a physical model
+  sh.uniforms.uCap = { value: BROWSE.cap };
+  sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uCap;')
+    .replace('#include <opaque_fragment>', 'outgoingLight = gl_FrontFacing ? mix(outgoingLight, uCap, smoothstep(0.55, 0.85, inverseTransformDirection(normal, viewMatrix).y)) : uCap;\n#include <opaque_fragment>');
+};
+function levelMat(lv, m, r) {
+  const tone = r ? roomTone(r) : null, key = tone != null ? m.uuid + '|' + tone : m;
+  let c = lv.mats.get(key);
+  if (!c) {
+    const pal = BPAL[m.name];
+    c = m.clone(); c.clippingPlanes = [lv.cutPlane];  // the section cut of this level (the section slider is off while the stack is open)
+    c.envMapIntensity = 0.3;  // the outdoor sky environment would turn every floor blue-white; sun and hemisphere still light them
+    c.userData = { base: new THREE.Color(tone ?? (pal ? pal[0] : null) ?? (m.color ? m.color.getHex() : 0xffffff)) };
+    if (pal && pal[1]) c.onBeforeCompile = wallCapCompile;
+    lv.mats.set(key, c);
+  }
   return c;
 }
 // surroundings stay, but calm: modelled neighbours are drawn as pale massing (their dark glass and roofs read like part of the stack
@@ -2687,39 +2773,174 @@ function calmSurroundings(k) {  // k: 0 = as usual, 1 = fully calm (true / false
     if (o.isMesh) { o.material.emissive.setHex(0x8a8c90).multiplyScalar(k); o.material.emissiveIntensity = 1 - 0.5 * k; }
     else if (o.material) o.material.opacity = 0.3 - 0.16 * k;
   }
+  massSink.uSinkK.value = k;
   requestRender();
 }
 function browseSwapIn() {
   for (const r of records) {
     const lv = r.floor != null ? browse.levels.get(r.floor) : null;
-    if (!r.ext && !lv) continue;
+    if (r.ext || !lv) continue;
     r.bmat = r.mesh.material;
-    const sw = r.ext ? ghostMat : m => levelMat(lv, m);
+    const sw = m => levelMat(lv, m, r);
     r.mesh.material = Array.isArray(r.bmat) ? r.bmat.map(sw) : sw(r.bmat);
   }
 }
 function browseSwapOut() {
   for (const r of records) if (r.bmat) { r.mesh.material = r.bmat; r.bmat = null; }
 }
+// Storey bands of the shell (see the section comment). One slot per level plus the lid; each slot has its two clipping planes, a
+// material copy per shell material (colour for the calmer look of unfocused levels, the planes, the cut / slab-edge shading) and a
+// clipped normal material for the AO pass. Built on open, disposed on close.
+const bandCompile = sh => {
+  sh.uniforms.uCap = { value: BROWSE.bandCap }; sh.uniforms.uSlabCol = { value: BROWSE.slab }; sh.uniforms.uSlabTop = sh.slabTop;
+  sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying float vBandY;')
+    .replace('#include <project_vertex>', '#include <project_vertex>\nvBandY = (modelMatrix * vec4(transformed, 1.0)).y;');
+  // the strip just above the slab underside is the slab edge (concrete tone); faces seen from behind through the cut are the cut itself
+  sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uCap;\nuniform vec3 uSlabCol;\nuniform float uSlabTop;\nvarying float vBandY;')
+    .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, uSlabCol, step(vBandY, uSlabTop));')
+    .replace('#include <opaque_fragment>', 'if (!gl_FrontFacing) outgoingLight = uCap;\n#include <opaque_fragment>');
+};
+function bandsBuild() {
+  const L = browse.levels, n = floors.length, BIG = 1e5;
+  const root = new THREE.Group();
+  root.name = 'browse-bands'; root.matrixAutoUpdate = false;
+  const slots = floors.map((f, i) => {
+    const lv = L.get(f), nx = i < n - 1 ? L.get(floors[i + 1]) : null;
+    return { f, lv, lo: i === 0 ? -BIG : lv.slabLo, hiClosed: lv.hiClosed, hiOpen: lv.cut, slabTop: lv.e - BROWSE.slabT + BROWSE.slabVis };
+  });
+  const top = L.get(floors[n - 1]);
+  slots.push({ f: null, lv: null, lid: true, lo: top.cut, hiClosed: BIG, hiOpen: BIG, slabTop: -BIG });
+  const box = new THREE.Box3();
+  for (const s of slots) {
+    s.planes = [new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), new THREE.Plane(new THREE.Vector3(0, -1, 0), 0)];
+    s.uSlab = { value: 0 }; s.mats = new Map(); s.meshes = []; s.appOff = null; s.appDim = -1;
+    s.nmat = new THREE.MeshNormalMaterial({ side: THREE.DoubleSide, clippingPlanes: s.planes });
+    s.nmat.blending = THREE.NoBlending;
+  }
+  const matFor = (s, m) => {
+    let c = s.mats.get(m);
+    if (!c) {
+      c = m.clone(); c.clippingPlanes = s.planes; c.clipShadows = true; c.side = THREE.DoubleSide;
+      c.userData = { base: m.color ? m.color.clone() : new THREE.Color(1, 1, 1) };
+      c.onBeforeCompile = sh => { sh.slabTop = s.uSlab; bandCompile(sh); };
+      s.mats.set(m, c);
+    }
+    return c;
+  };
+  for (const r of records) {
+    if (!r.ext) continue;
+    const base = r.mesh.matrixWorld.clone();  // the stack is closed when this runs: storey nodes are at their original matrices
+    if (!r.mesh.geometry.boundingBox) r.mesh.geometry.computeBoundingBox();
+    box.copy(r.mesh.geometry.boundingBox).applyMatrix4(base);
+    for (const s of slots) {
+      if (box.max.y <= s.lo + 1e-3 || box.min.y >= s.hiClosed - 1e-3) continue;
+      const m = new THREE.Mesh(r.mesh.geometry, Array.isArray(r.mesh.material) ? r.mesh.material.map(x => matFor(s, x)) : matFor(s, r.mesh.material));
+      m.matrixAutoUpdate = false; m.matrix.copy(base); m.matrixWorld.copy(base);
+      m.receiveShadow = true; m.castShadow = true;
+      m.userData = { base, rec: r, slot: s };
+      s.meshes.push(m); root.add(m);
+    }
+  }
+  browse.bands = { root, slots };
+  scene.add(root);
+  noAO.push(root);
+  // the bands (and the sunk neighbour masses) into the AO normal / depth target, each with its own clipped / sunk normal material
+  let massAO = null;
+  aoExtra = (rr, rt) => {
+    if (!root.parent) return;
+    const ac = rr.autoClear;
+    rr.autoClear = false; rr.setRenderTarget(rt);
+    const keep = [];
+    for (const s of slots) for (const m of s.meshes) { keep.push(m.material); m.material = s.nmat; }
+    root.visible = true;
+    rr.render(root, camera);
+    root.visible = false;  // restored with the rest of the scene by restoreVisibility
+    let i = 0;
+    for (const s of slots) for (const m of s.meshes) m.material = keep[i++];
+    for (const lv of L.values()) {  // the levels, cut at their section (the override pass would draw the walls whole)
+      if (!lv.aoHidden) continue;
+      const km = lv.recs.map(r => r.mesh.material);
+      for (const r of lv.recs) r.mesh.material = lv.nmat;
+      for (const m of lv.movers) { m.o.visible = true; rr.render(m.o, camera); m.o.visible = false; }
+      lv.recs.forEach((r, j) => { r.mesh.material = km[j]; });
+      lv.aoHidden = false;
+    }
+    if (massAO) {
+      if (!massNormalMat) { massNormalMat = new THREE.MeshNormalMaterial(); massNormalMat.blending = THREE.NoBlending; massNormalMat.onBeforeCompile = massSinkVertex; }
+      const km = massAO.material; massAO.material = massNormalMat; massAO.visible = true;
+      rr.render(massAO, camera);
+      massAO.material = km; massAO.visible = false; massAO = null;
+    }
+    rr.autoClear = ac;
+  };
+  aoExtra.hide = () => {
+    for (const lv of L.values()) { lv.aoHidden = lv.movers.some(m => m.o.visible); for (const m of lv.movers) m.o.visible = false; }
+    massAO = null; for (const o of ctx.dyn.children) if (o.isMesh && o.userData.masses && o.visible) { o.visible = false; massAO = o; } };
+}
+function bandsDispose() {
+  const B = browse.bands;
+  if (!B) return;
+  scene.remove(B.root);
+  const i = noAO.indexOf(B.root); if (i >= 0) noAO.splice(i, 1);
+  for (const s of B.slots) { for (const c of s.mats.values()) c.dispose(); s.nmat.dispose(); }
+  B.root.clear();
+  aoExtra = null; browse.bands = null;
+}
 // level offsets (metres up) and paleness for the open stack. focus: a level id, or null for the whole building
+// The gap (top of one level's walls to the underside of the next slab) is a fraction of the typical storey height: one building gently
+// opened, not floating trays. Fewer levels open a little wider; a narrow (portrait) pane has room for a taller stack. The empty height
+// a level already has above its walls counts towards its gap.
+function browseGap() {
+  const n = floors.length, k = n <= 3 ? 0.85 : n <= 5 ? 0.72 : n <= 7 ? 0.62 : 0.52;
+  return browse.storeyH * k * ((camera.aspect || 1.4) < 0.8 ? 1.2 : 1);
+}
 function browseLayout(focus) {
-  const n = floors.length, span = Math.max(size.x, size.z), L = browse.levels;
+  const n = floors.length, L = browse.levels, G0 = n > 1 ? browseGap() : 0;
   const e0 = floorElev.get(floors[0]), lift0 = e0 < -1 ? -e0 : 0;  // a basement comes up to ground level, so it is not hidden in the ground
-  const sumH = floorElev.get(floors[n - 1]) - e0;
-  const tall = span * Math.min(1.8, Math.max(0.8, 1.4 / (camera.aspect || 1.4)));  // overview height of the whole stack: taller on a narrow (portrait) pane
-  const g = n > 1 ? Math.min(0.3 * span, Math.max(4, (tall - sumH) / (n - 1))) : 0;
   const k = focus == null ? -1 : floors.indexOf(focus);
-  let gs = g, G = 0;
-  if (k >= 0) {  // focus: the others close up a little, and the levels above lift clear of the line of sight into the focused level
-    gs = Math.min(g, Math.max(2.5, 0.07 * span));
-    const d = browseDir(BROWSE.elevFocus), b = L.get(focus).box, hz = Math.hypot(d.x, d.z) || 1;
+  let G = 0;
+  if (k >= 0) {  // focus: the levels above (and the roof) lift clear of the line of sight into the focused level; the rest stays compact
+    const d = browseDir(BROWSE.elevFocus), lv = L.get(focus), b = lv.box, hz = Math.hypot(d.x, d.z) || 1;
     const depth = Math.abs(d.x / hz) * (b.max.x - b.min.x) + Math.abs(d.z / hz) * (b.max.z - b.min.z);
-    const storeyH = k < n - 1 ? floorElev.get(floors[k + 1]) - floorElev.get(focus) : 4;
-    G = Math.max(0, 0.8 * depth * Math.tan(BROWSE.elevFocus) - storeyH - gs);
+    G = Math.max(0, 0.8 * depth * Math.tan(BROWSE.elevFocus) - (lv.cut - lv.e) - lv.void - G0);
   }
   const off = new Map(), dim = new Map();
-  floors.forEach((f, i) => { off.set(f, lift0 + i * gs + (k >= 0 && i > k ? G : 0)); dim.set(f, k >= 0 && i !== k ? 1 : 0); });
-  return { off, dim };
+  let acc = lift0;
+  floors.forEach((f, i) => {
+    off.set(f, acc + (k >= 0 && i > k ? G : 0)); dim.set(f, k >= 0 && i !== k ? 1 : 0);
+    acc += Math.max(0, G0 - L.get(f).void);
+  });
+  const top = floors[n - 1];
+  const lay = { off, dim, lid: off.get(top) + G0 + (k >= 0 ? (k === n - 1 ? G : 0) : 0), lidDim: k >= 0 ? 1 : 0 };
+  if (k >= 0) {  // the levels above and the roof go on up until they are out of the picture (a floating building over the focused level reads badly)
+    const p = browsePose(focus, lay);
+    _fc.fov = p.fov; _fc.aspect = camera.aspect || 1.4; _fc.near = 0.5; _fc.far = 6000; _fc.updateProjectionMatrix();
+    _fc.position.copy(p.eye); _fc.lookAt(p.target); _fc.updateMatrixWorld(); _fc.matrixWorldInverse.copy(_fc.matrixWorld).invert();
+    const y0 = k < n - 1 ? L.get(floors[k + 1]).slabLo + off.get(floors[k + 1]) : L.get(top).cut + lay.lid;
+    const clear = dy => {
+      for (const x of [bbox0.min.x, bbox0.max.x]) for (const z of [bbox0.min.z, bbox0.max.z]) {
+        _fv.set(x, y0 + dy, z);
+        if (_fv.clone().applyMatrix4(_fc.matrixWorldInverse).z > -0.5) continue;  // behind the camera
+        if (_fv.project(_fc).y < 1.04) return false;
+      }
+      return true;
+    };
+    let lo = 0, hi = 2;
+    while (!clear(hi) && hi < 600) hi *= 2;
+    for (let i = 0; i < 14; i++) { const mid = (lo + hi) / 2; if (clear(mid)) hi = mid; else lo = mid; }
+    if (clear(0)) hi = 0;
+    floors.forEach((f, i) => { if (i > k) off.set(f, off.get(f) + hi); });
+    lay.lid += hi;
+  }
+  return lay;
+}
+function browseGaps(lay) {  // metres between the top of each level's walls and the next slab (or the roof), for checks
+  const L = browse.levels, o = {};
+  floors.forEach((f, i) => {
+    const lv = L.get(f), nx = floors[i + 1];
+    o[f] = +(nx != null ? L.get(nx).slabLo + lay.off.get(nx) - lv.cut - lay.off.get(f) : lay.lid - lay.off.get(f)).toFixed(2);
+  });
+  return o;
 }
 function browseDir(elev) {  // view direction from the target: the current compass direction of the camera at the given elevation
   const d = camera.position.clone().sub(controls.target);
@@ -2736,6 +2957,10 @@ function browsePose(focus, lay) {
   };
   if (focus != null) add(focus); else for (const f of floors) if (floorOn.get(f) !== false) add(f);
   if (!pts.length) for (const f of floors) add(f);
+  if (focus == null && lay.lid != null) {  // the whole stack with its facade bands and the lifted roof
+    const y0 = L.get(floors[0]).slabLo + lay.off.get(floors[0]), y1 = Math.max(bbox0.max.y - L.get(floors[floors.length - 1]).wallTop, 0) + L.get(floors[floors.length - 1]).wallTop + lay.lid;
+    for (const x of [bbox0.min.x, bbox0.max.x]) for (const y of [Math.max(y0, bbox0.min.y), y1]) for (const z of [bbox0.min.z, bbox0.max.z]) pts.push(new THREE.Vector3(x, y, z));
+  }
   const bb = new THREE.Box3().setFromPoints(pts), c = bb.getCenter(new THREE.Vector3());
   if (focus != null) c.y = floorElev.get(focus) + lay.off.get(focus) + 1;
   const dir = browseDir(focus == null ? BROWSE.elevOverview : BROWSE.elevFocus), fov = 45;
@@ -2744,7 +2969,7 @@ function browsePose(focus, lay) {
   let barPx = 0, atTop = false;
   if (hud && !hud.hidden && ph > 0) { const r = hud.getBoundingClientRect(), pr = pane.getBoundingClientRect(); atTop = r.top - pr.top < ph / 2; barPx = Math.min(r.height + 12, ph * 0.35); }
   const fh = ph > 0 ? (ph - barPx) / ph : 1, fovFit = 2 * Math.atan(Math.tan(fov * Math.PI / 360) * fh) * 180 / Math.PI;
-  const eye = fitEye(dir, fovFit, pw > 0 && ph > barPx ? pw / (ph - barPx) : camera.aspect, focus == null ? 0.9 : 0.86, pts, c);
+  const eye = fitEye(dir, fovFit, pw > 0 && ph > barPx ? pw / (ph - barPx) : camera.aspect, focus == null ? 0.95 : 0.9, pts, c);
   if (barPx) {
     const dist = eye.distanceTo(c), wy = (atTop ? -1 : 1) * barPx / ph * dist * Math.tan(fov * Math.PI / 360);
     const fwd = c.clone().sub(eye).normalize(), right = fwd.clone().cross(new THREE.Vector3(0, 1, 0)).normalize(), up = right.clone().cross(fwd);
@@ -2754,7 +2979,7 @@ function browsePose(focus, lay) {
 }
 function browseAnimate(to, ms, done) {
   const L = browse.levels;
-  const from = { off: new Map([...L].map(([f, lv]) => [f, lv.off])), dim: new Map([...L].map(([f, lv]) => [f, lv.dim])), shell: browse.shell, spread: browse.spread };
+  const from = { off: new Map([...L].map(([f, lv]) => [f, lv.off])), dim: new Map([...L].map(([f, lv]) => [f, lv.dim])), shell: browse.shell, spread: browse.spread, lid: browse.lid, lidDim: browse.lidDim };
   browse.anim = { t0: performance.now(), ms: Math.max(0, ms || 0), from, to, done };
   if (!ms) browseTick(performance.now());
   schedule();
@@ -2767,6 +2992,8 @@ function browseTick() {
     for (const [f, lv] of browse.levels) { lv.off = lerp(a.from.off.get(f), a.to.off.get(f)); lv.dim = lerp(a.from.dim.get(f), a.to.dim.get(f)); }
     if (a.to.shell != null) browse.shell = lerp(a.from.shell, a.to.shell);
     if (a.to.spread != null) browse.spread = lerp(a.from.spread, a.to.spread);
+    if (a.to.lid != null) browse.lid = lerp(a.from.lid, a.to.lid);
+    if (a.to.lidDim != null) browse.lidDim = lerp(a.from.lidDim, a.to.lidDim);
     browseApply();
     if (k >= 1) { browse.anim = null; if (a.done) a.done(); } else busy = true;
   }
@@ -2778,6 +3005,7 @@ function browseApply(force) {
   const L = browse.levels;
   if (!L) return;
   for (const [f, lv] of L) {
+    lv.cutPlane.constant = lv.hiClosed + (lv.cut - lv.hiClosed) * browse.spread + lv.off;
     if (force || lv.appOff !== lv.off) {
       _bT.makeTranslation(0, lv.off, 0);
       for (const m of lv.movers) { m.o.matrix.multiplyMatrices(_bT, m.base); m.o.updateMatrixWorld(true); }
@@ -2786,7 +3014,7 @@ function browseApply(force) {
     }
     const ln = edgeLines.get(f);
     if (ln) {
-      if (!lv.edgeMat) { lv.edgeMat = edgeMat.clone(); lv.edgeMat.clippingPlanes = sectionPlanes; }  // fainter than usual (see browseApply): seen from further away, dense wall edges read as hatching
+      if (!lv.edgeMat) { lv.edgeMat = edgeMat.clone(); lv.edgeMat.clippingPlanes = [lv.cutPlane]; }  // fainter than usual (see browseApply): seen from further away, dense wall edges read as hatching
       ln.material = lv.edgeMat;
       ln.matrix.makeTranslation(0, lv.off, 0); ln.updateMatrixWorld(true);
     }
@@ -2798,28 +3026,41 @@ function browseApply(force) {
       lv.appDim = lv.dim;
     }
   }
-  // shell fade: the ghost copies keep writing depth even when transparent (without it, shell pieces and the interior draw over each
-  // other in arbitrary order and the roof looks gone at full opacity); glass that was see-through already keeps its own settings
-  const sh = browse.shell, OP = 0.85, solid = sh >= OP;
-  // while solid the ghosts are drawn opaque, so they stay in the AO pass like the real shell; AO blends to zero exactly where they
-  // turn transparent (and leave that pass), so neither switch shows as a jump
-  if (browse.ghostSolid !== solid) {
-    browse.ghostSolid = solid;
-    for (const g of browse.ghosts.values()) if (!g.userData.wasTransparent) { g.transparent = !solid; g.needsUpdate = true; }
+  // storey bands: planes (the cut comes down from the next slab to the top of the walls as the stack opens), position, calmer colour
+  const B = browse.bands;
+  if (B) {
+    B.root.visible = true;
+    for (const s of B.slots) {
+      const off = s.lid ? browse.lid : s.lv.off, dm = s.lid ? browse.lidDim : s.lv.dim;
+      s.planes[0].constant = -(s.lo + off);
+      s.planes[1].constant = s.hiClosed + (s.hiOpen - s.hiClosed) * browse.spread + off;
+      s.uSlab.value = s.slabTop + off;
+      if (force || s.appOff !== off) {
+        _bT.makeTranslation(0, off, 0);
+        for (const m of s.meshes) { m.matrix.multiplyMatrices(_bT, m.userData.base); m.matrixWorld.copy(m.matrix); }
+        s.appOff = off;
+      }
+      if (force) { const on = s.lid || floorOn.get(s.f) !== false; for (const m of s.meshes) m.visible = on && bandShown(m.userData.rec); }
+      if (force || s.appDim !== dm) {
+        for (const c of s.mats.values()) if (c.color) c.color.copy(c.userData.base).lerp(BROWSE.bandDim, dm * BROWSE.bandDimMix);
+        s.appDim = dm;
+      }
+    }
   }
-  for (const g of browse.ghosts.values()) g.opacity = g.userData.baseOpacity * (solid ? 1 : sh / OP);
-  if (gtao) gtao.blendIntensity = solid ? (sh - OP) / (1 - OP) : (OP - sh) / OP;
+  // surroundings calm down and sun shadows fade out over the first part of the opening (and back on close)
+  const sh = browse.shell, OP = 0.85, solid = sh >= OP;
+  if (gtao) gtao.blendIntensity = 1;
   const ck = 1 - sh;
   if (Math.abs(ck - calmK) > 1e-4 || force) calmSurroundings(ck);
-  for (const [f, lv] of L) if (lv.edgeMat) lv.edgeMat.opacity = BROWSE.edgeOpacity * (1 - 0.6 * lv.dim) * Math.min(1, ck / (1 - OP));
-  // sun shadows fade out with the solid shell (the open stack has none: levels move, the map would need a redraw every frame).
+  for (const [f, lv] of L) if (lv.edgeMat) lv.edgeMat.opacity = BROWSE.edgeOpacity * (1 - 0.5 * lv.dim) * Math.min(1, ck / (1 - OP));
+  // sun shadows fade out at the start (the open stack has none: levels move, the map would need a redraw every frame).
   // castShadow itself is left alone: toggling it recompiles every material (a visible hitch mid-animation)
   sun.shadow.intensity = solid ? (sh - OP) / (1 - OP) : 0;
   if (solid && sun.castShadow && browse.anim) shadowDirty();
-  const extOn = browse.shell > 0.004;
-  if (browse.extOn !== extOn) { browse.extOn = extOn; for (const r of records) if (r.ext) r.mesh.visible = browseVisible(r); }
-  shellEdgeMat.opacity = edgeMat.opacity * (solid ? 1 : sh / OP);
-  for (const [k, ln] of edgeLines) if (typeof k === 'string' && k.startsWith('x:')) { ln.material = shellEdgeMat; ln.visible = rs.edges && extOn && groupHasMeshes(ln); }
+  // the shell's own edge lines (drawn at their element's level) fade out early, while the bands are still nearly in place
+  const ek = Math.max(0, Math.min(1, (sh - 0.55) / 0.45));
+  shellEdgeMat.opacity = edgeMat.opacity * ek;
+  for (const [k, ln] of edgeLines) if (typeof k === 'string' && k.startsWith('x:')) { ln.material = shellEdgeMat; ln.visible = rs.edges && ek > 0.004 && groupHasMeshes(ln); }
   if (hlBox && selectedId && elementMeshes.has(selectedId)) { hlBox.box.makeEmpty(); for (const m of elementMeshes.get(selectedId)) hlBox.box.expandByObject(m); }
 }
 function browseResetPlaced() {  // exact original matrices (no float residue from the last animation step)
@@ -2851,18 +3092,20 @@ function enterBrowse(opts = {}) {
   for (const g of floors) floorOn.set(g, true);
   if ($('sectionOn').checked) { $('sectionOn').checked = false; setSection(); }
   $('sectionOn').disabled = true; $('sectionY').disabled = true; if (shellBox) shellBox.disabled = true;
-  browse.on = true; browse.active = true; browse.closing = false; browse.camTaken = false; browse.shell = 1; browse.spread = 0; browse.extOn = null;
+  browse.on = true; browse.active = true; browse.closing = false; browse.camTaken = false; browse.shell = 1; browse.spread = 0; browse.lid = 0; browse.lidDim = 0;
   for (const lv of browse.levels.values()) { lv.off = lv.dim = 0; lv.appOff = lv.appDim = -1; }
-  browse.ghostSolid = null;
   browseSwapIn();
+  bandsBuild();
   document.body.classList.add('browsing'); document.body.classList.remove('panel-open', 'browse-closing');
   $('browseHud').hidden = false; $('browseRail').hidden = false; $('browseLabels').hidden = false;
-  applyVisibility();  // all levels, stairs / lifts, surroundings; edges without the shell (offsets follow in rebuildEdges)
+  applyVisibility();  // all levels, stairs / lifts, surroundings; the shell as bands; edges (offsets follow in rebuildEdges)
+  browseApply(true);
   const lvl = opts.level == null || opts.level === true ? null : normLevel(opts.level);
   browse.level = lvl;
   const lay = browseLayout(lvl), ms = opts.instant ? 0 : (opts.ms ?? BROWSE.openMs);
   const pose = browsePose(lvl, lay);
   browseAnimate({ ...lay, shell: BROWSE.ghost, spread: 1 }, ms, () => { applyVisibility(); syncBrowseUi(); });
+  browse.gaps = browseGaps(lay);
   if (ms) flyTo(pose.eye, pose.target, pose.fov, ms); else setCamPose(pose);
   syncBrowseUi();
   return { level: lvl, ms };
@@ -2877,9 +3120,7 @@ function exitBrowse(opts = {}) {
   document.body.classList.add('browse-closing');  // bar, level list and labels fade at once; the stack closes under them
   const ms = opts.ms ?? BROWSE.closeMs, zero = new Map(floors.map(f => [f, 0]));
   browse.anim = null;
-  for (const r of records) if (r.ext) r.mesh.visible = false;  // the shell fades back in from fully transparent
-  browse.extOn = null;
-  browseAnimate({ off: zero, dim: zero, shell: 1, spread: 0 }, ms, () => { browseFinish(browse.camTaken); if (opts.then) opts.then(); });
+  browseAnimate({ off: zero, dim: zero, shell: 1, spread: 0, lid: 0, lidDim: 0 }, ms, () => { browseFinish(browse.camTaken); if (opts.then) opts.then(); });
   const s = browse.saved;
   flyTo(s.pos, s.target, s.fov, ms);
   syncBrowseUi();
@@ -2891,6 +3132,7 @@ function browseFinish(keepCamera) {
   clearSelection();
   browseResetPlaced();
   browseSwapOut();
+  bandsDispose();
   calmSurroundings(false);
   browse.on = false; browse.active = false; browse.closing = false; browse.level = null; browse.saved = null; browse.shell = 1; browse.spread = 0;
   if (s) {
@@ -2915,6 +3157,7 @@ function focusLevel(f, opts = {}) {
   browse.level = lvl;
   const ms = opts.instant ? 0 : (opts.ms ?? BROWSE.focusMs);
   const lay = browseLayout(lvl), pose = browsePose(lvl, lay);
+  browse.gaps = browseGaps(lay);
   browseAnimate({ ...lay, shell: browse.anim && browse.anim.to.shell != null ? browse.anim.to.shell : browse.shell, spread: 1 }, ms);
   if (ms) flyTo(pose.eye, pose.target, pose.fov, ms); else setCamPose(pose);
   syncBrowseUi();
@@ -3051,7 +3294,7 @@ function syncBrowseUi() {
   $('bhTour').classList.toggle('on', browse.touring);
   $('bhPause').hidden = !browse.touring;
   $('bhPause').textContent = browse.paused ? 'Resume' : 'Pause';
-  $('bhNote').textContent = 'Levels spread apart for viewing · plan-derived model, not surveyed · ' + heightsText();
+  $('bhNote').textContent = 'Levels spread apart and cut for viewing, nearby buildings lowered · plan-derived model, not surveyed · ' + heightsText();
   for (const [f, lv] of browse.levels) {
     lv.chip.classList.toggle('on', f === browse.level);
     lv.label.classList.toggle('on', f === browse.level);
@@ -3085,9 +3328,9 @@ function placeBrowseLabels() {
     }
     if (!best || best[1] < -20 || best[1] > hh + 20) { el.style.display = 'none'; continue; }
     el.style.display = '';
-    items.push({ el, x: best[0], y: best[1], bw: el.offsetWidth || 60, bh: el.offsetHeight || 18 });
+    items.push({ el, x: best[0], y: best[1], bw: el.offsetWidth || 60, bh: el.offsetHeight || 18, i: floors.indexOf(f) });
   }
-  items.sort((a, b) => b.y - a.y);  // lowest first; a label that would overlap the one below moves up
+  items.sort((a, b) => a.i - b.i);  // lowest level first; a label that would overlap the one below moves up (so they stay in level order)
   let lastTop = Infinity;
   for (const it of items) {
     let top = Math.min(it.y - it.bh / 2, lastTop - it.bh - 3);
@@ -3755,7 +3998,8 @@ window.viewerState = {
   get plan() { return { on: plan.on, level: plan.on ? plan.level : null, cutY: plan.on ? plan.cutY : null, cutM: PLAN_CUT_M, view: plan.on ? { cx: plan.cx, cz: plan.cz, half: plan.half, fitHalf: plan.fitHalf } : null, labels: plan.labels.length, labelsShown: plan.on ? (plan.labelsShown || 0) : 0 }; },
   get walk() { return { active: walk.active, floor: walk.active ? walk.floor : null, pos: [walk.x, walk.y, walk.z], yaw: walk.yaw, room: walk.room }; },
   get browse() { return { on: browse.on, active: browse.active, closing: browse.closing, level: browse.level, spread: +browse.spread.toFixed(4), touring: browse.touring, paused: browse.paused,
-    animating: !!browse.anim, shell: +browse.shell.toFixed(4), resumePending: !!browse.resume,
+    animating: !!browse.anim, shell: +browse.shell.toFixed(4), resumePending: !!browse.resume, gaps: browse.gaps || null, storeyH: browse.storeyH,
+    bands: browse.bands ? browse.bands.slots.reduce((n, sl) => n + sl.meshes.length, 0) : 0, lid: +browse.lid.toFixed(3),
     offsets: browse.levels ? Object.fromEntries([...browse.levels].map(([f, lv]) => [f, +lv.movers.reduce((m, x) => Math.max(m, Math.abs(x.o.matrixWorld.elements[13] - (x.o.parent ? x.o.parent.matrixWorld.elements[13] : 0) - x.base.elements[13])), 0).toFixed(4)])) : {} }; },
   get frames() { return frameCount; },
   get entering() { return { ...entering, pre: entering.pre ? { files: entering.pre.files, bytes: entering.pre.bytes, done: entering.pre.done, ms: entering.pre.ms } : null, creep: creep ? { ...creep } : null, back: { ...campusBack } }; },
