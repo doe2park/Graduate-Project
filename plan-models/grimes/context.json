@@ -2,12 +2,12 @@
  "version": 1,
  "building": "grimes",
  "origin": {
-  "lat": 37.8738002,
-  "lon": -122.2584348,
+  "lat": 37.8737534,
+  "lon": -122.2584321,
   "note": "world position of model-local (0, 0) of the Grimes BIM viewer frame"
  },
- "rotationDeg": 193.4375,
- "rotationNote": "counter-clockwise from the model plan axes (x, -z) to east/north; fitted (optimum nearest the 180 deg prior from the GLB root rotation + manifest trueNorthDeg 0), no survey transform exists",
+ "rotationDeg": 196.9375,
+ "rotationNote": "counter-clockwise from the model plan axes (x, -z) to east/north; OSM footprint fit (optimum nearest the 180 deg prior from the GLB root rotation + manifest trueNorthDeg 0) then corrected by +3.50 deg against the 2021 lidar of the retained plaza deck (see correction); no survey transform exists",
  "fit": {
   "method": "OSM footprint fit (context_fetch.fit cost, 24 rotation starts); the outline with the lowest cost is used",
   "rmsM": 8.56,
@@ -56,6 +56,25 @@
   "modelOutlineAreaM2": 3410.2,
   "osmAreaM2": 1964.2,
   "caveat": "OSM marks Grimes as underground; its outline is traced from plans/imagery and can be off by metres. No survey check."
+ },
+ "correction": {
+  "rotDeg": 3.5,
+  "pivot": [
+   37.8742352,
+   -122.2581961
+  ],
+  "eastM": -2.75,
+  "northM": -4.0,
+  "source": "2021 airborne lidar (USGS 3DEP CA_AlamedaCo_3_2021, imagery frame) of the retained Bechtel plaza deck; the 2023-2025 pavilion is newer than the lidar and moves with the base (one BIM)",
+  "uncertainty": "about 0.5 m east-west, 0.5 m north-south (the deck meets the Davis south wall), 0.5 deg rotation",
+  "y0M": 0.0,
+  "y0Source": "the BIM plaza deck (y 106.5-107.7) is a median 0.02 m above the 2021 lidar deck (5096 cells of 0.5 m after the correction): BIM y is read as NAVD88 metres",
+  "note": "applied after the OSM fit: rotation rotDeg (counter-clockwise) about pivot (lat, lon), then the origin moved eastM / northM; fit numbers above are those of the OSM fit itself, osmAfter compares the corrected placement with the OSM outline",
+  "osmAfter": {
+   "rmsM": 9.87,
+   "p95M": 19.4,
+   "iou": 0.564
+  }
  },
  "target": {
   "ring": [

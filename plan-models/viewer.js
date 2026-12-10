@@ -4530,7 +4530,7 @@ function renderCampusList() {
       !inScene && r && r.status !== 'pending' ? h('div', { class: 'cr-note', text: 'not in the scene: ' + r.status }) : null);
     box.append(row);
   }
-  $('campusNote').textContent = 'Each building is placed from its own OpenStreetMap footprint fit and terrain estimate: adjoining models may overlap or leave a gap of a few metres. Exteriors are approximated; none is surveyed.';
+  $('campusNote').textContent = 'Each building is placed from its own OpenStreetMap footprint fit (Davis and Grimes corrected against the 2021 airborne lidar) and terrain estimate: adjoining models may still overlap or leave a small gap. Exteriors are approximated; none is surveyed.';
 }
 
 // ---- switching pages ----------------------------------------------------------------------------------------
@@ -4811,7 +4811,7 @@ function campusFit(instant) {
 }
 if (campusMode) {
   $('statusChip').textContent = 'Campus overview · plan-derived models + the Grimes BIM twin · exteriors approximated · not surveyed';
-  $('statusChip').title = 'Each plan-derived building is drawn as its exterior shell here; open one for floors, rooms and walk mode. Grimes is the BIM twin with its own viewer; its exterior here is a simplified context copy placed by an OpenStreetMap footprint fit.';
+  $('statusChip').title = 'Each plan-derived building is drawn as its exterior shell here; open one for floors, rooms and walk mode. Grimes is the BIM twin with its own viewer; its exterior here is a simplified context copy, placed by an OpenStreetMap footprint fit corrected against the 2021 airborne lidar of its retained plaza deck (not surveyed).';
   $('hint').textContent = canHover ? 'click a building: select · double-click: open · drag: orbit · right-drag: move · wheel: zoom to pointer · Alt: fine' : 'tap a building, then Open';
   ensureLabel(entry.id, labelAnchorOf(entry.id));
   renderCampusList();
