@@ -2,7 +2,7 @@
  "meta": {
   "building": "soda",
   "name": "Soda Hall",
-  "generated": "2026-12-08",
+  "generated": "2026-12-09",
   "drawingDates": {
    "1": "2019-09-05",
    "2": "2019-09-05",
@@ -57,7 +57,7 @@
     "mainRoofFloor": "L7",
     "skinThicknessM": 0.35,
     "appearanceSource": "Building-specific design shell (exterior_design.py style 'soda'); see design.sources.",
-    "note": "Design shell added 8 Dec 2026. Window positions from plan glazing lines; everything else approximated from public photos; inferred parts carry -inferred classes.",
+    "note": "Design shell added 8 Dec 2026, massing rebuilt 9 Dec 2026 (arcade on the plan's south face with a two-storey loggia behind it, plaza / areaway / per-side grade). Window positions from plan glazing lines; everything else approximated from public photos; inferred parts carry -inferred classes.",
     "design": {
      "style": "soda",
      "axisDeg": -81.9,
@@ -66,18 +66,8 @@
      "parapetM": 1.0,
      "topStoreyM": 4.877,
      "penthouseM": 4.0,
-     "heightsNote": "Storeys 16 ft (estimate scaled from a schematic section); grade at the L3 floor on the Hearst (south) and north sides from the same section (estimate); L1-L2 below grade.",
+     "heightsNote": "Storeys 16 ft (estimate scaled from a schematic section). Grade per side from the USGS 3DEP lidar DEM (terrain.json, y0 99.87 m NAVD88 = model 0, +-1.1 m): north and west about 9.2 m (0.6 m below the L3 floor), Hearst Ave (south) rising from about 9.0 m at the west end to 12.0 m at the east end, LeRoy Ave (east) 13.2 m (L3 mostly below grade there; the plan's L4 entrance recess faces LeRoy); L1-L2 below grade. groundM is only the camera / ground-disc level.",
      "storeys": {
-      "L2": {
-       "mat": "ext-wall-slate",
-       "parapetM": 0.0,
-       "blank": [
-        "N",
-        "E",
-        "S",
-        "W"
-       ]
-      },
       "L3": {
        "mat": "ext-wall-slate",
        "win": {
@@ -230,7 +220,7 @@
      },
      "arcade": {
       "floor": "L6",
-      "loggiaFloor": "L7",
+      "topStorey": "L7",
       "dir": "S",
       "centresUV": [
        [
@@ -254,28 +244,21 @@
         33.4
        ]
       ],
-      "widthM": 5.6,
-      "sillM": 0.9,
-      "springM": 5.9,
-      "glassRecessM": 0.6,
-      "loggiaDepthM": 5.3,
+      "widthM": 5.9,
+      "springM": 5.3,
+      "lowerOpeningM": 3.7,
+      "blockTopM": 4.4,
+      "depthM": 0.6,
       "roofOpeningR": 1.37,
-      "note": "centres = the five round openings (A-ROOF circles, r 1.37 m) on sheet RF04 behind the south face"
-     },
-     "stairStrip": {
-      "dir": "E",
-      "uRange": [
-       37.6,
-       41.2
-      ],
-      "floors": [
-       "L3",
-       "L4",
-       "L5",
-       "L6",
-       "L7"
-      ],
-      "note": "stair shaft at u 37.6-41.2 next to the east face on L1-L7 (plans)"
+      "rimMat": "ext-wall-slate",
+      "endOpening": {
+       "uRange": [
+        51.3,
+        55.0
+       ],
+       "headM": 6.6
+      },
+      "note": "centres = the five round openings (A-ROOF circles, r 1.37 m) on sheet RF04; arcade line = south face of the L6 outline, loggia back line = L7 south face = L6 glazing line; end openings = the notches in the L6 outline at both ends; arch width 5.9 m (pier 1.4 m), springing 5.3 m and block top 4.4 m above L6, lower openings 3.7 m (= plan notch widths) estimated from the frontal photo SodaSouth.gif in storey units"
      },
      "northArches": {
       "floor": "L4",
@@ -296,9 +279,9 @@
        138
       ],
       "slate": [
-       96,
        108,
-       102
+       120,
+       114
       ],
       "trim": [
        196,
@@ -336,58 +319,58 @@
        70
       ],
       "equipment": [
-       190,
-       190,
-       186
+       196,
+       206,
+       200
       ],
       "louvre": [
-       180,
-       180,
-       176
+       172,
+       190,
+       182
       ]
      },
      "textures": {
       "glazed-tile": {
        "palette": [
         [
-         84,
-         124,
-         136
-        ],
-        [
-         106,
-         142,
-         140
-        ],
-        [
-         74,
-         110,
-         122
-        ],
-        [
-         124,
-         154,
-         148
-        ],
-        [
-         96,
-         118,
-         126
-        ],
-        [
-         142,
-         164,
-         154
-        ],
-        [
-         80,
-         132,
-         130
+         88,
+         112,
+         118
         ],
         [
          112,
+         136,
+         134
+        ],
+        [
+         72,
+         92,
+         100
+        ],
+        [
+         132,
+         152,
+         146
+        ],
+        [
+         98,
+         116,
+         124
+        ],
+        [
+         150,
+         166,
+         160
+        ],
+        [
+         84,
+         118,
+         116
+        ],
+        [
+         118,
          130,
-         142
+         140
         ]
        ]
       }
@@ -469,13 +452,114 @@
       }
      },
      "sources": [
-      "https://people.eecs.berkeley.edu/~sequin/soda/ (photos, sections.html N-S section, massings.html)",
+      "https://people.eecs.berkeley.edu/~sequin/soda/ (photos SodaSouth.gif, SodaNorth.gif, SodaSW.gif, Loggia.gif, Plaza.gif, SodaCory.gif; NewPhotos/ SodaHallS/SE/SSW, SodaSW, SodaW, Soda_HallS_high, Soda_HallS_top; Soda2005.JPG; sections.html, massings.html)",
       "https://commons.wikimedia.org/wiki/File:Soda_Hall_exterior_1.JPG and _2.JPG",
       "https://www.berkeley.edu/map/soda-hall",
-      "Google Maps satellite view",
-      "2019 space plans (glazing lines, stair positions, RF04 roof circles)",
+      "USGS 3DEP lidar DEM in terrain.json (grade per side)",
+      "2019 space plans (glazing lines, outlines per storey, RF04 roof circles)",
       "notes: work/new-building-kit/reference/soda-exterior-notes.md"
-     ]
+     ],
+     "openStoreysM": {
+      "L3": 0.5
+     },
+     "grade": {
+      "N": [
+       [
+        0,
+        9.2
+       ],
+       [
+        30,
+        9.25
+       ],
+       [
+        36,
+        9.7
+       ]
+      ],
+      "W": [
+       [
+        0,
+        9.15
+       ],
+       [
+        56,
+        9.1
+       ]
+      ],
+      "S": [
+       [
+        0,
+        9.0
+       ],
+       [
+        10,
+        9.8
+       ],
+       [
+        20,
+        10.7
+       ],
+       [
+        30,
+        11.4
+       ],
+       [
+        38,
+        12.0
+       ]
+      ],
+      "E": [
+       [
+        0,
+        13.35
+       ],
+       [
+        30,
+        13.15
+       ],
+       [
+        56,
+        13.2
+       ]
+      ]
+     },
+     "gradeNote": "lidar grade 2.5-5 m outside each face (terrain.json grid, metres above the L1 floor); first value = v for N/S faces, u for E/W faces",
+     "footM": 7.0,
+     "base": {
+      "storey": "L2",
+      "plazaCurbM": 0.5,
+      "areawayParapetM": 1.0,
+      "note": "L2 outline outside L3: west plaza deck (paved, low edge wall) and south-east areaway (concrete parapet about 1 m above the sidewalk, photos)"
+     },
+     "retainingWall": {
+      "topM": 14.1,
+      "mat": "ext-wall-slate",
+      "note": "stub drawn with the L3 outline north of the NE corner; LeRoy grade 13.2 on its east side, 9.2-9.7 on the west; top = LeRoy grade + 0.9 (estimate)"
+     },
+     "bays": {
+      "maxFaceM": 6.0,
+      "minCover": 0.6,
+      "note": "faces up to 6 m long whose plan glazing covers >= 60 %: the projecting stair bays at u 33.0-37.2 on the east (L5-L7) and west (L4-L7) faces, glazed full height"
+     },
+     "roofBands": [
+      {
+       "atM": -0.55,
+       "hM": 0.45,
+       "projM": 0.03,
+       "mat": "ext-band",
+       "what": "jade band under the roofline"
+      },
+      {
+       "atM": -0.33,
+       "hM": 0.08,
+       "projM": 0.05,
+       "mat": "ext-band-accent",
+       "what": "maroon stripe in the roofline band"
+      }
+     ],
+     "penthouseMat": "ext-louvre",
+     "penthouseLouvreM": 0.45
     }
    }
   },
@@ -495,7 +579,7 @@
    "note": "Exterior shell: building-specific design (exterior_design.py) from the sources in meta.exterior.sources; approximated, not measured, no lettering; every element carries appearanceSource; classes ending in -inferred are not in the plans. Not in the IFC.",
    "design": "soda",
    "classes": [
-    "arcade",
+    "arcade-inferred",
     "facade",
     "facade-frame",
     "facade-glass",
@@ -509,23 +593,28 @@
     "facade-glass": 5,
     "roof": 5,
     "facade-frame": 5,
-    "facade-glass-inferred": 5,
     "facade-trim": 5,
-    "roof-flat": 2,
-    "arcade": 1
+    "facade-glass-inferred": 1,
+    "arcade-inferred": 2,
+    "roof-flat": 2
    },
    "photoMatch": {
     "axisDegFromEast": -81.9,
     "orientation": "model +X = survey-grid east, +Y = grid north; long axis of the building is -81.9 deg counter-clockwise from east",
     "notes": {
      "arcade": {
-      "face": 41.09,
-      "centresS": [
-       8.3,
-       15.52,
-       22.75,
-       29.98,
-       37.2
+      "arcadeU": 56.23,
+      "loggiaBackU": 51.36,
+      "spanV": [
+       -0.04,
+       37.62
+      ],
+      "centresV": [
+       4.2,
+       11.5,
+       18.8,
+       26.1,
+       33.4
       ]
      }
     }
@@ -549,6 +638,12 @@
     "ext-paving": "paving (terraces, decks)"
    },
    "outsideShell": [
+    "soda:L3:wall:0470",
+    "soda:L3:wall:0518",
+    "soda:L3:wall:0529",
+    "soda:L3:wall:0530",
+    "soda:L3:wall:0531",
+    "soda:L3:wall:0532",
     "soda:L4:glazing:001",
     "soda:L4:glazing:002",
     "soda:L4:glazing:003",
@@ -583,6 +678,76 @@
     "soda:L6:glazing:046",
     "soda:L6:glazing:048",
     "soda:L6:glazing:049",
+    "soda:L7:column:001",
+    "soda:L7:column:002",
+    "soda:L7:column:059",
+    "soda:L7:column:060",
+    "soda:L7:column:061",
+    "soda:L7:column:062",
+    "soda:L7:column:063",
+    "soda:L7:column:064",
+    "soda:L7:column:065",
+    "soda:L7:column:066",
+    "soda:L7:column:067",
+    "soda:L7:column:068",
+    "soda:L7:wall:0031",
+    "soda:L7:wall:0033",
+    "soda:L7:wall:0035",
+    "soda:L7:wall:0038",
+    "soda:L7:wall:0040",
+    "soda:L7:wall:0041",
+    "soda:L7:wall:0044",
+    "soda:L7:wall:0078",
+    "soda:L7:wall:0083",
+    "soda:L7:wall:0084",
+    "soda:L7:wall:0091",
+    "soda:L7:wall:0096",
+    "soda:L7:wall:0098",
+    "soda:L7:wall:0099",
+    "soda:L7:wall:0101",
+    "soda:L7:wall:0102",
+    "soda:L7:wall:0103",
+    "soda:L7:wall:0104",
+    "soda:L7:wall:0125",
+    "soda:L7:wall:0133",
+    "soda:L7:wall:0135",
+    "soda:L7:wall:0143",
+    "soda:L7:wall:0147",
+    "soda:L7:wall:0149",
+    "soda:L7:wall:0151",
+    "soda:L7:wall:0157",
+    "soda:L7:wall:0161",
+    "soda:L7:wall:0163",
+    "soda:L7:wall:0166",
+    "soda:L7:wall:0193",
+    "soda:L7:wall:0200",
+    "soda:L7:wall:0201",
+    "soda:L7:wall:0208",
+    "soda:L7:wall:0213",
+    "soda:L7:wall:0214",
+    "soda:L7:wall:0216",
+    "soda:L7:wall:0217",
+    "soda:L7:wall:0221",
+    "soda:L7:wall:0222",
+    "soda:L7:wall:0223",
+    "soda:L7:wall:0224",
+    "soda:L7:wall:0248",
+    "soda:L7:wall:0254",
+    "soda:L7:wall:0256",
+    "soda:L7:wall:0265",
+    "soda:L7:wall:0272",
+    "soda:L7:wall:0277",
+    "soda:L7:wall:0284",
+    "soda:L7:wall:0286",
+    "soda:L7:wall:0288",
+    "soda:L7:wall:0291",
+    "soda:L7:wall:0317",
+    "soda:L7:wall:0322",
+    "soda:L7:wall:0324",
+    "soda:L7:wall:0329",
+    "soda:L7:wall:0331",
+    "soda:L7:wall:0332",
+    "soda:L7:wall:0333",
     "soda:R:column:001",
     "soda:R:column:002",
     "soda:R:column:003",
@@ -690,14 +855,14 @@
     "south": {
      "label": "eye level from Hearst Avenue (south)",
      "eye": [
-      29.09,
+      36.33,
       11.3,
-      91.63
+      93.45
      ],
      "target": [
-      15.27,
+      22.51,
       20,
-      22.89
+      24.72
      ],
      "fov": 60,
      "level": true
@@ -705,14 +870,14 @@
     "east": {
      "label": "eye level from LeRoy Avenue (east)",
      "eye": [
-      85.7,
+      92.94,
       11.3,
-      20.95
+      22.77
      ],
      "target": [
-      15.27,
+      22.51,
       18,
-      22.89
+      24.72
      ],
      "fov": 60,
      "level": true
@@ -720,14 +885,14 @@
     "west": {
      "label": "eye level from the west plaza",
      "eye": [
-      -44.7,
+      -37.47,
       11.3,
-      41.52
+      43.35
      ],
      "target": [
-      15.27,
+      22.51,
       18,
-      22.89
+      24.72
      ],
      "fov": 60,
      "level": true
@@ -735,14 +900,14 @@
     "north": {
      "label": "eye level from the north (terraces)",
      "eye": [
-      16.71,
+      23.95,
       11.3,
-      -37.92
+      -36.09
      ],
      "target": [
-      15.27,
+      22.51,
       18,
-      22.89
+      24.72
      ],
      "fov": 60,
      "level": true
@@ -750,14 +915,14 @@
     "aerial": {
      "label": "aerial from the south-west",
      "eye": [
-      -45.58,
+      -38.34,
       85,
-      92.15
+      93.98
      ],
      "target": [
-      15.27,
+      22.51,
       18,
-      22.89
+      24.72
      ],
      "fov": 50
     }
@@ -769,11 +934,11 @@
    ],
    "roofType": "flat",
    "sources": [
-    "https://people.eecs.berkeley.edu/~sequin/soda/ (photos, sections.html N-S section, massings.html)",
+    "https://people.eecs.berkeley.edu/~sequin/soda/ (photos SodaSouth.gif, SodaNorth.gif, SodaSW.gif, Loggia.gif, Plaza.gif, SodaCory.gif; NewPhotos/ SodaHallS/SE/SSW, SodaSW, SodaW, Soda_HallS_high, Soda_HallS_top; Soda2005.JPG; sections.html, massings.html)",
     "https://commons.wikimedia.org/wiki/File:Soda_Hall_exterior_1.JPG and _2.JPG",
     "https://www.berkeley.edu/map/soda-hall",
-    "Google Maps satellite view",
-    "2019 space plans (glazing lines, stair positions, RF04 roof circles)",
+    "USGS 3DEP lidar DEM in terrain.json (grade per side)",
+    "2019 space plans (glazing lines, outlines per storey, RF04 roof circles)",
     "notes: work/new-building-kit/reference/soda-exterior-notes.md"
    ]
   }
@@ -51930,15 +52095,15 @@
    "class": "facade",
    "floor": "L2",
    "storeyElevationM": 4.877,
-   "geometry": "wall skin, openings with reveals",
+   "geometry": "base wall below the L3 floor down to below the lowest grade (foundation / below-grade storeys)",
    "appearanceSource": "Approximated from public photos (C. Sequin's Soda Hall pages, Wikimedia Commons, campus map) and the 2019 space plans; window positions from the plan glazing lines, sizes and colours estimated; not measured."
   },
   "soda:L2:roof-terrace": {
    "class": "roof",
    "floor": "L2",
    "storeyElevationM": 4.877,
-   "geometry": "flat roof / terrace deck where the storey above is set back",
-   "appearanceSource": "Approximated from public photos (C. Sequin's Soda Hall pages, Wikimedia Commons, campus map) and the 2019 space plans; window positions from the plan glazing lines, sizes and colours estimated; not measured."
+   "geometry": "areaway floor (L2 roof)",
+   "appearanceSource": "Plan outline of L2 outside the L3 outline (drawn); INFERRED from photos and lidar: the west part is the paved plaza between Soda and Etcheverry over the L1-L2 extension, the south-east part an areaway behind a low concrete wall above the Hearst Ave sidewalk; deck at the L3 floor (the L2 roof), edge wall heights estimated."
   },
   "soda:L3:facade": {
    "class": "facade",
@@ -51958,12 +52123,6 @@
    "floor": "L3",
    "storeyElevationM": 9.754,
    "appearanceSource": "Approximated; see meta.exterior."
-  },
-  "soda:L3:facade-glass-inferred": {
-   "class": "facade-glass-inferred",
-   "floor": "L3",
-   "storeyElevationM": 9.754,
-   "appearanceSource": "INFERRED from public photos: window / opening not drawn in the plans (arcade lower halves, north arched windows, east stair glazing); position and size estimated."
   },
   "soda:L3:facade-trim": {
    "class": "facade-trim",
@@ -52002,7 +52161,7 @@
    "class": "facade-glass-inferred",
    "floor": "L4",
    "storeyElevationM": 14.631,
-   "appearanceSource": "INFERRED from public photos: window / opening not drawn in the plans (arcade lower halves, north arched windows, east stair glazing); position and size estimated."
+   "appearanceSource": "INFERRED from public photos: window / opening not drawn in the plans (the two arched windows on the L4 north face); position and size estimated."
   },
   "soda:L4:facade-trim": {
    "class": "facade-trim",
@@ -52037,12 +52196,6 @@
    "storeyElevationM": 19.508,
    "appearanceSource": "Approximated; see meta.exterior."
   },
-  "soda:L5:facade-glass-inferred": {
-   "class": "facade-glass-inferred",
-   "floor": "L5",
-   "storeyElevationM": 19.508,
-   "appearanceSource": "INFERRED from public photos: window / opening not drawn in the plans (arcade lower halves, north arched windows, east stair glazing); position and size estimated."
-  },
   "soda:L5:facade-trim": {
    "class": "facade-trim",
    "floor": "L5",
@@ -52057,11 +52210,18 @@
    "geometry": "flat roof / terrace deck where the storey above is set back",
    "appearanceSource": "Approximated from public photos (C. Sequin's Soda Hall pages, Wikimedia Commons, campus map) and the 2019 space plans; window positions from the plan glazing lines, sizes and colours estimated; not measured."
   },
+  "soda:L6:arcade-inferred": {
+   "class": "arcade-inferred",
+   "floor": "L6",
+   "storeyElevationM": 24.385,
+   "appearanceSource": "Arch centres from the five round roof openings on sheet RF04 (A-ROOF circles, 7.3 m apart); arcade line, loggia back line and loggia end openings from the L6 / L7 outlines and glazing lines; arch, block and opening sizes INFERRED from public photos (scaled in storey units; the photos suggest storeys nearer 14 ft than the 16 ft used).",
+   "geometry": "arcade screen on the south face in front of the two-storey loggia (L6-L7)"
+  },
   "soda:L6:facade": {
    "class": "facade",
    "floor": "L6",
    "storeyElevationM": 24.385,
-   "geometry": "arcade face (lower half of the arches)",
+   "geometry": "wall skin, openings with reveals",
    "appearanceSource": "Approximated from public photos (C. Sequin's Soda Hall pages, Wikimedia Commons, campus map) and the 2019 space plans; window positions from the plan glazing lines, sizes and colours estimated; not measured."
   },
   "soda:L6:facade-frame": {
@@ -52076,12 +52236,6 @@
    "storeyElevationM": 24.385,
    "appearanceSource": "Approximated; see meta.exterior."
   },
-  "soda:L6:facade-glass-inferred": {
-   "class": "facade-glass-inferred",
-   "floor": "L6",
-   "storeyElevationM": 24.385,
-   "appearanceSource": "INFERRED from public photos: window / opening not drawn in the plans (arcade lower halves, north arched windows, east stair glazing); position and size estimated."
-  },
   "soda:L6:facade-trim": {
    "class": "facade-trim",
    "floor": "L6",
@@ -52095,6 +52249,13 @@
    "storeyElevationM": 24.385,
    "geometry": "flat roof / terrace deck where the storey above is set back",
    "appearanceSource": "Approximated from public photos (C. Sequin's Soda Hall pages, Wikimedia Commons, campus map) and the 2019 space plans; window positions from the plan glazing lines, sizes and colours estimated; not measured."
+  },
+  "soda:L7:arcade-inferred": {
+   "class": "arcade-inferred",
+   "floor": "L7",
+   "storeyElevationM": 29.262,
+   "appearanceSource": "Arch centres from the five round roof openings on sheet RF04 (A-ROOF circles, 7.3 m apart); arcade line, loggia back line and loggia end openings from the L6 / L7 outlines and glazing lines; arch, block and opening sizes INFERRED from public photos (scaled in storey units; the photos suggest storeys nearer 14 ft than the 16 ft used).",
+   "geometry": "arcade screen on the south face in front of the two-storey loggia (L6-L7)"
   },
   "soda:L7:facade": {
    "class": "facade",
@@ -52114,12 +52275,6 @@
    "floor": "L7",
    "storeyElevationM": 29.262,
    "appearanceSource": "Approximated; see meta.exterior."
-  },
-  "soda:L7:facade-glass-inferred": {
-   "class": "facade-glass-inferred",
-   "floor": "L7",
-   "storeyElevationM": 29.262,
-   "appearanceSource": "INFERRED from public photos: window / opening not drawn in the plans (arcade lower halves, north arched windows, east stair glazing); position and size estimated."
   },
   "soda:L7:facade-trim": {
    "class": "facade-trim",
@@ -52141,19 +52296,12 @@
    "storeyElevationM": 34.139,
    "appearanceSource": "Approximated from public photos (C. Sequin's Soda Hall pages, Wikimedia Commons, campus map) and the 2019 space plans; window positions from the plan glazing lines, sizes and colours estimated; not measured."
   },
-  "soda:arcade": {
-   "class": "arcade",
-   "floor": "L7",
-   "storeyElevationM": 29.262,
-   "appearanceSource": "Arch centres from the five round roof openings on sheet RF04 (A-ROOF circles, 7.3 m apart) behind the south face; arch size and height estimated from public photos.",
-   "geometry": "five-bay arcade screen in front of the L7 loggia"
-  },
   "soda:roof-flat": {
    "class": "roof-flat",
    "floor": "L7",
    "storeyElevationM": 29.262,
-   "geometry": "flat roof / terrace deck where the storey above is set back",
-   "appearanceSource": "Approximated from public photos (C. Sequin's Soda Hall pages, Wikimedia Commons, campus map) and the 2019 space plans; window positions from the plan glazing lines, sizes and colours estimated; not measured."
+   "appearanceSource": "Approximated from public photos (C. Sequin's Soda Hall pages, Wikimedia Commons, campus map) and the 2019 space plans; window positions from the plan glazing lines, sizes and colours estimated; not measured.",
+   "geometry": "flat roof / terrace deck where the storey above is set back"
   }
  }
 }
