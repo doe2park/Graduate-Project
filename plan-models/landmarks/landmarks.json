@@ -26,8 +26,17 @@
   "r18935",
   "r21101411",
   "r6411209",
+  "r94099",
+  "w1410826203",
+  "w24024292",
+  "w24024350",
   "w24024353",
-  "w24024507"
+  "w24024503",
+  "w24024507",
+  "w24024508",
+  "w24025050",
+  "w24025051",
+  "w24025440"
  ],
  "landmarks": [
   {
@@ -914,6 +923,900 @@
     "osm": "OpenStreetMap footprint (plan outline)",
     "photos": "public photos (Wikimedia Commons ground views) and Esri World Imagery aerial, looked at only; sizes estimated",
     "inferred": "not measured and not clearly visible: estimated"
+   }
+  },
+  {
+   "slug": "etcheverry",
+   "name": "Etcheverry Hall",
+   "glb": "etcheverry.glb",
+   "replacesOsmIds": [
+    "w24024292"
+   ],
+   "axisDeg": 9.293,
+   "axisOriginFrame": [
+    -68.408,
+    -131.324
+   ],
+   "heightsM": {
+    "groundRefM": 104.16,
+    "groundMinM": 99.63,
+    "eaveMedianM": 127.55,
+    "roofTopM": 133.07,
+    "storeys": 6
+   },
+   "triangles": 21716,
+   "glbBytes": 53624,
+   "roofResidualLidarMinusModelM": {
+    "median": -0.01,
+    "p10": -0.11,
+    "p90": 0.04,
+    "meanAbs": 0.06,
+    "cells": 8452,
+    "footprintCells": 8465
+   },
+   "footprintResidual": {
+    "iou": 0.969,
+    "osmAreaM2": 2116.2,
+    "modelPlanAreaM2": 2176.5,
+    "modelOutsideOsmM2": 63.5,
+    "osmUncoveredM2": 3.2,
+    "outlineDistanceM": {
+     "mean": 0.6,
+     "p90": 2.0
+    }
+   },
+   "footprintNote": null,
+   "parts": {
+    "roof": {
+     "triangles": 1414,
+     "materials": [
+      "ext-roof-flat"
+     ],
+     "provenance": {
+      "lidar": "roof surface = TIN of the cleaned lidar grid (0.3 m tolerance)",
+      "photos": "roof material (aerial imagery)"
+     }
+    },
+    "facade": {
+     "triangles": 20110,
+     "materials": [
+      "ext-wall-tan-masonry",
+      "ext-glass"
+     ],
+     "provenance": {
+      "lidar": "roof, penthouses, edge heights (TIN of the lidar grid)",
+      "osm": "outline",
+      "photos": "tan precast panels with narrow windows between vertical fins, deep cantilevered balconies on the end bays (berkeley.edu campus-map photo, Wikimedia Commons Etcheverry_Hall.jpg)",
+      "inferred": "storey heights 3.9 / 4.2 m"
+     }
+    },
+    "balconies": {
+     "triangles": 192,
+     "materials": [
+      "ext-wall-tan-masonry"
+     ],
+     "provenance": {
+      "lidar": "roof, penthouses, edge heights (TIN of the lidar grid)",
+      "osm": "outline",
+      "photos": "tan precast panels with narrow windows between vertical fins, deep cantilevered balconies on the end bays (berkeley.edu campus-map photo, Wikimedia Commons Etcheverry_Hall.jpg)",
+      "inferred": "storey heights 3.9 / 4.2 m"
+     }
+    }
+   },
+   "sources": [
+    "berkeley.edu campus map photo (etcheverry-hall)",
+    "Wikimedia Commons: Etcheverry_Hall.jpg (west end with cantilevered balconies, fins)",
+    "lidar: roof TIN, edge heights"
+   ],
+   "provenanceKey": {
+    "lidar": "2021 USGS 3DEP point cloud (heights)",
+    "osm": "OpenStreetMap footprint (plan outline)",
+    "photos": "public photos (Wikimedia Commons ground views) and Esri World Imagery aerial, looked at only; sizes estimated",
+    "inferred": "not measured and not clearly visible: estimated"
+   }
+  },
+  {
+   "slug": "sutardja-dai",
+   "name": "Sutardja Dai Hall",
+   "glb": "sutardja-dai.glb",
+   "replacesOsmIds": [
+    "w24024350"
+   ],
+   "axisDeg": 16.412,
+   "axisOriginFrame": [
+    11.079,
+    -40.186
+   ],
+   "heightsM": {
+    "roofClassImagery": "light",
+    "groundRefM": 105.88,
+    "groundMinM": 103.07,
+    "eaveMedianM": 129.1,
+    "roofTopM": 136.06,
+    "storeys": 6
+   },
+   "triangles": 16577,
+   "glbBytes": 50460,
+   "roofResidualLidarMinusModelM": {
+    "median": -0.01,
+    "p10": -1.09,
+    "p90": 0.46,
+    "meanAbs": 0.57,
+    "cells": 9874,
+    "footprintCells": 10127
+   },
+   "footprintResidual": {
+    "iou": 0.933,
+    "osmAreaM2": 2531.8,
+    "modelPlanAreaM2": 2583.5,
+    "modelOutsideOsmM2": 115.0,
+    "osmUncoveredM2": 63.2,
+    "outlineDistanceM": {
+     "mean": 2.71,
+     "p90": 7.77
+    }
+   },
+   "footprintNote": null,
+   "parts": {
+    "roof": {
+     "triangles": 1475,
+     "materials": [
+      "ext-roof-flat"
+     ],
+     "provenance": {
+      "lidar": "roof surface = TIN of the cleaned lidar grid (0.3 m tolerance)",
+      "photos": "roof material (aerial imagery)"
+     }
+    },
+    "facade": {
+     "triangles": 15102,
+     "materials": [
+      "ext-wall-brick",
+      "ext-glass",
+      "ext-frame",
+      "ext-trim",
+      "ext-wall-concrete"
+     ],
+     "provenance": {
+      "lidar": "roof, penthouse, edge heights (TIN of the lidar grid)",
+      "osm": "outline",
+      "photos": "red-brown masonry with a regular punched-window grid, glazed south-east corner, concrete base (berkeley.edu campus-map photo)",
+      "inferred": "storey heights, window sizes"
+     }
+    }
+   },
+   "sources": [
+    "berkeley.edu campus map photo (sutardja-dai-hall)",
+    "lidar: roof TIN, edge heights"
+   ],
+   "provenanceKey": {
+    "lidar": "2021 USGS 3DEP point cloud (heights)",
+    "osm": "OpenStreetMap footprint (plan outline)",
+    "photos": "public photos (Wikimedia Commons ground views) and Esri World Imagery aerial, looked at only; sizes estimated",
+    "inferred": "not measured and not clearly visible: estimated"
+   }
+  },
+  {
+   "slug": "wheeler",
+   "name": "Wheeler Hall",
+   "glb": "wheeler.glb",
+   "replacesOsmIds": [
+    "w1410826203"
+   ],
+   "axisDeg": 16.121,
+   "axisOriginFrame": [
+    -58.78,
+    354.407
+   ],
+   "heightsM": {
+    "roofClassImagery": "light",
+    "groundRefM": 88.7,
+    "groundMinM": 87.07,
+    "eaveMedianM": 106.27,
+    "roofTopM": 111.19,
+    "storeys": 4
+   },
+   "triangles": 14423,
+   "glbBytes": 46288,
+   "roofResidualLidarMinusModelM": {
+    "median": 0.0,
+    "p10": -0.6,
+    "p90": 1.79,
+    "meanAbs": 0.78,
+    "cells": 13280,
+    "footprintCells": 13491
+   },
+   "footprintResidual": {
+    "iou": 0.916,
+    "osmAreaM2": 3372.8,
+    "modelPlanAreaM2": 3570.0,
+    "modelOutsideOsmM2": 250.0,
+    "osmUncoveredM2": 52.8,
+    "outlineDistanceM": {
+     "mean": 3.57,
+     "p90": 12.71
+    }
+   },
+   "footprintNote": null,
+   "parts": {
+    "roof": {
+     "triangles": 1509,
+     "materials": [
+      "ext-roof-flat"
+     ],
+     "provenance": {
+      "lidar": "roof surface = TIN of the cleaned lidar grid (0.3 m tolerance)",
+      "photos": "roof material (aerial imagery)"
+     }
+    },
+    "facade": {
+     "triangles": 12182,
+     "materials": [
+      "ext-wall-granite",
+      "ext-glass",
+      "ext-frame-bronze",
+      "ext-trim",
+      "ext-wall-granite-base"
+     ],
+     "provenance": {
+      "lidar": "hip tile roof, edge heights (TIN of the lidar grid)",
+      "osm": "outline",
+      "photos": "granite, rusticated base, giant Ionic colonnade on the south front, tall arched pavilion windows, red tile roof (Wikimedia Commons Wheeler_Building.JPG)",
+      "inferred": "column count and sizes"
+     }
+    },
+    "colonnade": {
+     "triangles": 732,
+     "materials": [
+      "ext-trim"
+     ],
+     "provenance": {
+      "lidar": "hip tile roof, edge heights (TIN of the lidar grid)",
+      "osm": "outline",
+      "photos": "granite, rusticated base, giant Ionic colonnade on the south front, tall arched pavilion windows, red tile roof (Wikimedia Commons Wheeler_Building.JPG)",
+      "inferred": "column count and sizes"
+     }
+    }
+   },
+   "sources": [
+    "Wikimedia Commons: Wheeler_Building.JPG (south front colonnade, pavilion, tile roof)",
+    "lidar: roof TIN"
+   ],
+   "provenanceKey": {
+    "lidar": "2021 USGS 3DEP point cloud (heights)",
+    "osm": "OpenStreetMap footprint (plan outline)",
+    "photos": "public photos (Wikimedia Commons ground views) and Esri World Imagery aerial, looked at only; sizes estimated",
+    "inferred": "not measured and not clearly visible: estimated"
+   }
+  },
+  {
+   "slug": "vlsb",
+   "name": "Valley Life Sciences Building",
+   "glb": "vlsb.glb",
+   "replacesOsmIds": [
+    "r94099"
+   ],
+   "axisDeg": 16.75,
+   "axisOriginFrame": [
+    -320.804,
+    336.341
+   ],
+   "heightsM": {
+    "roofClassImagery": "light",
+    "groundRefM": 72.43,
+    "groundMinM": 70.4,
+    "eaveMedianM": 96.08,
+    "roofTopM": 103.08,
+    "storeys": 5
+   },
+   "triangles": 32396,
+   "glbBytes": 93000,
+   "roofResidualLidarMinusModelM": {
+    "median": -0.02,
+    "p10": -1.65,
+    "p90": 1.07,
+    "meanAbs": 0.95,
+    "cells": 34558,
+    "footprintCells": 35322
+   },
+   "footprintResidual": {
+    "iou": 0.941,
+    "osmAreaM2": 8830.5,
+    "modelPlanAreaM2": 8988.0,
+    "modelOutsideOsmM2": 348.5,
+    "osmUncoveredM2": 191.0,
+    "outlineDistanceM": {
+     "mean": 4.78,
+     "p90": 16.95
+    }
+   },
+   "footprintNote": null,
+   "parts": {
+    "roof": {
+     "triangles": 3700,
+     "materials": [
+      "ext-roof-flat"
+     ],
+     "provenance": {
+      "lidar": "roof surface = TIN of the cleaned lidar grid (0.3 m tolerance)",
+      "photos": "roof material (aerial imagery)"
+     }
+    },
+    "facade": {
+     "triangles": 27472,
+     "materials": [
+      "ext-wall-cream",
+      "ext-glass",
+      "ext-frame",
+      "ext-trim"
+     ],
+     "provenance": {
+      "lidar": "roof, edge heights (TIN of the lidar grid)",
+      "osm": "outline",
+      "photos": "cream concrete, tall dark window bays between giant piers, plain cornice band (berkeley.edu campus-map photo)",
+      "inferred": "pier pitch 3.4 m, storey heights"
+     }
+    },
+    "court": {
+     "triangles": 1224,
+     "materials": [
+      "ext-wall-cream",
+      "ext-trim"
+     ],
+     "provenance": {
+      "lidar": "roof, edge heights (TIN of the lidar grid)",
+      "osm": "outline",
+      "photos": "cream concrete, tall dark window bays between giant piers, plain cornice band (berkeley.edu campus-map photo)",
+      "inferred": "pier pitch 3.4 m, storey heights"
+     }
+    }
+   },
+   "sources": [
+    "berkeley.edu campus map photo (valley-life-sciences-building)",
+    "lidar: roof TIN"
+   ],
+   "provenanceKey": {
+    "lidar": "2021 USGS 3DEP point cloud (heights)",
+    "osm": "OpenStreetMap footprint (plan outline)",
+    "photos": "public photos (Wikimedia Commons ground views) and Esri World Imagery aerial, looked at only; sizes estimated",
+    "inferred": "not measured and not clearly visible: estimated"
+   }
+  },
+  {
+   "slug": "stanley",
+   "name": "Stanley Hall",
+   "glb": "stanley.glb",
+   "replacesOsmIds": [
+    "w24025051"
+   ],
+   "axisDeg": 17.579,
+   "axisOriginFrame": [
+    209.059,
+    55.673
+   ],
+   "heightsM": {
+    "groundRefM": 112.58,
+    "groundMinM": 108.06,
+    "eaveMedianM": 133.55,
+    "roofTopM": 150.08,
+    "storeys": 4
+   },
+   "triangles": 25997,
+   "glbBytes": 77360,
+   "roofResidualLidarMinusModelM": {
+    "median": -0.04,
+    "p10": -2.69,
+    "p90": 0.84,
+    "meanAbs": 1.08,
+    "cells": 17143,
+    "footprintCells": 17497
+   },
+   "footprintResidual": {
+    "iou": 0.98,
+    "osmAreaM2": 4374.2,
+    "modelPlanAreaM2": 4286.2,
+    "modelOutsideOsmM2": 0.5,
+    "osmUncoveredM2": 88.5,
+    "outlineDistanceM": {
+     "mean": 3.22,
+     "p90": 12.36
+    }
+   },
+   "footprintNote": null,
+   "parts": {
+    "roof": {
+     "triangles": 1827,
+     "materials": [
+      "ext-roof-metal",
+      "ext-roof-flat"
+     ],
+     "provenance": {
+      "lidar": "roof surface = TIN of the cleaned lidar grid (0.3 m tolerance)",
+      "photos": "roof material (aerial imagery)"
+     }
+    },
+    "facade": {
+     "triangles": 24170,
+     "materials": [
+      "ext-wall-panel-light",
+      "ext-glass-green",
+      "ext-frame"
+     ],
+     "provenance": {
+      "lidar": "roof, edge heights (TIN of the lidar grid)",
+      "osm": "outline",
+      "photos": "light grey-white panels with continuous window bands, green glazing, pale green metal roofs on the lower wing (berkeley.edu campus-map aerial photo)",
+      "inferred": "band heights"
+     }
+    }
+   },
+   "sources": [
+    "berkeley.edu campus map photo (stanley-hall, aerial)",
+    "lidar: roof TIN"
+   ],
+   "provenanceKey": {
+    "lidar": "2021 USGS 3DEP point cloud (heights)",
+    "osm": "OpenStreetMap footprint (plan outline)",
+    "photos": "public photos (Wikimedia Commons ground views) and Esri World Imagery aerial, looked at only; sizes estimated",
+    "inferred": "not measured and not clearly visible: estimated"
+   }
+  },
+  {
+   "slug": "tan",
+   "name": "Tan Hall",
+   "glb": "tan.glb",
+   "replacesOsmIds": [
+    "w24024503"
+   ],
+   "axisDeg": 15.899,
+   "axisOriginFrame": [
+    179.951,
+    154.111
+   ],
+   "heightsM": {
+    "roofClassImagery": "light",
+    "groundRefM": 104.87,
+    "groundMinM": 104.57,
+    "eaveMedianM": 131.42,
+    "roofTopM": 140.26,
+    "storeys": 6
+   },
+   "triangles": 16418,
+   "glbBytes": 48076,
+   "roofResidualLidarMinusModelM": {
+    "median": 0.0,
+    "p10": -0.25,
+    "p90": 0.18,
+    "meanAbs": 0.2,
+    "cells": 4793,
+    "footprintCells": 4800
+   },
+   "footprintResidual": {
+    "iou": 0.948,
+    "osmAreaM2": 1200.0,
+    "modelPlanAreaM2": 1262.0,
+    "modelOutsideOsmM2": 63.8,
+    "osmUncoveredM2": 1.8,
+    "outlineDistanceM": {
+     "mean": 0.61,
+     "p90": 0.5
+    }
+   },
+   "footprintNote": null,
+   "parts": {
+    "roof": {
+     "triangles": 1440,
+     "materials": [
+      "ext-roof-flat"
+     ],
+     "provenance": {
+      "lidar": "roof surface = TIN of the cleaned lidar grid (0.3 m tolerance)",
+      "photos": "roof material (aerial imagery)"
+     }
+    },
+    "facade": {
+     "triangles": 14978,
+     "materials": [
+      "ext-wall-cream",
+      "ext-glass",
+      "ext-frame",
+      "ext-trim"
+     ],
+     "provenance": {
+      "lidar": "roof, penthouse, edge heights (TIN of the lidar grid)",
+      "osm": "outline",
+      "photos": "cream precast with a regular punched-window grid, light cornice, taller ground storey (berkeley.edu campus-map photo)",
+      "inferred": "storey heights, window sizes"
+     }
+    }
+   },
+   "sources": [
+    "berkeley.edu campus map photo (tan-hall)",
+    "lidar: roof TIN, edge heights"
+   ],
+   "provenanceKey": {
+    "lidar": "2021 USGS 3DEP point cloud (heights)",
+    "osm": "OpenStreetMap footprint (plan outline)",
+    "photos": "public photos (Wikimedia Commons ground views) and Esri World Imagery aerial, looked at only; sizes estimated",
+    "inferred": "not measured and not clearly visible: estimated"
+   }
+  },
+  {
+   "slug": "bancroft",
+   "name": "Bancroft Library",
+   "glb": "bancroft.glb",
+   "replacesOsmIds": [
+    "w24024508"
+   ],
+   "axisDeg": 16.558,
+   "axisOriginFrame": [
+    -33.096,
+    249.782
+   ],
+   "heightsM": {
+    "roofClassImagery": "tile",
+    "groundRefM": 89.96,
+    "groundMinM": 89.5,
+    "eaveMedianM": 105.86,
+    "roofTopM": 116.11,
+    "storeys": 3
+   },
+   "triangles": 8901,
+   "glbBytes": 36956,
+   "roofResidualLidarMinusModelM": {
+    "median": 0.0,
+    "p10": -0.51,
+    "p90": 0.83,
+    "meanAbs": 0.41,
+    "cells": 9332,
+    "footprintCells": 9463
+   },
+   "footprintResidual": {
+    "iou": 0.912,
+    "osmAreaM2": 2365.8,
+    "modelPlanAreaM2": 2524.8,
+    "modelOutsideOsmM2": 191.8,
+    "osmUncoveredM2": 32.8,
+    "outlineDistanceM": {
+     "mean": 2.41,
+     "p90": 4.95
+    }
+   },
+   "footprintNote": null,
+   "parts": {
+    "roof": {
+     "triangles": 1485,
+     "materials": [
+      "ext-roof-tile",
+      "ext-roof-flat"
+     ],
+     "provenance": {
+      "lidar": "roof surface = TIN of the cleaned lidar grid (0.3 m tolerance)",
+      "photos": "roof material (aerial imagery)"
+     }
+    },
+    "facade": {
+     "triangles": 6780,
+     "materials": [
+      "ext-wall-granite",
+      "ext-glass",
+      "ext-frame-bronze",
+      "ext-trim",
+      "ext-wall-granite-base"
+     ],
+     "provenance": {
+      "lidar": "roof, edge heights (TIN of the lidar grid)",
+      "osm": "outline",
+      "photos": "granite like Doe, tall ground-floor windows, upper window row, small attic windows under the cornice, tile roof (Wikimedia Commons Bancroft_Library.jpg)",
+      "inferred": "window sizes"
+     }
+    },
+    "attic": {
+     "triangles": 636,
+     "materials": [
+      "ext-glass"
+     ],
+     "provenance": {
+      "lidar": "roof, edge heights (TIN of the lidar grid)",
+      "osm": "outline",
+      "photos": "granite like Doe, tall ground-floor windows, upper window row, small attic windows under the cornice, tile roof (Wikimedia Commons Bancroft_Library.jpg)",
+      "inferred": "window sizes"
+     }
+    }
+   },
+   "sources": [
+    "Wikimedia Commons: Bancroft_Library.jpg (east front)",
+    "lidar: roof TIN"
+   ],
+   "provenanceKey": {
+    "lidar": "2021 USGS 3DEP point cloud (heights)",
+    "osm": "OpenStreetMap footprint (plan outline)",
+    "photos": "public photos (Wikimedia Commons ground views) and Esri World Imagery aerial, looked at only; sizes estimated",
+    "inferred": "not measured and not clearly visible: estimated"
+   }
+  },
+  {
+   "slug": "haas-pavilion",
+   "name": "Haas Pavilion",
+   "glb": "haas-pavilion.glb",
+   "replacesOsmIds": [
+    "w24025440"
+   ],
+   "axisDeg": 9.117,
+   "axisOriginFrame": [
+    -326.667,
+    566.78
+   ],
+   "heightsM": {
+    "groundRefM": 73.3,
+    "groundMinM": 71.74,
+    "eaveMedianM": 97.96,
+    "roofTopM": 104.36,
+    "storeys": 5
+   },
+   "triangles": 9656,
+   "glbBytes": 40000,
+   "roofResidualLidarMinusModelM": {
+    "median": 0.0,
+    "p10": -0.05,
+    "p90": 0.09,
+    "meanAbs": 0.06,
+    "cells": 29491,
+    "footprintCells": 29492
+   },
+   "footprintResidual": {
+    "iou": 0.888,
+    "osmAreaM2": 7373.0,
+    "modelPlanAreaM2": 8301.0,
+    "modelOutsideOsmM2": 928.2,
+    "osmUncoveredM2": 0.2,
+    "outlineDistanceM": {
+     "mean": 2.14,
+     "p90": 2.5
+    }
+   },
+   "footprintNote": null,
+   "parts": {
+    "roof": {
+     "triangles": 2318,
+     "materials": [
+      "ext-roof-flat"
+     ],
+     "provenance": {
+      "lidar": "roof surface = TIN of the cleaned lidar grid (0.3 m tolerance)",
+      "photos": "roof material (aerial imagery)"
+     }
+    },
+    "facade": {
+     "triangles": 6190,
+     "materials": [
+      "ext-wall-white-concrete",
+      "ext-glass",
+      "ext-frame"
+     ],
+     "provenance": {
+      "lidar": "roof, edge heights (TIN of the lidar grid)",
+      "osm": "outline",
+      "photos": "white concrete with giant piers and tall glazed bays (1933 Harmon Gym), large flat roof added in 1999 with a dark steel fascia and exposed trusses overhanging the old walls (Wikimedia Commons Haas_Pavilion_exterior_east_side_1.JPG)",
+      "inferred": "overhang depth 2.5 m, truss pitch"
+     }
+    },
+    "roof-edge": {
+     "triangles": 1148,
+     "materials": [
+      "ext-steel-dark"
+     ],
+     "provenance": {
+      "lidar": "roof, edge heights (TIN of the lidar grid)",
+      "osm": "outline",
+      "photos": "white concrete with giant piers and tall glazed bays (1933 Harmon Gym), large flat roof added in 1999 with a dark steel fascia and exposed trusses overhanging the old walls (Wikimedia Commons Haas_Pavilion_exterior_east_side_1.JPG)",
+      "inferred": "overhang depth 2.5 m, truss pitch"
+     }
+    }
+   },
+   "sources": [
+    "Wikimedia Commons: Haas_Pavilion_exterior_east_side_1.JPG (east entrance, piers, roof fascia)",
+    "lidar: roof TIN"
+   ],
+   "provenanceKey": {
+    "lidar": "2021 USGS 3DEP point cloud (heights)",
+    "osm": "OpenStreetMap footprint (plan outline)",
+    "photos": "public photos (Wikimedia Commons ground views) and Esri World Imagery aerial, looked at only; sizes estimated",
+    "inferred": "not measured and not clearly visible: estimated"
+   }
+  },
+  {
+   "slug": "greek-theatre",
+   "name": "Hearst Greek Theatre",
+   "glb": "greek-theatre.glb",
+   "replacesOsmIds": [
+    "w24025050"
+   ],
+   "axisDeg": 38.241,
+   "axisOriginFrame": [
+    375.823,
+    87.655
+   ],
+   "heightsM": {
+    "roofClassImagery": "light",
+    "groundRefM": 129.32,
+    "groundMinM": 122.79,
+    "eaveMedianM": 134.33,
+    "roofTopM": 138.76,
+    "storeys": 1,
+    "skeneBlocks": [
+     [
+      -33.7,
+      -28.8,
+      -0.7,
+      9.4,
+      135.7
+     ],
+     [
+      8.4,
+      30.5,
+      -38.7,
+      -12.6,
+      134.3
+     ]
+    ],
+    "skeneFrontLengthM": 41.4,
+    "skeneTopM": 135.69
+   },
+   "triangles": 2863,
+   "glbBytes": 17420,
+   "roofResidualLidarMinusModelM": {
+    "median": 0.0,
+    "p10": -0.26,
+    "p90": 0.23,
+    "meanAbs": 0.35,
+    "cells": 16373,
+    "footprintCells": 16416
+   },
+   "footprintResidual": {
+    "iou": 0.997,
+    "osmAreaM2": 4104.0,
+    "modelPlanAreaM2": 4094.8,
+    "modelOutsideOsmM2": 1.5,
+    "osmUncoveredM2": 10.8,
+    "outlineDistanceM": {
+     "mean": 0.17,
+     "p90": 0.0
+    }
+   },
+   "footprintNote": null,
+   "parts": {
+    "roof": {
+     "triangles": 1733,
+     "materials": [
+      "ext-seating"
+     ],
+     "provenance": {
+      "lidar": "roof surface = TIN of the cleaned lidar grid (0.3 m tolerance)",
+      "photos": "roof material (aerial imagery)"
+     }
+    },
+    "facade": {
+     "triangles": 698,
+     "materials": [
+      "ext-wall-concrete"
+     ],
+     "provenance": {
+      "lidar": "seating bowl, orchestra and stage building heights (TIN of the lidar grid; skene from the grid)",
+      "osm": "outline",
+      "photos": "semicircular concrete seating, flat orchestra, stage building with engaged Doric columns and a central door (Wikimedia Commons Hearst_Greek_Theatre_(Berkeley,_CA).JPG)",
+      "inferred": "column count"
+     }
+    },
+    "skene": {
+     "triangles": 432,
+     "materials": [
+      "ext-trim",
+      "ext-wall-concrete",
+      "ext-clock-face"
+     ],
+     "provenance": {
+      "lidar": "seating bowl, orchestra and stage building heights (TIN of the lidar grid; skene from the grid)",
+      "osm": "outline",
+      "photos": "semicircular concrete seating, flat orchestra, stage building with engaged Doric columns and a central door (Wikimedia Commons Hearst_Greek_Theatre_(Berkeley,_CA).JPG)",
+      "inferred": "column count"
+     }
+    }
+   },
+   "sources": [
+    "Wikimedia Commons: Hearst_Greek_Theatre_(Berkeley,_CA).JPG (bowl and skene from the seats)",
+    "lidar: bowl surface and skene"
+   ],
+   "provenanceKey": {
+    "lidar": "2021 USGS 3DEP point cloud (heights)",
+    "osm": "OpenStreetMap footprint (plan outline)",
+    "photos": "public photos (Wikimedia Commons ground views) and Esri World Imagery aerial, looked at only; sizes estimated",
+    "inferred": "not measured and not clearly visible: estimated"
+   }
+  },
+  {
+   "slug": "sather-gate",
+   "name": "Sather Gate",
+   "glb": "sather-gate.glb",
+   "replacesOsmIds": [],
+   "axisDeg": 9.798,
+   "axisOriginFrame": [
+    -88.774,
+    472.801
+   ],
+   "heightsM": {
+    "groundM": 82.62,
+    "lidarTopM": 90.17
+   },
+   "triangles": 620,
+   "glbBytes": 7380,
+   "roofResidualLidarMinusModelM": {
+    "median": -1.18,
+    "p10": -2.88,
+    "p90": 0.37,
+    "meanAbs": 1.42,
+    "cells": 18,
+    "footprintCells": 82
+   },
+   "footprintResidual": null,
+   "footprintNote": "no OSM footprint: placed at the OSM gate node across the footway; residuals are over a 15 x 1.4 m rectangle and mostly measure the open arch",
+   "parts": {
+    "piers": {
+     "triangles": 264,
+     "materials": [
+      "ext-wall-granite",
+      "ext-trim",
+      "ext-copper",
+      "ext-skylight"
+     ],
+     "provenance": {
+      "lidar": "pier / arch tops from raw points (p98)",
+      "osm": "gate node position and the footway direction",
+      "photos": "two tall granite piers with globes, verdigris bronze arch with grille and medallion, lower side openings between shorter piers (Wikimedia Commons Berkeley_University_Sather_Gate.jpg)",
+      "inferred": "widths and heights proportioned from the photo"
+     }
+    },
+    "side-gates": {
+     "triangles": 192,
+     "materials": [
+      "ext-copper"
+     ],
+     "provenance": {
+      "lidar": "pier / arch tops from raw points (p98)",
+      "osm": "gate node position and the footway direction",
+      "photos": "two tall granite piers with globes, verdigris bronze arch with grille and medallion, lower side openings between shorter piers (Wikimedia Commons Berkeley_University_Sather_Gate.jpg)",
+      "inferred": "widths and heights proportioned from the photo"
+     }
+    },
+    "arch": {
+     "triangles": 164,
+     "materials": [
+      "ext-copper"
+     ],
+     "provenance": {
+      "lidar": "pier / arch tops from raw points (p98)",
+      "osm": "gate node position and the footway direction",
+      "photos": "two tall granite piers with globes, verdigris bronze arch with grille and medallion, lower side openings between shorter piers (Wikimedia Commons Berkeley_University_Sather_Gate.jpg)",
+      "inferred": "widths and heights proportioned from the photo"
+     }
+    }
+   },
+   "sources": [
+    "Wikimedia Commons: Berkeley_University_Sather_Gate.jpg (south side)",
+    "lidar: raw points at the gate",
+    "OSM node 288992419 (man_made=gate)"
+   ],
+   "provenanceKey": {
+    "lidar": "2021 USGS 3DEP point cloud (heights)",
+    "osm": "OpenStreetMap footprint (plan outline)",
+    "photos": "public photos (Wikimedia Commons ground views) and Esri World Imagery aerial, looked at only; sizes estimated",
+    "inferred": "not measured and not clearly visible: estimated"
+   },
+   "placement": {
+    "osmNode": "n288992419",
+    "lat": 37.8702403,
+    "lon": -122.259509,
+    "pathDistanceM": 0.03
    }
   }
  ]

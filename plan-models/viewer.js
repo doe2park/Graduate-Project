@@ -1405,15 +1405,103 @@ async function loadNeighbourShells() {
 // building when OSM has a name; no selection.
 const LIDAR_WALL = [0.80, 0.78, 0.74], LIDAR_ROOF = [0.69, 0.655, 0.60];  // sRGB; a touch lighter than the grey masses; roofs a little darker (the sky would turn a light grey roof blue)
 const LIDAR_NOTE = 'Other buildings: roof shapes from USGS 3DEP lidar (2021), footprints from OpenStreetMap; not surveyed, no interiors';
-const NUM_WORD = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
+const NUM_WORD = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen',
+  'sixteen', 'seventeen', 'eighteen', 'nineteen', 'twenty'];
 function lidarNote() {  // the one-line note: only the facts that hold on this page right now
   const n = lm.placed, trees = ltOn();  // lm / lt are declared further down; this runs only after the module has loaded
   const parts = ['Other buildings: roof shapes from USGS 3DEP lidar (2021), footprints from OpenStreetMap'];
+  if (lidar.fac) parts.push(`window patterns are schematic (by building type; ${lidar.fac.photos} from photos)`);
   if (n) parts.push(`${NUM_WORD[n] || n} landmark exterior${n > 1 ? 's' : ''} approximated from photos`);
   if (trees) parts.push('trees from lidar');
+  if (lidar.names) parts.push('building names from the UC Berkeley campus map, OpenStreetMap and Wikidata');
   parts.push('not surveyed, no interiors');
-  return n || trees ? parts.join('; ') : LIDAR_NOTE;
+  return parts.length > 2 ? parts.join('; ') : LIDAR_NOTE;
 }
+// Building names (campus-building-names.json, keyed by OSM id = lidar node name): public names only for campus / UC / college /
+// institution buildings; houses and unnamed buildings (private / unknown) are never named here. The review-only candidates are not read.
+const PUBLIC_CAMPUS = new Set(['campus-park', 'uc', 'college', 'institution']);
+const nameOf = id => { const r = lidar.names && lidar.names[id]; return r && r.name && PUBLIC_CAMPUS.has(r.campus) ? r : null; };
+const shortUse = u => { if (!u) return null; if (u.length <= 64) return u; const c = u.lastIndexOf(',', 62); return u.slice(0, c > 24 ? c : 62) + ' …'; };
+const nameLine = (r, tail) => [shortUse(r && r.use), r && r.yearBuilt ? 'built ' + r.yearBuilt : null, tail].filter(Boolean).join(' · ');
+// Facades on the lidar walls (campus-building-facades.json): ONE patched wall material for every chunk. Per wall vertex: aFW = (metres
+// along the wall re-cut into whole bays per straight wall run, so a window never wraps round a corner; metres above the wall foot) and
+// aFid = row of the facade table (-1: plain wall); the table is a 4 x N float texture (texelFetch). Storeys from world y and the
+// building's floor level, bays from aFW.x, windows by pattern (punched, ribbon, curtain, classical, blank, residential), base and top
+// bands. Calm: dark glass with a faint frame, no emissive. Where a bay or a storey covers only a few pixels (and beyond uFacFar) the
+// pattern gives way to its average tone, so the far campus does not shimmer. Sinks to the plain wall tone in Look inside.
+const FAC_FAR = isPhone ? 320 : 1400;
+function facadeUv(uv, idx, n, bay) {  // -> Float32Array(2n): u in bays per straight wall run (connected triangles), v = metres above the foot
+  const par = new Int32Array(n);
+  for (let i = 0; i < n; i++) par[i] = i;
+  const find = i => { while (par[i] !== i) { par[i] = par[par[i]]; i = par[i]; } return i; };
+  for (let t = 0; t < idx.length; t += 3) { const a = find(idx[t]); par[find(idx[t + 1])] = a; par[find(idx[t + 2])] = a; }
+  const lo = new Float32Array(n).fill(Infinity), hi = new Float32Array(n).fill(-Infinity);
+  for (let i = 0; i < n; i++) { const r = find(i), u = uv.getX(i); if (u < lo[r]) lo[r] = u; if (u > hi[r]) hi[r] = u; }
+  const W = new Float32Array(n * 2);
+  for (let i = 0; i < n; i++) {
+    const r = find(i), L = hi[r] - lo[r], nb = Math.round(L / bay);
+    W[2 * i] = nb >= 1 ? (uv.getX(i) - lo[r]) / L * nb : 0;  // runs shorter than half a bay: no windows
+    W[2 * i + 1] = uv.getY(i);
+  }
+  return W;
+}
+const facadeCompile = facU => sh => {
+  massSinkVertex(sh);
+  sh.uniforms.uFacTab = facU.uFacTab; sh.uniforms.uFacFar = facU.uFacFar;
+  sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 aFW;\nattribute float aFid;\nvarying vec2 vFW;\nflat varying float vFid;\nvarying float vFY;\nvarying float vFSk;')
+    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFW = aFW; vFid = aFid; vFY = position.y; vFSk = uSinkK * (1.0 - smoothstep(uSinkR.x, uSinkR.y, aD));');
+  sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+uniform highp sampler2D uFacTab; uniform float uFacFar; varying vec2 vFW; flat varying float vFid; varying float vFY; varying float vFSk; float facGlass = 0.0;
+float facH(float n) { return fract(sin(n * 12.9898) * 43758.5453); }`)
+    .replace('#include <color_fragment>', `#include <color_fragment>
+if (vFid > -0.5) {
+  int r = int(vFid + 0.5);
+  vec4 A = texelFetch(uFacTab, ivec2(0, r), 0), B = texelFetch(uFacTab, ivec2(1, r), 0), C = texelFetch(uFacTab, ivec2(2, r), 0), D = texelFetch(uFacTab, ivec2(3, r), 0);
+  float sH = A.x, gfh = A.y, ww = A.w, wh = B.x, baseM = B.z, topM = B.w, g0 = C.w, eave = D.w;
+  int pat = int(B.y + 0.5);
+  vec3 wall = C.rgb, acc = D.rgb, body = wall;
+  float hy = vFY - g0;
+  float fl = hy < gfh ? 0.0 : 1.0 + floor((hy - gfh) / sH);
+  float fy = hy < gfh ? hy / gfh : fract((hy - gfh) / sH);
+  float bi = floor(vFW.x), bx = fract(vFW.x);
+  // bands (kept at every distance): rusticated base, slab lines, plinth, cornice / parapet
+  if (pat == 3 && hy < baseM) body = wall * (fract(hy / 0.55) < 0.06 ? 0.8 : 0.93);
+  else if ((pat == 0 || pat == 1) && fy < 0.035) body = wall * 0.9;
+  if (pat == 5 && hy < 0.6) body = wall * 0.8;
+  if (vFY > eave - topM) body = mix(wall, acc, pat == 3 ? 0.22 : 0.1) * (vFY < eave - topM + 0.18 ? 0.78 : 1.0);
+  // windows
+  float sill = pat == 3 ? 0.22 : (1.0 - wh) * 0.55;
+  bool canWin = vFW.y > 1.2 && hy > 0.4 && vFY < eave - topM - 0.2;
+  bool win = false, frame = false;
+  if (pat == 0 || pat == 3) {
+    float wx = abs(bx - 0.5), hh = pat == 3 && fl == 0.0 ? wh * 0.9 : wh;
+    win = wx < ww * 0.5 && fy > sill && fy < sill + hh;
+    frame = win && (wx > ww * 0.5 - 0.03 || wx < 0.01 || fy < sill + 0.03);
+  } else if (pat == 1) {
+    win = fy > sill && fy < sill + wh;
+    frame = win && bx < 0.04;
+  } else if (pat == 2) {
+    win = fy > 0.07 && fy < 0.93;
+    frame = win && bx < 0.03;
+  } else if (pat == 5) {
+    float wx = abs(bx - 0.5);
+    win = facH(bi * 7.0 + fl * 13.0 + vFid) > 0.28 && wx < ww * 0.5 && fy > 0.3 && fy < 0.3 + wh;
+    frame = win && (wx > ww * 0.5 - 0.05 || fy < 0.33);
+  }
+  vec3 glass = mix(vec3(0.045, 0.055, 0.065), vec3(0.15, 0.18, 0.21), 0.35 + 0.3 * facH(bi + fl * 3.1 + vFid));
+  vec3 near = body;
+  if (win && canWin) { near = frame ? mix(wall, acc, 0.4) * 0.92 : glass; facGlass = frame ? 0.0 : 1.0; }
+  // anti-aliasing: bays / storeys per pixel; the pattern fades to its average tone before it can alias, and beyond uFacFar
+  float px = max(fwidth(vFW.x), fwidth(vFY) / sH);
+  float k = (1.0 - smoothstep(0.09, 0.22, px)) * (1.0 - smoothstep(uFacFar * 0.6, uFacFar, length(vViewPosition)));
+  float cov = canWin ? (pat == 1 ? wh : pat == 2 ? 0.8 : pat == 4 ? 0.0 : ww * wh * (pat == 5 ? 0.72 : 1.0)) : 0.0;
+  vec3 far = mix(body, vec3(0.1, 0.12, 0.14), cov * 0.55);
+  vec3 col = mix(mix(far, near, k), wall, vFSk);
+  facGlass *= k * (1.0 - vFSk);
+  diffuseColor.rgb *= col;
+}`)
+    .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.32, facGlass);');
+};
 const LIDAR_CHUNK_M = 300, LIDAR_EDGE_DEG = 40, LIDAR_EDGE_OPACITY = 0.26;
 const lidar = { group: new THREE.Group(), status: 'not started', hides: new Set(), shown: [], meshes: [], edges: null, mats: null, photo: null, info: null,
   ms: {}, counts: {}, gen: 0, hidden: new Set(), edgeRanges: null, colourSource: null };
@@ -1435,7 +1523,7 @@ const lidarRoofMap = sh => {
     .replace('#include <color_fragment>', `#include <color_fragment>
   if (vF > 0.5) { float u = (vHX.x + vHX.y) * 0.36, w = fwidth(u), f = abs(fract(u) - 0.5); diffuseColor.rgb *= 1.0 - 0.26 * (1.0 - smoothstep(0.2 - w, 0.2 + w, f)) * (1.0 - smoothstep(0.25, 0.5, w)); }`);
 };
-function lidarMaterials() {
+function lidarMaterials(facU) {
   const sinkMat = (m, key, fn) => { m.onBeforeCompile = fn || massSinkVertex; m.customProgramCacheKey = () => key; m.polygonOffset = true; m.polygonOffsetFactor = 1; m.polygonOffsetUnits = 1; return m; };
   const edge = new THREE.LineBasicMaterial({ color: 0x4b5563, transparent: true, opacity: LIDAR_EDGE_OPACITY, depthWrite: false });
   edge.onBeforeCompile = sh => {
@@ -1445,7 +1533,8 @@ function lidarMaterials() {
   };
   edge.customProgramCacheKey = () => 'lidar-edges-v2';
   return {
-    wall: sinkMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0, name: 'lidar-wall' }), 'lidar-wall-v1'),
+    wall: facU ? sinkMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0, name: 'lidar-wall' }), 'lidar-wall-facade-v1', facadeCompile(facU))
+      : sinkMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0, name: 'lidar-wall' }), 'lidar-wall-v1'),
     roof: sinkMat(new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.95, metalness: 0, envMapIntensity: 0.55, name: 'lidar-roof' }), 'lidar-roof-v4', lidarRoofMap),
     edge, sinkMat
   };
@@ -1463,6 +1552,8 @@ async function loadLidarBuildings() {
   lidar.status = 'loading';
   const t0 = performance.now();
   const coloursP = registry.campusBuildingColours ? fetchJson(new URL(registry.campusBuildingColours, registryUrl).href, true).catch(() => null) : Promise.resolve(null);
+  const opt = k => registry[k] ? fetchJson(new URL(registry[k], registryUrl).href, true).catch(() => null) : Promise.resolve(null);
+  const namesP = opt('campusBuildingNames'), facP = renderer.capabilities.isWebGL2 ? opt('campusBuildingFacades') : Promise.resolve(null);  // float table needs WebGL2: else plain walls
   const jUrl = new URL(registry.campusBuildings, registryUrl).href;
   const info = await fetchJson(jUrl, true).catch(() => null);
   let g = null;
@@ -1481,8 +1572,12 @@ async function loadLidarBuildings() {
   const root = g.scene.getObjectByName('campus-buildings') || g.scene;
   const tmpC = new THREE.Color(), skip = { offTerrain: 0, outOfRange: 0 };
   const shown = [];
+  const [namesJ, facJ] = await Promise.all([namesP, facP]);
+  const FB = facJ && facJ.buildings ? facJ.buildings : null;
+  if (namesJ && namesJ.buildings) lidar.names = namesJ.buildings;
   for (const node of root.children) {
     const ud = node.userData || {}, id = ud.osmId || node.name;
+    const fac = FB && !ud.canopy && FB[id] && FB[id].storeyH > 0 ? FB[id] : null;
     const parts = [];
     node.traverse(m => { if (m.isMesh) parts.push(m); });
     if (!parts.length) continue;
@@ -1508,14 +1603,16 @@ async function loadLidarBuildings() {
       }
       const idx = m.geometry.index ? Uint32Array.from(m.geometry.index.array) : Uint32Array.from({ length: n }, (_, i) => i);
       const hex = ((m.material.name || '').match(/-([0-9a-f]{6})$/i) || [])[1] || (ud.wallColour ? ud.wallColour.replace('#', '') : null);
-      return { roof, P, N, idx, n, hex };
+      const W = !roof && fac && m.geometry.attributes.uv ? facadeUv(m.geometry.attributes.uv, idx, n, fac.bayW || 3.2) : null;
+      return { roof, P, N, idx, n, hex, W };
     });
     const cx = sx / nv, cz = sz / nv;
     if (x0 < gx0 || x1 > gx1 || z0 < gz0 || z1 > gz1) { skip.offTerrain++; continue; }
     if (!campusMode && !ctxIds.has(id) && Math.hypot(cx - ctx.centre.x, cz - ctx.centre.y) > radius) { skip.outOfRange++; continue; }
     let dist = Infinity;  // to this building's plan rectangle, for the Look-inside sink
     for (const c of conv) for (let i = 0; i < c.n; i += 2) dist = Math.min(dist, rectDist(c.P[3 * i], c.P[3 * i + 2]));
-    shown.push({ id, name: ud.name || null, quality: ud.quality || null, canopy: !!ud.canopy, conv, box: [x0, x1, z0, z1], baseY, topY, dist, centre: [cx, cz], wallHex: ud.wallColour || null });
+    shown.push({ id, name: ud.name || null, quality: ud.quality || null, canopy: !!ud.canopy, conv, box: [x0, x1, z0, z1], baseY, topY, dist, centre: [cx, cz], wallHex: ud.wallColour || null,
+      fac: fac && conv.some(c => c.W) ? fac : null });
     await breathe();
   }
   // grey masses to hide: replacesOsmIds of the buildings shown, and footprints recorded as covered by one of them
@@ -1526,9 +1623,27 @@ async function loadLidarBuildings() {
   const colours = await coloursP;
   lidar.colourSource = colours && colours.buildings ? 'campus-building-colours.json (roof class, pitch, type; own palette)' : 'none (plain tones)';
   for (const b of shown) Object.assign(b, lidarColours(b, colours && colours.buildings ? colours.buildings[b.id] : null));
+  // facade table: one row of 4 RGBA float texels per building with a facade (walls take its colours; parapets the same wall tone)
+  const facRows = shown.filter(b => b.fac);
+  let facU = null;
+  if (facRows.length) {
+    const tab = new Float32Array(facRows.length * 16), lin = new THREE.Color();
+    facRows.forEach((b, k) => {
+      const f = b.fac, o = k * 16;
+      b.fid = k;
+      lin.set(f.wall); const w = [lin.r, lin.g, lin.b]; lin.set(f.accent); const a = [lin.r, lin.g, lin.b];  // hex -> linear
+      tab.set([f.storeyH, f.groundFloorH || f.storeyH, f.bayW, f.winW, f.winH, f.patternId, f.baseM || 0, f.topM || 0, w[0], w[1], w[2], f.groundM - y0, a[0], a[1], a[2], f.eaveM - y0], o);
+      const s = parseInt(f.wall.slice(1), 16); b.wallRGB = [(s >> 16 & 255) / 255, (s >> 8 & 255) / 255, (s & 255) / 255];  // sRGB, for the parapets
+      b.facMul = 1 + ((idHash(b.id) % 5) - 2) * 0.012;  // subtle per-building variation on top of the file's colour
+    });
+    const tex = new THREE.DataTexture(tab, 4, facRows.length, THREE.RGBAFormat, THREE.FloatType);
+    tex.needsUpdate = true;
+    facU = { uFacTab: { value: tex }, uFacFar: { value: FAC_FAR } };
+    lidar.fac = { rows: facRows.length, photos: facRows.filter(b => b.fac.src === 'photos').length, tex, u: facU };
+  }
   lidarRoofDetail(shown, colours && colours.buildings, info, y0);
   // chunks: one wall mesh and one roof mesh each
-  const mats = lidar.mats = lidarMaterials();
+  const mats = lidar.mats = lidarMaterials(facU);
   const chunks = new Map();
   shown.forEach((b, bi) => {
     const k = Math.floor(b.centre[0] / LIDAR_CHUNK_M) + ',' + Math.floor(b.centre[1] / LIDAR_CHUNK_M);
@@ -1541,12 +1656,19 @@ async function loadLidarBuildings() {
     for (const [, c] of list) { nV += c.n; nI += c.idx.length; }
     const P = new Float32Array(nV * 3), N = new Float32Array(nV * 3), aB = new Float32Array(nV), aD = new Float32Array(nV), I = new Uint32Array(nI);
     const col = new Float32Array(nV * 3), starts = [], bids = [], aF = kind === 'roof' ? new Float32Array(nV) : null;  // aF: 1 = roof of an OSM fallback box (hatched)
+    const fW = kind === 'wall' && facU ? new Float32Array(nV * 2) : null, fId = fW ? new Float32Array(nV).fill(-1) : null;  // facade uv / table row
     let v = 0, q = 0;
     for (const [bi, c] of list) {
       const b = shown[bi];
       starts.push(v); bids.push(bi);
       P.set(c.P, v * 3); N.set(c.N, v * 3); aB.fill(b.baseY, v, v + c.n); aD.fill(b.dist, v, v + c.n);
       for (let i = 0; i < c.idx.length; i++) I[q + i] = c.idx[i] + v;
+      if (fW && c.W && b.fid != null) {
+        fW.set(c.W, v * 2); fId.fill(b.fid, v, v + c.n);
+        col.fill(b.facMul, v * 3, (v + c.n) * 3);  // the facade shader brings the colour; the vertex colour is only the variation
+        v += c.n; q += c.idx.length;
+        continue;
+      }
       if (c.C) for (let i = 0; i < c.n; i++) { tmpC.setRGB(c.C[3 * i], c.C[3 * i + 1], c.C[3 * i + 2], THREE.SRGBColorSpace); col[3 * (v + i)] = tmpC.r; col[3 * (v + i) + 1] = tmpC.g; col[3 * (v + i) + 2] = tmpC.b; }  // per-vertex roof tones (lidarRoofDetail)
       else {
         const s3 = kind === 'wall' ? b.wallRGB : b.roofRGB;  // sRGB 0-1
@@ -1562,6 +1684,7 @@ async function loadLidarBuildings() {
     geo.setAttribute('aB', new THREE.BufferAttribute(aB, 1)); geo.setAttribute('aD', new THREE.BufferAttribute(aD, 1));
     geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
     if (aF) geo.setAttribute('aF', new THREE.BufferAttribute(aF, 1));
+    if (fW) { geo.setAttribute('aFW', new THREE.BufferAttribute(fW, 2)); geo.setAttribute('aFid', new THREE.BufferAttribute(fId, 1)); }
     geo.setIndex(new THREE.BufferAttribute(I, 1));
     geo.computeBoundingBox(); geo.computeBoundingSphere();
     tris += nI / 3;
@@ -1581,6 +1704,7 @@ async function loadLidarBuildings() {
   if (calmK > 0) lidarCalm(calmK);
   rebuildMasses();  // the replaced grey masses go in the same frame as the lidar buildings appear
   czTint();  // construction check finished first: its buildings take the scaffold tone now
+  buildPlaceNames();  // building names (the landmark names follow when the models are placed)
   updateContext();
   syncControls();
   shadowDirty();
@@ -1826,7 +1950,7 @@ function lidarHide(ids) {
 }
 
 // ---- landmark exteriors (tools/campus_landmarks.py: landmarks/landmarks.json + one Draco GLB each) -----------------------------------
-// Five photo-informed exterior models (Campanile, Doe, Hearst Mining, Evans, Cory) in the campus_lidar frame, placed exactly like the lidar
+// Photo-informed exterior models (fifteen in landmarks.json; the note counts what is placed) in the campus_lidar frame, placed exactly like the lidar
 // buildings (frame -> lat/lon -> scene, y - y0) through the wrapper's matrix. Each replaces the lidar building(s) in replacesOsmIds, and is
 // only drawn where those are drawn (same range rules). Same behaviour as the lidar buildings: in lidar.group (hidden with the surroundings and
 // without terrain), wall feet clamped to the drawn ground, sink to plinths / calm in Look inside, sun shadows (cast on desktop), faint crease
@@ -1846,10 +1970,21 @@ async function loadLandmarks() {
   const A = (ex[0] - o[0]) / 100, B = (ez[0] - o[0]) / 100, C = (ex[1] - o[1]) / 100, D = (ez[1] - o[1]) / 100, y0 = terr.y0;
   const shownIds = new Set(lidar.shown.map(b => b.id)), tmp = new THREE.Vector3();
   const sinkFn = sh => { lidarRoofSink(sh); };
+  // a model that replaces no lidar building (Sather Gate: placed at its OSM gate node, GLB in the same frame) is drawn where its anchor
+  // falls inside the drawn terrain and, on building pages, within the surroundings radius
+  const R = ctx.data.radiusM || 250, inRange = d => {
+    const a = d.axisOriginFrame || (d.placement ? [(d.placement.lon - L.origin.lon) * mdeg(L.origin.lat)[1], -(d.placement.lat - L.origin.lat) * mdeg(L.origin.lat)[0]] : null);
+    if (!a) return false;
+    const X = A * a[0] + B * a[1] + o[0], Z = C * a[0] + D * a[1] + o[1];
+    return X > terr.x0 + 1 && X < terr.x0 + (terr.nx - 1) * terr.sp - 1 && Z > terr.z0 + 1 && Z < terr.z0 + (terr.nz - 1) * terr.sp - 1 && (campusMode || Math.hypot(X - ctx.centre.x, Z - ctx.centre.y) <= R);
+  };
   await Promise.all(L.landmarks.map(async d => {
     const rec = { slug: d.slug, name: d.name, status: 'pending', replaces: d.replacesOsmIds || [] };
+    rec.nm = rec.replaces.length ? nameOf(rec.replaces[0]) : null;  // names file first (Sather Gate has no building entry)
+    if (rec.nm) rec.name = rec.nm.name;
+    rec.short = rec.nm && rec.nm.shortName || rec.name;
     lm.list.push(rec);
-    if (!rec.replaces.length || !rec.replaces.every(id => shownIds.has(id))) { rec.status = 'not in range'; return; }
+    if (rec.replaces.length ? !rec.replaces.every(id => shownIds.has(id)) : !inRange(d)) { rec.status = 'not in range'; return; }
     const g = await shellLoader().loadAsync(new URL(d.glb, url).href).catch(() => null);
     if (!g) { rec.status = 'no file'; return; }
     if (lidar.status !== 'loaded') { rec.status = 'dropped'; return; }
@@ -2369,7 +2504,7 @@ function czTint() {  // lidar buildings that OSM tags as under construction: a l
   if (cz.status !== 'done' || lidar.status !== 'loaded') return;
   let n = 0;
   for (const m of lidar.meshes) {
-    const { starts, bids } = m.userData, col = m.geometry.attributes.color;
+    const { starts, bids } = m.userData, col = m.geometry.attributes.color, fid = m.geometry.attributes.aFid;
     if (!starts || !col) continue;
     let ch = false;
     for (let k = 0; k < bids.length; k++) {
@@ -2377,9 +2512,10 @@ function czTint() {  // lidar buildings that OSM tags as under construction: a l
       if (!cz.buildings.has(b.id)) continue;
       const s0 = starts[k], e = k + 1 < starts.length ? starts[k + 1] : col.count, t = new THREE.Color().setRGB(CZ_SCAFFOLD[0], CZ_SCAFFOLD[1], CZ_SCAFFOLD[2], THREE.SRGBColorSpace);
       for (let i = s0; i < e; i++) col.setXYZ(i, t.r, t.g, t.b);
+      if (fid) fid.array.fill(-1, s0, e);  // scaffold: no facade pattern
       ch = true; if (m.userData.lidar === 'wall') n++;
     }
-    if (ch) col.needsUpdate = true;
+    if (ch) { col.needsUpdate = true; if (fid) fid.needsUpdate = true; }
   }
   cz.tinted = n;
   requestRender();
@@ -2417,12 +2553,18 @@ function setConstruction(on) {
 const PN_CAP = isPhone ? 6 : 12;
 const pn = { on: true, items: [], built: false };
 const PN_REACH = { glade: 1300, plaza: 330, creek: 1200, gate: 420, grove: 480, park: 650, pitch: 900, water: 260, garden: 320, place: 600, landmark: 420, model: 1500 };
+// Building names (second switch "Building names"): the short names of the named campus-park / UC buildings, on the roof, in the same
+// label system (own cap BN_CAP, reach by footprint size, never over a registry building label or another name); the landmark models'
+// names go with them. A building found with the search box is shown first (bn.focus).
+const BN_CAP = isPhone ? 5 : 12;
+const bn = { on: true, focus: null };
+const normName = s => String(s || '').toLowerCase().replace(/[’']/g, '').replace(/\s+/g, ' ').trim();
 function buildPlaceNames() {
-  if (!campusMode || !ctx.groundData || !ctx.groundData.labels && !lm.placed) return;
+  if (!campusMode || !ctx.groundData && !lidar.names) return;
   for (const it of pn.items) it.el.remove();
   pn.items = [];
   const seen = new Map();
-  for (const L of ctx.groundData.labels || []) {
+  for (const L of (ctx.groundData && ctx.groundData.labels) || []) {
     const k = L.k;
     if (!PN_REACH[k] || k === 'model') continue;
     if (k === 'landmark' && !(L.a || L.len || /\b(Hill|Rock|Oak|Theatre|Village)\b/.test(L.n))) continue;  // plaques, busts, memorial points: not place names
@@ -2434,13 +2576,20 @@ function buildPlaceNames() {
     if (prev && prev.reach >= reach) continue;
     seen.set(L.n, { L, k, reach, size });
   }
-  for (const r of lm.list) if (r.status === 'loaded') seen.set(r.name, { L: { n: r.name, x: r.centre[0], z: r.centre[1] }, k: 'model', reach: PN_REACH.model, size: 100, y: r.topY + 3 });
-  for (const { L, k, reach, size, y } of seen.values()) {
+  for (const r of lm.list) if (r.status === 'loaded') seen.set(r.short, { L: { n: r.short, x: r.centre[0], z: r.centre[1] }, k: 'model', reach: PN_REACH.model, size: 100, y: r.topY + 3, id: r.replaces[0] || 'landmark:' + r.slug });
+  const regNames = new Set(registry.buildings.map(b => normName(b.name)));
+  if (lidar.names && lidar.status === 'loaded') for (const b of lidar.shown) {
+    const nm = lidar.names[b.id];
+    if (!nm || !nm.shortName || !(nm.campus === 'campus-park' || nm.campus === 'uc') || lidar.hidden.has(b.id) || regNames.has(normName(nm.shortName)) || seen.has(nm.shortName)) continue;
+    const size = Math.sqrt(Math.max(1, (b.box[1] - b.box[0]) * (b.box[3] - b.box[2])));
+    seen.set(nm.shortName, { L: { n: nm.shortName, x: b.centre[0], z: b.centre[1] }, k: 'bldg', reach: Math.max(260, Math.min(1000, 160 + size * 9)), size, y: b.topY + 2, id: b.id });
+  }
+  for (const { L, k, reach, size, y, id } of seen.values()) {
     if (!terr.on && y == null) continue;
-    const el = h('div', { class: 'pname' + (k === 'creek' || k === 'water' ? ' w' : k === 'model' ? ' lm' : ''), text: L.n });
+    const el = h('div', { class: 'pname' + (k === 'creek' || k === 'water' ? ' w' : k === 'model' ? ' lm' : k === 'bldg' ? ' b' : ''), text: L.n });
     el.style.display = 'none';
     labelBox.append(el);
-    pn.items.push({ el, k, reach: reach * (isPhone ? 0.6 : 1), size, p: new THREE.Vector3(L.x, y != null ? y : groundAt(L.x, L.z) + 1.2, L.z), w: 0, shown: false });
+    pn.items.push({ el, k, id, bn: k === 'model' || k === 'bldg', reach: reach * (isPhone ? 0.6 : 1), size, p: new THREE.Vector3(L.x, y != null ? y : groundAt(L.x, L.z) + 1.2, L.z), w: 0, shown: false });
   }
   pn.built = true;
   if (cz.status === 'done') czLabels();  // the construction labels live in the same list
@@ -2449,27 +2598,28 @@ function buildPlaceNames() {
 const _pp = new THREE.Vector3();
 function placePlaceNames(taken) {
   if (!pn.items.length) return;
-  const base = ctx.group.visible && !plan.on && !walk.active, on = pn.on && base;
+  const base = ctx.group.visible && !plan.on && !walk.active, on = pn.on && base, onB = bn.on && base;
   const w = pane.clientWidth, hh = pane.clientHeight, cand = [];
   for (const it of pn.items) {
-    if (!(it.cz ? base && cz.on : on)) { if (it.shown) { it.el.style.display = 'none'; it.shown = false; } continue; }
+    if (!(it.cz ? base && cz.on : it.bn ? onB : on)) { if (it.shown) { it.el.style.display = 'none'; it.shown = false; } continue; }
     const d = camera.position.distanceTo(it.p), dep = (camera.position.y - it.p.y) / Math.max(1, d);  // sine of the look-down angle
-    const a = (1 - sstep(0.65 * it.reach, it.reach, d)) * (it.k === 'model' ? 1 : sstep(0.07, 0.16, dep));  // ground names fade out at grazing angles
+    const foc = bn.focus && it.id === bn.focus;
+    const a = foc ? 1 : (1 - sstep(0.65 * it.reach, it.reach, d)) * (it.bn ? 1 : sstep(0.07, 0.16, dep));  // ground names fade out at grazing angles
     _pp.copy(it.p).project(camera);
     if (a < 0.05 || _pp.z > 1 || Math.abs(_pp.x) > 0.97 || _pp.y > 0.97 || _pp.y < -0.88) { if (it.shown) { it.el.style.display = 'none'; it.shown = false; } continue; }
-    cand.push({ it, a, x: (_pp.x + 1) / 2 * w, y: (1 - _pp.y) / 2 * hh, score: a * (1 + it.size / 60) * (it.k === 'model' ? 3 : it.k === 'glade' || it.k === 'creek' ? 1.6 : 1) / (1 + d / 400) });
+    cand.push({ it, a, x: (_pp.x + 1) / 2 * w, y: (1 - _pp.y) / 2 * hh, score: (foc ? 1e3 : 1) * a * (1 + it.size / 60) * (it.k === 'model' ? 4.5 : it.k === 'bldg' ? 1.3 : it.k === 'glade' || it.k === 'creek' ? 1.6 : 1) / (1 + d / 400) });
   }
   cand.sort((p, q) => q.score - p.score);
   const placed = taken ? taken.slice() : [];
-  let n = 0;
+  let n = 0, nB = 0;
   for (const c of cand) {
     const it = c.it;
     if (!it.shown) { it.el.style.display = ''; it.shown = true; }
     if (!it.w) { it.w = it.el.offsetWidth || 80; it.hgt = it.el.offsetHeight || 14; }
     const r = [c.x - it.w / 2 - 3, c.y - it.hgt / 2 - 2, c.x + it.w / 2 + 3, c.y + it.hgt / 2 + 2];
-    const clash = n >= PN_CAP || placed.some(q => r[0] < q[2] && r[2] > q[0] && r[1] < q[3] && r[3] > q[1]);
+    const clash = (it.bn ? nB >= BN_CAP : n >= PN_CAP) || placed.some(q => r[0] < q[2] && r[2] > q[0] && r[1] < q[3] && r[3] > q[1]);
     if (clash) { it.el.style.display = 'none'; it.shown = false; continue; }
-    placed.push(r); n++;
+    placed.push(r); if (it.bn) nB++; else n++;
     it.el.style.opacity = c.a.toFixed(2);
     it.el.style.transform = `translate(${(c.x - it.w / 2).toFixed(1)}px, ${(c.y - it.hgt / 2).toFixed(1)}px)`;
   }
@@ -2741,7 +2891,9 @@ function syncControls() {
   $('lidarNote').hidden = !lidarOn();
   $('lidarNote').textContent = lidarNote();
   $('placeNamesOn').checked = pn.on;
-  $('placeNamesOn').disabled = !pn.items.some(it => !it.cz);
+  $('placeNamesOn').disabled = !pn.items.some(it => !it.cz && !it.bn);
+  $('bldgNamesOn').checked = bn.on;
+  $('bldgNamesOn').disabled = !pn.items.some(it => it.bn);
   $('czOn').checked = cz.on;
   $('czOn').disabled = !ctx.available || cz.status !== 'done';
   $('czRow').hidden = !ctx.available;
@@ -4813,7 +4965,7 @@ function hoverAt(cx, cy) {
   if (hit && hit.object.userData.landmark) {
     const rec = lm.list.find(x => x.slug === hit.object.userData.landmark);
     setHover(null);
-    tip.replaceChildren(rec ? rec.name : 'Landmark', h('small', { text: 'exterior from lidar and photos · not surveyed' }));
+    tip.replaceChildren(rec ? rec.name : 'Landmark', h('small', { text: nameLine(rec && rec.nm, 'exterior from lidar and photos · not surveyed') }));
     tip.style.left = (cx - r.left + 14) + 'px'; tip.style.top = (cy - r.top + 12) + 'px';
     tip.hidden = false;
     lidarHover = 'landmark:' + hit.object.userData.landmark;
@@ -4823,12 +4975,15 @@ function hoverAt(cx, cy) {
     const b = lidarBuildingAt(hit);
     setHover(null);
     const fb = b && b.quality === 'osm-fallback', uc = b && cz.buildings.has(b.id);
-    if (b && (b.name || fb || uc)) {
-      tip.replaceChildren(b.name || (uc ? 'Building under construction' : 'Building'), h('small', { text: uc ? 'under construction (OpenStreetMap) · ' + (fb ? 'height estimated' : 'lidar shape of 2021') : fb ? 'built after the 2021 lidar · height estimated' : 'lidar roof shape · not surveyed' }));
+    // with the names file: public names only (houses / unnamed: nothing, or a plain "Building" for the estimated / construction cases)
+    const nm = b && lidar.names ? nameOf(b.id) : null, title = lidar.names ? nm && nm.name : b && b.name;
+    if (b && (title || fb || uc)) {
+      const st = uc ? 'under construction (OpenStreetMap) · ' + (fb ? 'height estimated' : 'lidar shape of 2021') : fb ? 'built after the 2021 lidar · height estimated' : 'lidar roof shape · not surveyed';
+      tip.replaceChildren(title || (uc ? 'Building under construction' : 'Building'), h('small', { text: nm ? nameLine(nm, st) : st }));
       tip.style.left = (cx - r.left + 14) + 'px'; tip.style.top = (cy - r.top + 12) + 'px';
       tip.hidden = false;
     }
-    lidarHover = b && (b.name || fb || uc) ? b.id : null;
+    lidarHover = b && (title || fb || uc) ? b.id : null;
     return null;
   }
   lidarHover = null;
@@ -5293,6 +5448,48 @@ setTimeout(() => loadLidarBuildings().catch(e => { lidar.status = 'failed'; cons
 setTimeout(() => loadLidarTrees().catch(e => { lt.status = 'failed'; console.info('lidar trees not loaded:', e && e.message); }), 0);
 setTimeout(() => { if (!pn.built) buildPlaceNames(); }, 0);  // names of places now; landmark names join when the models are placed
 $('placeNamesOn').addEventListener('change', () => { pn.on = $('placeNamesOn').checked; requestRender(); });
+$('bldgNamesOn').addEventListener('change', () => { bn.on = $('bldgNamesOn').checked; requestRender(); });
+// campus view: find a building by name, other / former names or abbreviation (names file; the registry buildings by their names) and
+// fly to it; its name label is shown first while it is the focus. Building pages keep the room search.
+function findBuildings(qs) {
+  const q = normName(qs);
+  if (q.length < 2) return [];
+  const out = [], score = (s, k) => { const t = normName(s); if (!t) return 9; if (t === q) return k; if (t.startsWith(q)) return k + 1; if ((' ' + t).includes(' ' + q)) return k + 2; return t.includes(q) ? k + 3 : 9; };
+  for (const b of registry.buildings) { const s = score(b.name, 0); if (s < 9) out.push({ s, reg: b.id, name: b.name, sub: b.external ? 'BIM twin' : 'plan model' }); }
+  const shownIds = new Set(lidar.shown.map(b => b.id));
+  if (lidar.names) for (const [id, r] of Object.entries(lidar.names)) {
+    if (!shownIds.has(id) || !nameOf(id)) continue;
+    let best = 9, via = null;
+    for (const [list, k, lab] of [[[r.name, r.shortName], 0, null], [[r.abbreviation], 0, null], [r.altNames || [], 1, 'also'], [r.oldNames || [], 1, 'formerly']])
+      for (const s of list) { const v = score(s, k); if (v < best) { best = v; via = lab ? `${lab} ${s}` : null; } }
+    if (best < 9) out.push({ s: best, id, name: r.name, sub: [via, r.abbreviation && !via ? r.abbreviation : null, r.yearBuilt ? 'built ' + r.yearBuilt : null].filter(Boolean).join(' · ') });
+  }
+  return out.sort((a, b) => a.s - b.s || a.name.length - b.name.length).slice(0, 8);
+}
+function flyToLidar(id) {
+  const b = lidar.shown.find(x => x.id === id);
+  if (!b) return;
+  const c = new THREE.Vector3((b.box[0] + b.box[1]) / 2, (b.baseY + b.topY) / 2, (b.box[2] + b.box[3]) / 2), s = Math.max(b.box[1] - b.box[0], b.box[3] - b.box[2], b.topY - b.baseY);
+  const dir = camera.position.clone().sub(controls.target);
+  dir.y = Math.max(dir.y, 0.9 * Math.hypot(dir.x, dir.z));
+  dir.normalize();
+  bn.focus = id;
+  flyTo(c.clone().addScaledVector(dir, Math.max(110, 2.4 * s)), c);
+}
+function pickBuilding(r) {
+  if (r.reg) selectBuilding(r.reg, { fly: true }); else flyToLidar(r.id);
+  if (innerWidth <= 820) document.body.classList.remove('panel-open');
+}
+if (campusMode) {
+  const box = $('bresults');
+  const show = () => {
+    const qs = $('bq').value, res = findBuildings(qs);
+    box.replaceChildren(...res.map((r, i) => h('div', { class: 'res' + (i ? '' : ' first'), onclick: () => pickBuilding(r) }, h('b', { text: r.name }), h('small', { text: r.sub || '' }))));
+    if (!res.length && normName(qs).length >= 2) box.replaceChildren(h('div', { class: 'none', text: lidar.names ? 'No building of that name' : 'Building names not loaded' }));
+  };
+  $('bq').addEventListener('input', show);
+  $('bq').addEventListener('keydown', e => { if (e.key === 'Enter') { const r = findBuildings($('bq').value)[0]; if (r) pickBuilding(r); } if (e.key === 'Escape') { $('bq').value = ''; box.replaceChildren(); bn.focus = null; requestRender(); } });
+}
 $('czOn').addEventListener('change', () => setConstruction($('czOn').checked));
 setTimeout(() => czStart().catch(e => { cz.status = 'failed'; console.info('construction zones not checked:', e && e.message); }), 1200);  // after the first frames; never blocks
 // ?browse=1 (or ?browse=L3: that level in focus) opens Look inside once the page has settled (after the carried picture has faded)
