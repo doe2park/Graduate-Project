@@ -138,7 +138,7 @@ LCA 패키지에는 아직 활용 안 한 PDF도 있음:
 |---|---|---|
 | `extract_lca.py` | **신규** | LCA xlsx → JSON 추출 스크립트 |
 | `data/bechtel_lca.json` | **신규** | 4 elements + totals + LEED 점수 band |
-| `grimes-campus-map-arcgis.html` | 수정 | LCA fetch, Engineer Material Reuse 패널, Public LCA 카드, Engineer LEED 패널을 meter-aware로 개선 |
+| `legacy/grimes-campus-map-arcgis.html` (was `grimes-campus-map-arcgis.html`) | 수정 | LCA fetch, Engineer Material Reuse 패널, Public LCA 카드, Engineer LEED 패널을 meter-aware로 개선 |
 
 (이전 주 작업: `extract_leed.py`, `data/bechtel_leed.json`, Engineer Design Intent 패널, Public LEED badge)
 

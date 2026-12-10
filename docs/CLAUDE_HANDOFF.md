@@ -52,7 +52,7 @@ Reconstruction and rendering are parts of the system, not the research contribut
 |---|---|---|
 | Full BIM Explorer | [Open complete Grimes model](https://doe2park.github.io/Graduate-Project/grimes-bim-explorer.html?model=full) | [Generated page](../grimes-bim-explorer.html), [editable modules](../viewer-src/bim-explorer/) |
 | Element BIM viewer | [Open viewer](https://doe2park.github.io/Graduate-Project/grimes-bim-viewer.html) | [HTML](../grimes-bim-viewer.html) |
-| Campus map | [Open map](https://doe2park.github.io/Graduate-Project/grimes-campus-map-arcgis.html) | [HTML](../grimes-campus-map-arcgis.html) |
+| Campus model (hub) | [Open campus](https://doe2park.github.io/Graduate-Project/campus-twin/?layer=energy) | [Viewer copy](../plan-models/), [energy buildings](../plan-models/campus-energy-buildings.json); old map: [legacy](../legacy/grimes-campus-map-arcgis.html) |
 | Energy dashboard | [Open dashboard](https://doe2park.github.io/Graduate-Project/campus-energy-dashboard.html) | [HTML](../campus-energy-dashboard.html) |
 | Weekly history | [Open report](https://doe2park.github.io/Graduate-Project/weekly-report.html) | [HTML](../weekly-report.html) |
 | Scan/BIM | [Open comparison](https://doe2park.github.io/Graduate-Project/scan-compare.html) | [HTML](../scan-compare.html) |

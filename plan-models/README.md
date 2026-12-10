@@ -39,6 +39,27 @@ Hall, O'Brien Hall and the campus view on 8 Dec 2026, by the owner's decision.
 - **Neighbours:** other buildings in this folder are drawn as their exterior
   shell (`<id>-shell.glb`); everything else is a grey mass from OpenStreetMap.
 
+## Energy layer (campus view)
+
+Since 10 Dec 2026 the campus view is the campus hub; the ArcGIS map was retired to
+`legacy/grimes-campus-map-arcgis.html`. `?layer=energy` (or the "Latest electricity
+demand" switch) puts a pin on the roof of each building of the energy feed:
+
+- **Data:** UC Berkeley BMO feed (legacy), read only from the `data` branch:
+  `campus_energy.json`, `campus_energy_history.json`, `energy_baseline.json`, the same
+  files the old map read. `campus-energy.js` carries the old map's helper block verbatim
+  (`tests/campus-map-honesty.test.cjs` checks both copies).
+- **Colours:** the old map legend: low < 100 kW, medium 100-300 kW, high > 300 kW; grey
+  when there is no reading or it is older than 24 h ("No live reading"). Ring: the five
+  largest users now.
+- **Card:** latest kW, reading time (Pacific), the hour-of-week "typical" comparison,
+  the readings of the last 24 h, meters summed, and a link to the energy dashboard
+  (`campus-energy-dashboard.html?b=<id>`).
+- **Buildings:** `campus-energy-buildings.json`, the old map's list of 61 buildings with
+  the 3D building each is drawn as (registry id or lidar OSM id; `no3d`: not drawn). Built
+  by the private kit tool `campus_energy_links.mjs`. Pin positions are roofs of lidar or
+  plan models, not surveyed.
+
 ## Files
 
 `buildings.json` is the registry: one entry per building, paths relative to

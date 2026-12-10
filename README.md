@@ -16,7 +16,7 @@ No installation is required. Open a live page, rather than its HTML source on Gi
 
 | Interface | Live demonstration | Source | Purpose |
 |---|---|---|---|
-| Campus map | [Open map](https://doe2park.github.io/Graduate-Project/grimes-campus-map-arcgis.html) | [HTML](grimes-campus-map-arcgis.html) | Geographic context and available utility observations for 61 buildings |
+| Campus model | [Open campus](https://doe2park.github.io/Graduate-Project/campus-twin/?layer=energy) | [Viewer](plan-models/), [building list](plan-models/campus-energy-buildings.json) | 3D campus with the latest electricity demand per metered building (energy layer); the old 2D ArcGIS map is kept at [legacy/](legacy/grimes-campus-map-arcgis.html) |
 | Energy dashboard | [Open dashboard](https://doe2park.github.io/Graduate-Project/campus-energy-dashboard.html) | [HTML](campus-energy-dashboard.html) | Compare demand, building categories and reporting availability |
 | Weekly history | [Open weekly report](https://doe2park.github.io/Graduate-Project/weekly-report.html) | [HTML](weekly-report.html) | Review archived observations, sample counts and seven-day windows |
 | BIM explorer (latest) | [Open full Grimes model](https://doe2park.github.io/Graduate-Project/grimes-bim-explorer.html?model=full) | [HTML](grimes-bim-explorer.html) · [Editable source](viewer-src/bim-explorer/) | Inspect original materials, search object IDs, isolate/hide objects, and section the whole building |
@@ -94,7 +94,7 @@ cd Graduate-Project
 python3 -m http.server 8000
 ```
 
-Open `http://localhost:8000/grimes-campus-map-arcgis.html`. Internet access is needed for CDN libraries and online data. Cloning the repository also downloads its tracked public assets; local Gaussian training outputs are not included.
+Open `http://localhost:8000/campus-twin/?layer=energy`. Internet access is needed for CDN libraries and online data. Cloning the repository also downloads its tracked public assets; local Gaussian training outputs are not included.
 
 To train a Gaussian scene for a capture yourself (Mac or Windows with a GPU), follow the [Gaussian training guide](docs/GAUSSIAN_TRAINING_GUIDE.md).
 

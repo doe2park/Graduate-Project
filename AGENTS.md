@@ -24,7 +24,8 @@ every page is a self-contained HTML file.
 
 | Page | Role |
 |---|---|
-| `grimes-campus-map-arcgis.html` | Hub. ArcGIS map, 61 buildings, live kW/water/steam, built-in chatbot |
+| `campus-twin/` → `plan-models/index.html?view=campus` | Hub (since 2026-12-10). 3D campus model; energy layer (`?layer=energy`, `?bldg=<id>`) reads the same data-branch files as the old map, buildings from `plan-models/campus-energy-buildings.json`. Viewer source is private (`work/new-building-kit/viewer/`), copied flat into `plan-models/` |
+| `legacy/grimes-campus-map-arcgis.html` | Retired ArcGIS map (Engineer panels, water/steam, LCA, chatbot), kept working; `grimes-campus-map-arcgis.html` is now a redirect to `campus-twin/?layer=energy` |
 | `grimes-bim-viewer.html` | Grimes element-tier BIM viewer (Three.js + draco GLB, no external BIM service) |
 | `campus-energy-dashboard.html` | Campus charts (Chart.js) |
 | `grimes-performance.html` | LEED design-vs-actual M&V, live; Platinum scorecard section |

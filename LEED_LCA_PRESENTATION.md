@@ -8,7 +8,7 @@
 
 | | URL |
 |---|---|
-| **Live map** | https://doe2park.github.io/Graduate-Project/grimes-campus-map-arcgis.html |
+| **Live map** | https://doe2park.github.io/Graduate-Project/legacy/grimes-campus-map-arcgis.html |
 | **Preview** (panels in popup context) | https://doe2park.github.io/Graduate-Project/leed-lca-preview.html |
 | GitHub repo | https://github.com/doe2park/Graduate-Project |
 

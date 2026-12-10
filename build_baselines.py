@@ -16,7 +16,7 @@ into a 4-tier baseline lookup that the front-end can consult to forecast
     Tier 3: hour                   — pooled across all days
     Tier 4: building mean          — last resort
 
-Output: data/baselines.json (loaded once by grimes-campus-map-arcgis.html).
+Output: data/baselines.json (was loaded by the campus map, now legacy/grimes-campus-map-arcgis.html).
 
 Re-run after new archive snapshots arrive (or wire into bmo_fetch_campus.py).
 """

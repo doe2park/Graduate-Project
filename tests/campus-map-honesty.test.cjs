@@ -1,7 +1,8 @@
-// Pure-function tests for the data-honesty helpers in grimes-campus-map-arcgis.html.
+// Pure-function tests for the data-honesty helpers of the retired campus map (legacy/grimes-campus-map-arcgis.html) and of the
+// 3D campus energy layer (plan-models/campus-energy.js), which carries the same helper block verbatim.
 // No browser needed: extracts the /* MAP DATA HELPERS */ block and runs it in a vm sandbox.
 const {test}=require('node:test');const assert=require('node:assert/strict');const fs=require('fs'),vm=require('vm'),path=require('path');
-const file=process.env.CAMPUS_MAP||path.join(__dirname,'../grimes-campus-map-arcgis.html');
+const file=process.env.CAMPUS_MAP||path.join(__dirname,'../legacy/grimes-campus-map-arcgis.html');
 const source=fs.readFileSync(file,'utf8');
 function block(start,end){const a=source.indexOf(start);if(a<0)return '';const b=source.indexOf(end,a);return b<0?'':source.slice(a,b)}
 function load(){const ctx={console,Date,Number,Math,Intl,String,Object,Array,isFinite,isNaN,parseInt,parseFloat};vm.createContext(ctx);vm.runInContext(block('/* MAP DATA HELPERS */','/* END MAP DATA HELPERS */'),ctx);return ctx}
@@ -147,3 +148,49 @@ test('"typical" comes from the current Pacific hour-of-week baseline, not the re
  require('node:vm').runInNewContext(fn,ctx);assert.equal(w.getBaseline('grimes',Date.now()),null);
  const b168=Array.from({length:168},(_,i)=>i);w.energyBaseline={buildings:{grimes:{baseline168:b168,sigma:13.4,n_hours:778},thin:{baseline168:b168,sigma:2,n_hours:30},bad:{baseline168:[1,2]}}};
  assert.deepEqual({...w.getBaseline('grimes',Date.now())},{mean:53,std:13.4,n:778,tier:1});assert.equal(w.getBaseline('thin',Date.now()).tier,3);assert.equal(w.getBaseline('bad',Date.now()),null);assert.equal(w.getBaseline('nope',Date.now()),null);assert.equal(w.getBaseline('grimes',NaN),null)});
+
+// ---- 3D campus energy layer (plan-models/campus-energy.js) and the retirement of the map ----
+const root=path.join(__dirname,'..');
+const energySrc=fs.readFileSync(path.join(root,'plan-models/campus-energy.js'),'utf8');
+function blockOf(src,start,end){const a=src.indexOf(start);if(a<0)return '';const b=src.indexOf(end,a);return b<0?'':src.slice(a,b)}
+function loadEnergy(){const ctx={console,Date,Number,Math,Intl,String,Object,Array,isFinite,isNaN,parseInt,parseFloat};vm.createContext(ctx);
+  vm.runInContext(blockOf(energySrc,'/* MAP DATA HELPERS */','/* END MAP DATA HELPERS */')+blockOf(energySrc,'/* ENERGY LAYER','/* END ENERGY LAYER */'),ctx);return ctx}
+test('3D energy layer carries the map helper block verbatim',()=>{
+  const a=block('/* MAP DATA HELPERS */','/* END MAP DATA HELPERS */'),b=blockOf(energySrc,'/* MAP DATA HELPERS */','/* END MAP DATA HELPERS */');
+  assert.ok(a.length>100);assert.equal(b,a)});
+test('kW classes are the old legend: <100 low, 100-300 medium, >300 high, no reading grey',()=>{const c=loadEnergy();
+  assert.equal(c.kwClass(99.9),'lo');assert.equal(c.kwClass(100),'mid');assert.equal(c.kwClass(300),'mid');assert.equal(c.kwClass(300.1),'hi');
+  assert.equal(c.kwClass(0),'lo');assert.equal(c.kwClass(null),'na');assert.equal(c.kwClass(NaN),'na')});
+test('energy card: latest reading, Pacific time, typical from the hour-of-week median, no guess when missing or stale',()=>{const c=loadEnergy();
+  const b168=new Array(168).fill(50);b168[0*24+11]=40; // Monday 11:00-11:59, the reading's own hour
+  const base={buildings:{x:{baseline168:b168,n_hours:800}}};
+  const feed={buildings:{x:{name:'X Hall',kw:46,timestamp:'2026-09-07 11:45:00',meter:'3+76',meters_configured:['3','76','77']},y:{name:'Y',kw:null,timestamp:null},old:{name:'Old',kw:500,timestamp:'2026-09-05 11:00:00'}}};
+  const hist={x:[{ts:'2026-09-06 11:00:00',kw:1},{ts:'2026-09-06 12:00:00',kw:30},{ts:'2026-09-07 11:15:00',kw:44},{ts:'2026-09-07 11:45:00',kw:46}]};
+  const k=c.energyCard('x',feed,hist,base,NOON_PT,true);
+  assert.equal(k.rs.state,'live');assert.equal(k.rs.kw,46);assert.equal(k.cls,'lo');assert.equal(k.stale,false);
+  assert.equal(k.observed.hhmm,'11:45');assert.equal(k.observed.day,'2026-09-07');
+  assert.equal(Math.round(k.typical.pct),15);assert.equal(k.typical.typicalKw,40);assert.equal(k.typical.summary,'above what\'s typical for a Monday 11 AM');
+  assert.equal(k.pts.length,3); // 2026-09-06 11:00 is more than 24 h before the latest reading
+  assert.equal(k.peak,46);assert.equal(k.meters,'M3 + M76');assert.equal(k.partial,true);
+  const y=c.energyCard('y',feed,hist,base,NOON_PT,true);assert.equal(y.stale,true);assert.equal(y.cls,'na');assert.equal(y.rs.value,'—');assert.equal(y.typical,null);
+  const o=c.energyCard('old',feed,hist,base,NOON_PT,true);assert.equal(o.stale,true);assert.equal(o.cls,'na');assert.equal(o.typical,null);assert.equal(o.rs.kw,500);
+  const z=c.energyCard('nope',feed,hist,base,NOON_PT,false);assert.equal(z.inFeed,false);assert.match(z.absent,/not metered/)});
+test('campus right now sums finite readings only and ranks users above zero',()=>{const c=loadEnergy();
+  const n=c.campusNow({buildings:{a:{name:'A',kw:10,timestamp:'2026-09-07 11:45:00'},b:{name:'B',kw:400,timestamp:'2026-09-07 11:30:00'},z:{name:'Z',kw:0,timestamp:'2026-09-07 11:30:00'},m:{name:'M',kw:null}}},NOON_PT);
+  assert.equal(n.totalKw,410);assert.equal(n.reporting,3);assert.equal(n.listed,4);assert.equal(n.top.map(t=>t.id).join(),'b,a');assert.equal(n.rs.state,'live')});
+test('sparkline markup is numbers only',()=>{const c=loadEnergy();
+  const svg=c.sparkSvg([{x:0,kw:1},{x:1,kw:2},{x:2,kw:3}],'#34d399',280,40);assert.match(svg,/^<svg [^<]*><polyline points="[\d., ]+"/);assert.equal(c.sparkSvg([{x:0,kw:1}],'#fff',1,1),'')});
+test('shared building list matches the legacy map roster and resolves every drawn building once',()=>{
+  const list=JSON.parse(fs.readFileSync(path.join(root,'plan-models/campus-energy-buildings.json'),'utf8')).buildings;
+  const a=source.indexOf('const D=['),b=source.indexOf('\n];',a);const D=vm.runInNewContext('('+source.slice(a+8,b+2)+')');
+  assert.equal(list.length,D.length);
+  D.forEach((d,i)=>{const r=list[i];assert.equal(r.id,d.id);assert.equal(r.name,d.n);assert.equal(r.lat,d.lat);assert.equal(r.lng,d.lng);assert.equal(!!r.no3d,!!d.no3d||(!r.reg&&!r.osm));
+    assert.equal([r.reg,r.osm,r.no3d].filter(Boolean).length,1,r.id)});
+  const names=JSON.parse(fs.readFileSync(path.join(root,'plan-models/campus-building-names.json'),'utf8')).buildings;
+  for(const r of list)if(r.osm)assert.ok(names[r.osm]&&names[r.osm].name,r.id)});
+test('old map address forwards to the 3D campus energy layer; legacy copy uses paths from its folder',()=>{
+  const stub=fs.readFileSync(path.join(root,'grimes-campus-map-arcgis.html'),'utf8');
+  assert.match(stub,/location\.replace\('campus-twin\/\?'/);assert.match(stub,/q\.set\('layer', 'energy'\)/);assert.match(stub,/legacy\/grimes-campus-map-arcgis\.html/);
+  assert.ok(stub.length<4000);
+  assert.doesNotMatch(source,/(href=["']|fetch\(')(campus-energy-dashboard|grimes-performance|data\/)/);
+  assert.match(source,/return '\.\.\/campus-twin\/\?'/)});

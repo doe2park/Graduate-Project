@@ -20,12 +20,12 @@
 Web-based digital twin of UC Berkeley campus energy, centered on **Grimes Hall / Bechtel Engineering Center**. Live BMO meter data on ArcGIS map + 3D BIM viewer for Grimes + LEED submittal data integration + Cupix 360° panorama compare with auto-sync.
 
 **Three main pages:**
-- `grimes-campus-map-arcgis.html` — campus map, Engineer/Public modes, per-building popups (LEED panels for Grimes)
+- `campus-twin/` — 3D campus model with the energy layer (campus hub since 2026-12-10); the ArcGIS map moved to `legacy/grimes-campus-map-arcgis.html` (Engineer/Public modes, LEED panels for Grimes) and its old address redirects
 - `grimes-xr.html` — 3D BIM viewer with custom Three.js + MEP-only glb model
 - `grimes-bim-viewer.html` — full Bechtel BIM, self-hosted Three.js + GLB (APS dependency removed 2026-07; grimes-aps-viewer.html is a redirect stub)
 
 **Live URLs:**
-- Main map: https://doe2park.github.io/Graduate-Project/grimes-campus-map-arcgis.html
+- Campus model: https://doe2park.github.io/Graduate-Project/campus-twin/?layer=energy (old 2D map: /legacy/grimes-campus-map-arcgis.html)
 - XR viewer (MEP-only): https://doe2park.github.io/Graduate-Project/grimes-xr.html
 - Full BIM viewer (Three.js): https://doe2park.github.io/Graduate-Project/grimes-bim-viewer.html
 - LEED panels preview: https://doe2park.github.io/Graduate-Project/leed-lca-preview.html
@@ -38,7 +38,7 @@ Web-based digital twin of UC Berkeley campus energy, centered on **Grimes Hall /
 
 | Path | What it is |
 |---|---|
-| `grimes-campus-map-arcgis.html` | Main campus map. ArcGIS JS, sonar markers, Engineer SCADA + Public storytelling popups. LEED panels for Grimes only. |
+| `legacy/grimes-campus-map-arcgis.html` | Former main campus map (retired 2026-12-10; the old address redirects to `campus-twin/?layer=energy`). ArcGIS JS, sonar markers, Engineer SCADA + Public storytelling popups. LEED panels for Grimes only. |
 | `grimes-xr.html` | Three.js BIM viewer (MEP only — `grimes-mep-only.glb`). Floor nav, heatmaps, Cupix Compare split-screen with auto-sync. |
 | `grimes-bim-viewer.html` | Full Bechtel BIM — self-hosted Three.js + GLB. Cupix Compare reuses the SAME calibration as grimes-xr (`data/cupix_calib.json`), so there is no separate APS coordinate problem anymore. |
 | `worker/chatbot-worker.js` | Cloudflare Worker — campus chatbot (Workers AI). `/aps-token` removed 2026-07. |
@@ -294,7 +294,7 @@ If you're a fresh Claude reading this:
 ## Quick test the project is alive
 
 After pulling latest, in a browser:
-1. Open https://doe2park.github.io/Graduate-Project/grimes-campus-map-arcgis.html — live kW markers
+1. Open https://doe2park.github.io/Graduate-Project/campus-twin/?layer=energy — kW pins on the 3D campus
 2. Open https://doe2park.github.io/Graduate-Project/grimes-bim-viewer.html — MEP GLB renders
 3. `🪞 Cupix Compare` → navigate in Cupix → BIM camera follows (calib from cupix_calib.json)
 4. Chatbot answers on the campus map (worker: chatbot-only since 2026-07)
