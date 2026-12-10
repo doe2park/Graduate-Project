@@ -23,3 +23,19 @@ test('the provenance line says how the view is drawn, that the model is plan-der
 test('the "i" button opens the pop-up', () => {
   assert.match(js, /\$\('bhInfo'\)\.addEventListener\('click', \(\) => browsePop\('bhInfoPop'\)\)/);
 });
+
+// The calm left panel in Look inside folds sections shut and puts notes behind an "i", but provenance stays on the page.
+test('layer rows keep their "inferred from photos" tag, and no Look inside rule hides it', () => {
+  assert.match(js, /if \(INFERRED\.has\(c\)\) label\.append\(h\('span', \{ class: 'tag', text: 'inferred from photos'/);
+  const calm = html.split('\n').filter(l => /body\.inside-rail|body\.inside-panel/.test(l)).join('\n');
+  assert.ok(calm.length, 'Look inside panel rules missing');
+  assert.doesNotMatch(calm, /\.tag\b/, 'a Look inside rule touches the tag');
+  assert.doesNotMatch(calm, /\.fb\s+label|\.fb\s+\.row\s*\{[^}]*display\s*:\s*none/, 'a Look inside rule hides layer rows');
+});
+
+test('the shell note stays reachable: it sits in the shell section, whose header carries the "i" that shows it', () => {
+  assert.match(js, /\$\('shellLayers'\)\.append\(h\('div', \{ class: 'note inf' \}, 'Approximated from photos and the plan outline, not measured\.'\)\)/);
+  assert.match(html, /<div class="sec bonly fold" data-fold="shell">\s*<div class="hdr"><span>Exterior shell<\/span><span class="acts"><button class="mini fold-i"/);
+  assert.match(html, /body\.inside-rail \.fold\.info-open \.fb \.note\.inf\{display:block\}/);
+  assert.match(js, /insidePanel\.info\[k\] = sec\.classList\.toggle\('info-open'\)/);
+});

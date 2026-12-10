@@ -181,6 +181,34 @@ body.walking #c{cursor:grab}
 body.browsing #right{right:62px}
 body.browsing #hint{display:none !important}
 body.browse-closing #browseHud,body.browse-closing #browseRail,body.browse-closing #browseLabels,body.browse-closing #browseHint{opacity:0;pointer-events:none;transition:opacity .3s ease}
+/* look inside: a calm left panel. Sections fold shut (headers only, counts hidden); notes sit behind each header's "i". Provenance tags
+   ("inferred from photos") stay on their rows whenever the rows show. Outside Look inside these rules do nothing. */
+.fold>.hdr .fold-i{display:none}
+body.inside-rail .fold>.hdr{cursor:pointer;user-select:none;-webkit-user-select:none;border-bottom-color:transparent;margin-bottom:0;padding-top:6px}
+body.inside-rail .fold>.hdr:hover>span:first-child{color:#cbd5e1}
+body.inside-rail .fold>.hdr>span:first-child::before{content:'';display:inline-block;width:0;height:0;margin:0 7px 1px 1px;border-left:4px solid currentColor;border-top:3.5px solid transparent;border-bottom:3.5px solid transparent;transition:transform .15s}
+body.inside-rail .fold.open>.hdr>span:first-child::before{transform:rotate(90deg)}
+body.inside-rail .fold:not(.open)>.fb{display:none}
+body.inside-rail .fold.open>.hdr{border-bottom-color:var(--border);margin-bottom:6px}
+body.inside-rail .fold>.hdr .fold-i{display:inline-block}
+body.inside-rail .fold:not(.open)>.hdr .fold-i,body.inside-rail .fold:not(.open)>.hdr .acts>:not(.fold-i){display:none}
+body.inside-rail .fold .fb .note.inf{display:none}
+body.inside-rail .fold.info-open .fb .note.inf{display:block}
+body.inside-rail .fold.info-open>.hdr .fold-i{background:rgba(251,191,36,.16);color:var(--amber);border-color:rgba(251,191,36,.4)}
+body.inside-rail .fold .fb .n,body.inside-rail .fold .fb .elev{display:none}
+body.inside-rail .sec{margin-bottom:2px}
+body.inside-rail .sec:has(>#q){margin-bottom:10px}
+#leftRail{display:none}
+@media(min-width:821px){
+  /* desktop: the panel steps aside for a 44 px rail; its button brings the panel back over the view (the 3D view keeps its width) */
+  body.inside-rail #leftRail{display:flex;flex:0 0 44px;flex-direction:column;align-items:center;gap:6px;padding:10px 0;background:rgba(8,12,24,.95);border-right:1px solid var(--border);z-index:61}
+  body.inside-rail #left{position:absolute;top:0;bottom:0;left:44px;width:288px;display:none;box-shadow:8px 0 24px rgba(0,0,0,.35)}
+  body.inside-rail.inside-panel #left{display:block}
+}
+#leftRail button{width:32px;height:32px;padding:0;border:1px solid transparent;border-radius:7px;background:transparent;color:#94a3b8;cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
+#leftRail button:hover{background:rgba(255,255,255,.06);color:#e0e7f1}
+#leftRail button.on{background:rgba(34,211,238,.13);border-color:rgba(34,211,238,.35);color:#67e8f9}
+#leftRail svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 /* entering a building from the campus view */
 body.entering #labels,body.entering #hoverTip{opacity:0;transition:opacity .35s ease;pointer-events:none}
 body.entering #right,body.entering #hint{display:none !important}
@@ -330,6 +358,10 @@ body.entering .epin{opacity:0}
   <span id="statusChip" title="">loading...</span>
 </div>
 <div id="main">
+  <nav id="leftRail" aria-label="Panel">
+    <button id="railPanel" type="button" aria-label="Panel" aria-expanded="false" title="Panel: rooms, levels, layers, view"><svg viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M9.5 4.5v15"/></svg></button>
+    <button id="railFind" type="button" aria-label="Find a room" title="Find a room"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/></svg></button>
+  </nav>
   <aside id="left">
     <div class="sec conly" id="energySec">
       <div class="hdr"><span>Energy</span><span class="acts"><a class="mini" id="enDash" href="#" target="_blank" rel="noopener" hidden title="Campus energy dashboard: history, comparisons, export">dashboard</a></span></div>
@@ -352,29 +384,36 @@ body.entering .epin{opacity:0}
       <input id="q" type="search" placeholder="Find room by number or name" autocomplete="off" spellcheck="false">
       <div id="results"></div>
     </div>
-    <div class="sec bonly">
-      <div class="hdr"><span>Levels</span><span class="acts"><button class="mini" id="allFloors" type="button">Show all</button></span></div>
+    <div class="sec bonly fold" data-fold="levels">
+      <div class="hdr"><span>Levels</span><span class="acts"><button class="mini" id="allFloors" type="button">Show all</button><button class="mini fold-i" type="button" aria-label="Notes" title="Notes">i</button></span></div>
+      <div class="fb">
       <div class="mode-btns">
         <button class="walk-btn" id="browseBtn" type="button" title="Whole building as a sliced model: the levels open up a little; bring one into focus, step through them or take the tour (Esc closes)">Look inside</button>
         <button class="walk-btn plan-btn" id="planBtn" type="button" title="Floor-plan drawing of the soloed level (or L1); Esc leaves it">Plan</button>
       </div>
       <div id="floors"></div>
-      <div class="note">Click a level label for solo (in Look inside: focus); checkbox toggles one level; walk: first-person on that level.</div>
+      <div class="note inf">Click a level label for solo (in Look inside: focus); checkbox toggles one level; walk: first-person on that level.</div>
+      </div>
     </div>
-    <div class="sec bonly">
+    <div class="sec bonly fold" data-fold="layers">
       <div class="hdr"><span>Layers</span></div>
-      <div id="layers"></div>
-      <div class="hdr" style="margin-top:10px"><span>Exterior shell</span></div>
-      <div id="shellLayers"></div>
+      <div class="fb"><div id="layers"></div></div>
     </div>
-    <div class="sec bonly">
+    <div class="sec bonly fold" data-fold="shell">
+      <div class="hdr"><span>Exterior shell</span><span class="acts"><button class="mini fold-i" type="button" aria-label="Notes" title="Notes">i</button></span></div>
+      <div class="fb"><div id="shellLayers"></div></div>
+    </div>
+    <div class="sec bonly fold" data-fold="view">
       <div class="hdr"><span>View</span></div>
+      <div class="fb">
       <div class="presets" id="presets"></div>
       <div class="row" style="margin-top:6px"><label><input type="checkbox" id="sectionOn"><span class="t">Section (horizontal cut)</span></label><span class="n" id="sectionVal"></span></div>
       <input type="range" id="sectionY" disabled>
+      </div>
     </div>
-    <div class="sec">
+    <div class="sec fold" data-fold="ctx">
       <div class="hdr"><span>Surroundings &amp; rendering</span></div>
+      <div class="fb">
       <div class="row"><label><input type="checkbox" id="ctxOn" checked><span class="t" title="Imagery, neighbours, sky">Surroundings</span></label><label style="flex:none"><input type="checkbox" id="terrOn" checked disabled><span class="t">Terrain</span></label></div>
       <div class="row"><label for="groundStyle" style="flex:none"><span class="t">Ground</span></label><select id="groundStyle" title="Map: flat street-map ground (Esri, no labels). Photo: satellite imagery"><option value="map">Map</option><option value="photo">Photo</option></select></div>
       <div class="row conly"><label><input type="checkbox" id="placeNamesOn" checked><span class="t" title="Glades, plazas, the creek and gates (OpenStreetMap)">Place names</span></label><label><input type="checkbox" id="bldgNamesOn" checked><span class="t" title="Campus building names (UC Berkeley campus map, OpenStreetMap, Wikidata) and the landmark models">Building names</span></label></div>
@@ -387,16 +426,19 @@ body.entering .epin{opacity:0}
       <div id="lidarNote" hidden style="margin-top:5px"></div>
       <div id="czNote" hidden style="margin-top:5px"></div>
       </details>
+      </div>
     </div>
-    <div class="sec bonly" id="routeSec" hidden>
+    <div class="sec bonly fold" id="routeSec" data-fold="routes" hidden>
       <div class="hdr"><span>Capture routes</span></div>
+      <div class="fb">
       <div class="row"><label><input type="checkbox" id="routesOn"><span class="t">Show route lines</span></label><span class="n" id="routeN"></span></div>
       <div class="note warn">Draft, not checked on site.</div>
       <div id="routeList"></div>
+      </div>
     </div>
-    <div class="sec bonly">
+    <div class="sec bonly fold" data-fold="about">
       <div class="hdr"><span>About this model</span></div>
-      <div id="about"></div>
+      <div class="fb"><div id="about"></div></div>
     </div>
   </aside>
   <div id="viewerPane">

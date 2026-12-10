@@ -3745,8 +3745,51 @@ for (const c of interiorClasses) classRow(c, $('layers'));
   const sub = h('div', { class: 'subgrp' });
   $('shellLayers').append(sub);
   for (const c of exteriorClasses) classRow(c, sub);
-  $('shellLayers').append(h('div', { class: 'note' }, 'Approximated from photos and the plan outline, not measured.'));
+  $('shellLayers').append(h('div', { class: 'note inf' }, 'Approximated from photos and the plan outline, not measured.'));
 }
+
+// ---- left panel while Look inside is open -----------------------------------------------------------------
+// Desktop: the panel steps aside for a 44 px rail (the 3D view gets the width); the rail's button brings it back over the view.
+// Its sections fold shut (headers only); each "i" opens that section's notes. Fold, note and open state last for the browser session.
+// Rules live in CSS under body.inside-rail (set while Look inside is open, at every width; the rail itself is desktop-only), so the normal building view and the campus keep today's panel.
+const PANEL_KEY = 'planModels.insidePanel';
+const insidePanel = (() => { try { return JSON.parse(sessionStorage.getItem(PANEL_KEY)) || {}; } catch { return {}; } })();
+insidePanel.folds ||= {}; insidePanel.info ||= {};
+const savePanel = () => { try { sessionStorage.setItem(PANEL_KEY, JSON.stringify(insidePanel)); } catch { /* private mode */ } };
+for (const sec of document.querySelectorAll('#left .fold')) {
+  const k = sec.dataset.fold, hdr = sec.querySelector(':scope>.hdr'), info = hdr.querySelector('.fold-i');
+  sec.classList.toggle('open', !!insidePanel.folds[k]);
+  sec.classList.toggle('info-open', !!insidePanel.info[k]);
+  hdr.addEventListener('click', e => {
+    if (!document.body.classList.contains('inside-rail')) return;
+    if (info && e.target.closest('.fold-i')) {
+      insidePanel.info[k] = sec.classList.toggle('info-open'); savePanel(); return;
+    }
+    if (e.target.closest('button,a,input,select')) return;
+    insidePanel.folds[k] = sec.classList.toggle('open'); savePanel();
+  });
+}
+const desktopPanel = () => innerWidth > 820;
+function setInsidePanel(open, opts = {}) {
+  document.body.classList.toggle('inside-panel', open);
+  $('railPanel').classList.toggle('on', open); $('railPanel').setAttribute('aria-expanded', String(open));
+  if (!opts.keep) { insidePanel.open = open; savePanel(); }
+}
+function insideRail(on) {  // called as Look inside opens / starts closing; re-measures the pane at once so the camera fits the new width
+  const was = document.body.classList.contains('inside-rail');
+  if (on) {
+    if (!was) panelScroll = $('left').scrollTop;
+    document.body.classList.add('inside-rail');
+    setInsidePanel(desktopPanel() && !!insidePanel.open, { keep: true });
+  } else {
+    document.body.classList.remove('inside-rail', 'inside-panel');
+    if (was) $('left').scrollTop = panelScroll;
+  }
+  if (was !== on) resize();
+}
+let panelScroll = 0;
+$('railPanel').addEventListener('click', () => setInsidePanel(!document.body.classList.contains('inside-panel')));
+$('railFind').addEventListener('click', () => { setInsidePanel(true); $('left').scrollTop = 0; $('q').focus(); $('q').select(); });
 
 // ---- edge lines -------------------------------------------------------------------------------------------
 // Dark crease lines (EdgesGeometry, 35 deg) of walls, columns and the exterior shell, merged per level into one LineSegments each,
@@ -5412,6 +5455,7 @@ function enterBrowse(opts = {}) {
   browseSwapIn();
   bandsBuild();
   document.body.classList.add('browsing'); document.body.classList.remove('panel-open', 'browse-closing');
+  insideRail(true);  // before the pose below: it fits the pane as it will be
   $('browseHud').hidden = false; $('browseRail').hidden = false; $('browseLabels').hidden = false;
   applyVisibility();  // all levels, stairs / lifts, surroundings; the shell as bands; edges (offsets follow in rebuildEdges)
   browseApply(true);
@@ -5436,6 +5480,7 @@ function exitBrowse(opts = {}) {
   clearSelection();
   browse.on = false; browse.closing = true; browse.camTaken = false; browse.drift = null;
   browsePop(null);
+  insideRail(false);  // the panel comes back as the view closes, so the camera returns to the pose saved at today's width
   document.body.classList.add('browse-closing');  // bar, level list and labels fade at once; the stack closes under them
   const ms = opts.ms ?? BROWSE.closeMs, zero = new Map(floors.map(f => [f, 0]));
   browse.anim = null;
@@ -5464,6 +5509,7 @@ function browseFinish(keepCamera) {
   if (s && s.section) { $('sectionOn').checked = true; setSection(); }
   sun.castShadow = rs.shadows && !plan.on; sun.shadow.intensity = 1; shadowDirty(); if (gtao) gtao.blendIntensity = 1;
   document.body.classList.remove('browsing', 'browse-closing');
+  insideRail(false);
   $('browseHud').hidden = true; $('browseRail').hidden = true; $('browseLabels').hidden = true;
   applyVisibility();
   if (s && !keepCamera) { setCamPose(s); fitName = s.fitName; userMoved = s.userMoved; }
@@ -5784,6 +5830,7 @@ addEventListener('keydown', e => {
   if (e.key === 'Escape') {
     if (browse.touring) { stopTour(); e.stopImmediatePropagation(); return; }
     if (!$('bhInfoPop').hidden || !$('bhHelpPop').hidden) { browsePop(null); e.stopImmediatePropagation(); return; }
+    if (document.body.classList.contains('inside-panel') && !selectedId) { setInsidePanel(false); e.stopImmediatePropagation(); return; }
     if (!selectedId && browse.on) exitBrowse();
     return;
   }
