@@ -2,7 +2,7 @@
  "meta": {
   "building": "obrien",
   "name": "O'Brien Hall",
-  "generated": "2026-12-08",
+  "generated": "2026-12-09",
   "drawingDates": {
    "1": "2013-03-14",
    "2": "2013-03-14",
@@ -15,9 +15,9 @@
    "Space-management plans: later renovations may be missing.",
    "Not surveyed, no MEP, no ceilings."
   ],
-  "heightsSource": "INFERRED / ESTIMATE, no O'Brien section drawing available: L1 assumed level with Hesse L1 (314'-0\", Bluebook AE 020064 sheet 18; the L1 plans of both buildings share doors through the common wall); L2, L3, L4 assumed level with McLaughlin L2, L3, L4 (326'-6\", 341'-6\", 356'-6\" from the McLaughlin 1930 section, AE 020057 sheet 11), because the O'Brien L2-L4 plans run corridors straight into McLaughlin; M4 (mezzanine, 'OPEN TO BELOW') estimated 3.66 m above L4; wall, slab, door and glazing heights assumed",
+  "heightsSource": "INFERRED / ESTIMATE, no O'Brien section drawing available; main roof fitted to 2021 airborne lidar roof levels (USGS 3DEP, work/campus-lidar: main roof 18.3 m above L1, a raised part at 19.8 m over the south end). L1 assumed level with Hesse L1 (314'-0\", Bluebook AE 020064 sheet 18; the L1 plans of both buildings share doors through the common wall). L2 and L3 assumed level with McLaughlin L2 and L3 (326'-6\", 341'-6\", 1930 section AE 020057 sheet 11): the O'Brien L2-L4 plans run corridors into McLaughlin, the 2011 McLaughlin sheets draw the 2nd and 3rd floor breezeways from the O'Brien elevator lobby into McLaughlin with no level change (R77836, R77842), and the lidar sees the L3 breezeway deck at 8.4 m (8.38 assumed) and the L1 wing roof at 3.2-3.6 m under the L2 breezeway (3.81 assumed). L4 assumed 4.57 m above L3 (no evidence); M4 (mezzanine, 'OPEN TO BELOW') placed 3.0 m (the assumed wall height) below the lidar roof, 2.35 m above L4 (ESTIMATE; previously 16.61 m, which left 1.7 m under the fitted roof); wall, slab, door and glazing heights assumed",
   "config": {
-   "heightsSource": "INFERRED / ESTIMATE, no O'Brien section drawing available: L1 assumed level with Hesse L1 (314'-0\", Bluebook AE 020064 sheet 18; the L1 plans of both buildings share doors through the common wall); L2, L3, L4 assumed level with McLaughlin L2, L3, L4 (326'-6\", 341'-6\", 356'-6\" from the McLaughlin 1930 section, AE 020057 sheet 11), because the O'Brien L2-L4 plans run corridors straight into McLaughlin; M4 (mezzanine, 'OPEN TO BELOW') estimated 3.66 m above L4; wall, slab, door and glazing heights assumed",
+   "heightsSource": "INFERRED / ESTIMATE, no O'Brien section drawing available; main roof fitted to 2021 airborne lidar roof levels (USGS 3DEP, work/campus-lidar: main roof 18.3 m above L1, a raised part at 19.8 m over the south end). L1 assumed level with Hesse L1 (314'-0\", Bluebook AE 020064 sheet 18; the L1 plans of both buildings share doors through the common wall). L2 and L3 assumed level with McLaughlin L2 and L3 (326'-6\", 341'-6\", 1930 section AE 020057 sheet 11): the O'Brien L2-L4 plans run corridors into McLaughlin, the 2011 McLaughlin sheets draw the 2nd and 3rd floor breezeways from the O'Brien elevator lobby into McLaughlin with no level change (R77836, R77842), and the lidar sees the L3 breezeway deck at 8.4 m (8.38 assumed) and the L1 wing roof at 3.2-3.6 m under the L2 breezeway (3.81 assumed). L4 assumed 4.57 m above L3 (no evidence); M4 (mezzanine, 'OPEN TO BELOW') placed 3.0 m (the assumed wall height) below the lidar roof, 2.35 m above L4 (ESTIMATE; previously 16.61 m, which left 1.7 m under the fitted roof); wall, slab, door and glazing heights assumed",
    "floorToFloorM": 3.81,
    "wallHeightM": 3.0,
    "slabThicknessM": 0.2,
@@ -32,7 +32,7 @@
     "L2": 3.81,
     "L3": 8.382,
     "L4": 12.954,
-    "M4": 16.612
+    "M4": 15.3
    },
    "storeyElevationsSourceFt": {
     "L1": "314'-0\" (= Hesse L1, inferred)",
@@ -72,20 +72,40 @@
        "L4",
        "M4"
       ],
-      "roofM": 20.27
+      "roofM": 18.3
      },
      "wings": [
       {
        "storey": "L1",
-       "topM": 3.81
+       "topM": 3.5,
+       "note": "L1 wing roof at 3.2-3.6 m in the 2021 lidar"
       },
       {
        "storey": "L2",
-       "topM": 8.382
+       "topM": 8.382,
+       "breezeway": {
+        "vRange": [
+         5.5,
+         11.0
+        ],
+        "columnPitchM": 3.6,
+        "source": "2011 McLaughlin accessibility sheets (Bluebook R77836 / R77842 in reference/bluebook-inventory.md): '2nd floor breezeway' and '3rd floor breezeway' from the O'Brien elevator lobby to McLaughlin's north wall east of Room 308, drawn with column marks on both sides; about 84' building to building (1981 sheet M086). Width (v 5.5-11.0) and levels from the 2021 airborne lidar: L3 deck at 8.4 m, a light roof at about 13.0 m that most returns pass through. Open sides with railings, column pitch and the trellis roof are INFERRED; whether the sides are glazed is not known.",
+        "uMax": 72.0
+       }
       },
       {
        "storey": "L3",
-       "topM": 12.954
+       "topM": 13.0,
+       "breezeway": {
+        "vRange": [
+         5.5,
+         11.0
+        ],
+        "columnPitchM": 3.6,
+        "lightRoof": true,
+        "source": "2011 McLaughlin accessibility sheets (Bluebook R77836 / R77842 in reference/bluebook-inventory.md): '2nd floor breezeway' and '3rd floor breezeway' from the O'Brien elevator lobby to McLaughlin's north wall east of Room 308, drawn with column marks on both sides; about 84' building to building (1981 sheet M086). Width (v 5.5-11.0) and levels from the 2021 airborne lidar: L3 deck at 8.4 m, a light roof at about 13.0 m that most returns pass through. Open sides with railings, column pitch and the trellis roof are INFERRED; whether the sides are glazed is not known.",
+        "uMax": 72.0
+       }
       }
      ],
      "partyWall": {
@@ -242,19 +262,27 @@
          "fill": true,
          "clearM": 0.5
         }
+       },
+       "louvreTop": {
+        "N": {
+         "hM": 0.67,
+         "pitchM": 0.1,
+         "source": "Window type C (2009 window replacement sheets, Bluebook H104 B2): a top band of fixed blade louvres about 2'-2 1/2\" over the middle light and the hopper row, on the north L4 unit; applied to every north L4 unit of the model (the sheet lists one)."
+        }
        }
       }
      },
      "penthouse": {
       "centreUV": [
-       23.5,
-       8.25
+       39.5,
+       4.8
       ],
       "sizeM": [
-       12,
-       7,
-       3.2
-      ]
+       13.0,
+       9.5,
+       1.5
+      ],
+      "note": "raised part of the roof over the south end of the bar at 19.8 m in the 2021 lidar (u 33-46, v 0-10); modelled as a low penthouse"
      },
      "palette": {
       "panel": [
@@ -364,8 +392,11 @@
       "Bing image search results for O'Brien Hall (ground photos), viewed in a browser, not stored",
       "https://www.engeo.com/wp-content/uploads/2021/05/hesse-1200x630.png (aerial)",
       "Google Maps satellite view",
-      "notes: work/new-building-kit/reference/obrien-exterior-notes.md"
-     ]
+      "notes: work/new-building-kit/reference/obrien-exterior-notes.md",
+      "2021 airborne lidar (USGS 3DEP CA_AlamedaCo_3_2021) via work/campus-lidar: main roof, raised south part, wing and breezeway levels (read 9 Dec 2026)",
+      "2011 McLaughlin sheets R77836 / R77842 (breezeways) and 2009 window sheets H103-H108 (window types); tags as in reference/bluebook-inventory.md"
+     ],
+     "windowTypesNote": "2009 sheets (H104): type A N L3 x1, E L3 x3, E L4 x3; type B N L2 x1, E L2 x3; type C N L4 x1 (louvre band, modelled); type D 3'-6\" x 7'-0\" narrow units x2 on E L2 and E L3, 'not in contract', positions not drawn: not modelled. The sheets list the units replaced, not the whole facade, so the inferred rows on E L2-L4 and N L3-L4 stay."
     }
    }
   },
@@ -385,10 +416,12 @@
    "note": "Exterior shell: building-specific design (exterior_design.py) from the sources in meta.exterior.sources; approximated, not measured, no lettering; every element carries appearanceSource; classes ending in -inferred are not in the plans. Not in the IFC.",
    "design": "obrien",
    "classes": [
+    "breezeway",
     "facade",
     "facade-frame",
     "facade-glass",
     "facade-glass-inferred",
+    "facade-louvre",
     "facade-trim",
     "roof",
     "roof-equipment",
@@ -397,10 +430,12 @@
    "countsAdded": {
     "facade": 5,
     "facade-glass": 3,
-    "roof": 3,
+    "roof": 1,
     "facade-frame": 4,
     "facade-glass-inferred": 4,
     "facade-trim": 4,
+    "breezeway": 2,
+    "facade-louvre": 1,
     "roof-equipment": 1,
     "roof-flat": 1
    },
@@ -427,7 +462,44 @@
     "ext-louvre": "metal louvres",
     "ext-paving": "paving (terraces, decks)"
    },
-   "outsideShell": [],
+   "outsideShell": [
+    "obrien:L2:circulation:u004",
+    "obrien:L2:circulation:u005",
+    "obrien:L2:space:u003",
+    "obrien:L2:stair:04",
+    "obrien:L2:wall:0003",
+    "obrien:L2:wall:0004",
+    "obrien:L2:wall:0006",
+    "obrien:L2:wall:0007",
+    "obrien:L2:wall:0008",
+    "obrien:L2:wall:0009",
+    "obrien:L2:wall:0012",
+    "obrien:L2:wall:0018",
+    "obrien:L2:wall:0020",
+    "obrien:L2:wall:0022",
+    "obrien:L2:wall:0026",
+    "obrien:L2:wall:0040",
+    "obrien:L2:wall:0067",
+    "obrien:L2:wall:0113",
+    "obrien:L2:wall:0117",
+    "obrien:L2:wall:0118",
+    "obrien:L2:wall:0121",
+    "obrien:L2:wall:0122",
+    "obrien:L2:wall:0123",
+    "obrien:L2:wall:0124",
+    "obrien:L2:wall:0125",
+    "obrien:L3:circulation:u007",
+    "obrien:L3:space:u003",
+    "obrien:L3:wall:0074",
+    "obrien:L3:wall:0094",
+    "obrien:L3:wall:0096",
+    "obrien:L3:wall:0117",
+    "obrien:L3:wall:0122",
+    "obrien:L3:wall:0123",
+    "obrien:L3:wall:0124",
+    "obrien:L3:wall:0125",
+    "obrien:L3:wall:0126"
+   ],
    "outsideShellNote": "interior elements (plan-derived) that extend outside the exterior shell; hide them while the shell is shown",
    "cameraPresets": {
     "east": {
@@ -499,7 +571,9 @@
     "Bing image search results for O'Brien Hall (ground photos), viewed in a browser, not stored",
     "https://www.engeo.com/wp-content/uploads/2021/05/hesse-1200x630.png (aerial)",
     "Google Maps satellite view",
-    "notes: work/new-building-kit/reference/obrien-exterior-notes.md"
+    "notes: work/new-building-kit/reference/obrien-exterior-notes.md",
+    "2021 airborne lidar (USGS 3DEP CA_AlamedaCo_3_2021) via work/campus-lidar: main roof, raised south part, wing and breezeway levels (read 9 Dec 2026)",
+    "2011 McLaughlin sheets R77836 / R77842 (breezeways) and 2009 window sheets H103-H108 (window types); tags as in reference/bluebook-inventory.md"
    ]
   }
  },
@@ -11215,7 +11289,7 @@
   "obrien:M4:room:501": {
    "class": "room",
    "floor": "M4",
-   "storeyElevationM": 16.612,
+   "storeyElevationM": 15.3,
    "sourceDxf": "plans/dxf/1377-M4.dxf",
    "drawingDate": "2010-08-11",
    "number": "501",
@@ -11235,7 +11309,7 @@
   "obrien:M4:room:506": {
    "class": "room",
    "floor": "M4",
-   "storeyElevationM": 16.612,
+   "storeyElevationM": 15.3,
    "sourceDxf": "plans/dxf/1377-M4.dxf",
    "drawingDate": "2010-08-11",
    "number": "506",
@@ -11255,7 +11329,7 @@
   "obrien:M4:room:M403": {
    "class": "room",
    "floor": "M4",
-   "storeyElevationM": 16.612,
+   "storeyElevationM": 15.3,
    "sourceDxf": "plans/dxf/1377-M4.dxf",
    "drawingDate": "2010-08-11",
    "number": "M403",
@@ -11275,7 +11349,7 @@
   "obrien:M4:room:M410": {
    "class": "room",
    "floor": "M4",
-   "storeyElevationM": 16.612,
+   "storeyElevationM": 15.3,
    "sourceDxf": "plans/dxf/1377-M4.dxf",
    "drawingDate": "2010-08-11",
    "number": "M410",
@@ -11295,7 +11369,7 @@
   "obrien:M4:space:u001": {
    "class": "space",
    "floor": "M4",
-   "storeyElevationM": 16.612,
+   "storeyElevationM": 15.3,
    "sourceDxf": "plans/dxf/1377-M4.dxf",
    "drawingDate": "2010-08-11",
    "number": null,
@@ -11315,7 +11389,7 @@
   "obrien:M4:space:u002": {
    "class": "space",
    "floor": "M4",
-   "storeyElevationM": 16.612,
+   "storeyElevationM": 15.3,
    "sourceDxf": "plans/dxf/1377-M4.dxf",
    "drawingDate": "2010-08-11",
    "number": null,
@@ -11335,7 +11409,7 @@
   "obrien:M4:space:u003": {
    "class": "space",
    "floor": "M4",
-   "storeyElevationM": 16.612,
+   "storeyElevationM": 15.3,
    "sourceDxf": "plans/dxf/1377-M4.dxf",
    "drawingDate": "2010-08-11",
    "number": null,
@@ -11355,7 +11429,7 @@
   "obrien:M4:circulation:u004": {
    "class": "circulation",
    "floor": "M4",
-   "storeyElevationM": 16.612,
+   "storeyElevationM": 15.3,
    "sourceDxf": "plans/dxf/1377-M4.dxf",
    "drawingDate": "2010-08-11",
    "number": null,
@@ -11375,7 +11449,7 @@
   "obrien:M4:circulation:u005": {
    "class": "circulation",
    "floor": "M4",
-   "storeyElevationM": 16.612,
+   "storeyElevationM": 15.3,
    "sourceDxf": "plans/dxf/1377-M4.dxf",
    "drawingDate": "2010-08-11",
    "number": null,
@@ -11395,7 +11469,7 @@
   "obrien:M4:wall:0001": {
    "class": "wall",
    "floor": "M4",
-   "storeyElevationM": 16.612,
+   "storeyElevationM": 15.3,
    "sourceDxf": "plans/dxf/1377-M4.dxf",
    "drawingDate": "2010-08-11",
    "layer": "A-WALL-FULL",
@@ -11408,7 +11482,7 @@
   "obrien:M4:wall:0002": {
    "class": "wall",
    "floor": "M4",
-   "storeyElevationM": 16.612,
+   "storeyElevationM": 15.3,
    "sourceDxf": "plans/dxf/1377-M4.dxf",
    "drawingDate": "2010-08-11",
    "layer": "A-WALL-FULL",
@@ -11421,7 +11495,7 @@
   "obrien:M4:wall:0003": {
    "class": "wall",
    "floor": "M4",
-   "storeyElevationM": 16.612,
+   "storeyElevationM": 15.3,
    "sourceDxf": "plans/dxf/1377-M4.dxf",
    "drawingDate": "2010-08-11",
    "layer": "A-WALL-FULL",
@@ -11434,7 +11508,7 @@
   "obrien:M4:wall:0004": {
    "class": "wall",
    "floor": "M4",
-   "storeyElevationM": 16.612,
+   "storeyElevationM": 15.3,
    "sourceDxf": "plans/dxf/1377-M4.dxf",
    "drawingDate": "2010-08-11",
    "layer": "A-WALL-FULL",
@@ -11447,7 +11521,7 @@
   "obrien:M4:wall:0005": {
    "class": "wall",
    "floor": "M4",
-   "storeyElevationM": 16.612,
+   "storeyElevationM": 15.3,
    "sourceDxf": "plans/dxf/1377-M4.dxf",
    "drawingDate": "2010-08-11",
    "layer": "A-WALL-FULL",
@@ -11460,7 +11534,7 @@
   "obrien:M4:wall:0006": {
    "class": "wall",
    "floor": "M4",
-   "storeyElevationM": 16.612,
+   "storeyElevationM": 15.3,
    "sourceDxf": "plans/dxf/1377-M4.dxf",
    "drawingDate": "2010-08-11",
    "layer": "A-WALL-FULL",
@@ -11473,7 +11547,7 @@
   "obrien:M4:wall:0007": {
    "class": "wall",
    "floor": "M4",
-   "storeyElevationM": 16.612,
+   "storeyElevationM": 15.3,
    "sourceDxf": "plans/dxf/1377-M4.dxf",
    "drawingDate": "2010-08-11",
    "layer": "A-WALL-FULL",
@@ -11486,7 +11560,7 @@
   "obrien:M4:wall:0008": {
    "class": "wall",
    "floor": "M4",
-   "storeyElevationM": 16.612,
+   "storeyElevationM": 15.3,
    "sourceDxf": "plans/dxf/1377-M4.dxf",
    "drawingDate": "2010-08-11",
    "layer": "A-WALL-FULL",
@@ -11499,7 +11573,7 @@
   "obrien:M4:wall:0009": {
    "class": "wall",
    "floor": "M4",
-   "storeyElevationM": 16.612,
+   "storeyElevationM": 15.3,
    "sourceDxf": "plans/dxf/1377-M4.dxf",
    "drawingDate": "2010-08-11",
    "layer": "A-WALL-FULL",
@@ -11512,7 +11586,7 @@
   "obrien:M4:wall:0010": {
    "class": "wall",
    "floor": "M4",
-   "storeyElevationM": 16.612,
+   "storeyElevationM": 15.3,
    "sourceDxf": "plans/dxf/1377-M4.dxf",
    "drawingDate": "2010-08-11",
    "layer": "A-WALL-FULL",
@@ -11525,7 +11599,7 @@
   "obrien:M4:wall:0011": {
    "class": "wall",
    "floor": "M4",
-   "storeyElevationM": 16.612,
+   "storeyElevationM": 15.3,
    "sourceDxf": "plans/dxf/1377-M4.dxf",
    "drawingDate": "2010-08-11",
    "layer": "A-WALL-FULL",
@@ -11538,7 +11612,7 @@
   "obrien:M4:wall:0012": {
    "class": "wall",
    "floor": "M4",
-   "storeyElevationM": 16.612,
+   "storeyElevationM": 15.3,
    "sourceDxf": "plans/dxf/1377-M4.dxf",
    "drawingDate": "2010-08-11",
    "layer": "A-WALL-FULL",
@@ -11551,7 +11625,7 @@
   "obrien:M4:wall:0013": {
    "class": "wall",
    "floor": "M4",
-   "storeyElevationM": 16.612,
+   "storeyElevationM": 15.3,
    "sourceDxf": "plans/dxf/1377-M4.dxf",
    "drawingDate": "2010-08-11",
    "layer": "A-WALL-FULL",
@@ -11564,7 +11638,7 @@
   "obrien:M4:wall:0014": {
    "class": "wall",
    "floor": "M4",
-   "storeyElevationM": 16.612,
+   "storeyElevationM": 15.3,
    "sourceDxf": "plans/dxf/1377-M4.dxf",
    "drawingDate": "2010-08-11",
    "layer": "A-WALL-FULL",
@@ -11577,7 +11651,7 @@
   "obrien:M4:wall:0015": {
    "class": "wall",
    "floor": "M4",
-   "storeyElevationM": 16.612,
+   "storeyElevationM": 15.3,
    "sourceDxf": "plans/dxf/1377-M4.dxf",
    "drawingDate": "2010-08-11",
    "layer": "A-WALL-FULL",
@@ -11590,7 +11664,7 @@
   "obrien:M4:wall:0016": {
    "class": "wall",
    "floor": "M4",
-   "storeyElevationM": 16.612,
+   "storeyElevationM": 15.3,
    "sourceDxf": "plans/dxf/1377-M4.dxf",
    "drawingDate": "2010-08-11",
    "layer": "A-WALL-FULL",
@@ -11603,7 +11677,7 @@
   "obrien:M4:wall:0017": {
    "class": "wall",
    "floor": "M4",
-   "storeyElevationM": 16.612,
+   "storeyElevationM": 15.3,
    "sourceDxf": "plans/dxf/1377-M4.dxf",
    "drawingDate": "2010-08-11",
    "layer": "A-WALL-FULL",
@@ -11616,7 +11690,7 @@
   "obrien:M4:wall:0018": {
    "class": "wall",
    "floor": "M4",
-   "storeyElevationM": 16.612,
+   "storeyElevationM": 15.3,
    "sourceDxf": "plans/dxf/1377-M4.dxf",
    "drawingDate": "2010-08-11",
    "layer": "A-WALL-FULL",
@@ -11629,7 +11703,7 @@
   "obrien:M4:wall:0019": {
    "class": "wall",
    "floor": "M4",
-   "storeyElevationM": 16.612,
+   "storeyElevationM": 15.3,
    "sourceDxf": "plans/dxf/1377-M4.dxf",
    "drawingDate": "2010-08-11",
    "layer": "A-WALL-FULL",
@@ -11642,7 +11716,7 @@
   "obrien:M4:wall:0020": {
    "class": "wall",
    "floor": "M4",
-   "storeyElevationM": 16.612,
+   "storeyElevationM": 15.3,
    "sourceDxf": "plans/dxf/1377-M4.dxf",
    "drawingDate": "2010-08-11",
    "layer": "A-WALL-FULL",
@@ -11655,7 +11729,7 @@
   "obrien:M4:wall:0021": {
    "class": "wall",
    "floor": "M4",
-   "storeyElevationM": 16.612,
+   "storeyElevationM": 15.3,
    "sourceDxf": "plans/dxf/1377-M4.dxf",
    "drawingDate": "2010-08-11",
    "layer": "A-WALL-FULL",
@@ -11668,7 +11742,7 @@
   "obrien:M4:wall:0022": {
    "class": "wall",
    "floor": "M4",
-   "storeyElevationM": 16.612,
+   "storeyElevationM": 15.3,
    "sourceDxf": "plans/dxf/1377-M4.dxf",
    "drawingDate": "2010-08-11",
    "layer": "A-WALL-FULL",
@@ -11681,7 +11755,7 @@
   "obrien:M4:wall:0023": {
    "class": "wall",
    "floor": "M4",
-   "storeyElevationM": 16.612,
+   "storeyElevationM": 15.3,
    "sourceDxf": "plans/dxf/1377-M4.dxf",
    "drawingDate": "2010-08-11",
    "layer": "A-WALL-FULL",
@@ -11694,7 +11768,7 @@
   "obrien:M4:wall:0024": {
    "class": "wall",
    "floor": "M4",
-   "storeyElevationM": 16.612,
+   "storeyElevationM": 15.3,
    "sourceDxf": "plans/dxf/1377-M4.dxf",
    "drawingDate": "2010-08-11",
    "layer": "A-WALL-FULL",
@@ -11707,7 +11781,7 @@
   "obrien:M4:wall:0025": {
    "class": "wall",
    "floor": "M4",
-   "storeyElevationM": 16.612,
+   "storeyElevationM": 15.3,
    "sourceDxf": "plans/dxf/1377-M4.dxf",
    "drawingDate": "2010-08-11",
    "layer": "A-WALL-FULL",
@@ -11720,7 +11794,7 @@
   "obrien:M4:wall:0026": {
    "class": "wall",
    "floor": "M4",
-   "storeyElevationM": 16.612,
+   "storeyElevationM": 15.3,
    "sourceDxf": "plans/dxf/1377-M4.dxf",
    "drawingDate": "2010-08-11",
    "layer": "A-WALL-FULL",
@@ -11733,7 +11807,7 @@
   "obrien:M4:wall:0027": {
    "class": "wall",
    "floor": "M4",
-   "storeyElevationM": 16.612,
+   "storeyElevationM": 15.3,
    "sourceDxf": "plans/dxf/1377-M4.dxf",
    "drawingDate": "2010-08-11",
    "layer": "A-WALL-FULL",
@@ -11746,7 +11820,7 @@
   "obrien:M4:wall:0028": {
    "class": "wall",
    "floor": "M4",
-   "storeyElevationM": 16.612,
+   "storeyElevationM": 15.3,
    "sourceDxf": "plans/dxf/1377-M4.dxf",
    "drawingDate": "2010-08-11",
    "layer": "A-WALL-FULL",
@@ -11759,7 +11833,7 @@
   "obrien:M4:wall:0029": {
    "class": "wall",
    "floor": "M4",
-   "storeyElevationM": 16.612,
+   "storeyElevationM": 15.3,
    "sourceDxf": "plans/dxf/1377-M4.dxf",
    "drawingDate": "2010-08-11",
    "layer": "A-WALL-FULL",
@@ -11772,7 +11846,7 @@
   "obrien:M4:wall:0030": {
    "class": "wall",
    "floor": "M4",
-   "storeyElevationM": 16.612,
+   "storeyElevationM": 15.3,
    "sourceDxf": "plans/dxf/1377-M4.dxf",
    "drawingDate": "2010-08-11",
    "layer": "A-WALL-FULL",
@@ -11785,7 +11859,7 @@
   "obrien:M4:wall:0031": {
    "class": "wall",
    "floor": "M4",
-   "storeyElevationM": 16.612,
+   "storeyElevationM": 15.3,
    "sourceDxf": "plans/dxf/1377-M4.dxf",
    "drawingDate": "2010-08-11",
    "layer": "A-WALL-FULL",
@@ -11798,7 +11872,7 @@
   "obrien:M4:wall:0032": {
    "class": "wall",
    "floor": "M4",
-   "storeyElevationM": 16.612,
+   "storeyElevationM": 15.3,
    "sourceDxf": "plans/dxf/1377-M4.dxf",
    "drawingDate": "2010-08-11",
    "layer": "A-WALL-FULL",
@@ -11811,7 +11885,7 @@
   "obrien:M4:wall:0033": {
    "class": "wall",
    "floor": "M4",
-   "storeyElevationM": 16.612,
+   "storeyElevationM": 15.3,
    "sourceDxf": "plans/dxf/1377-M4.dxf",
    "drawingDate": "2010-08-11",
    "layer": "A-WALL-FULL",
@@ -11824,7 +11898,7 @@
   "obrien:M4:wall:0034": {
    "class": "wall",
    "floor": "M4",
-   "storeyElevationM": 16.612,
+   "storeyElevationM": 15.3,
    "sourceDxf": "plans/dxf/1377-M4.dxf",
    "drawingDate": "2010-08-11",
    "layer": "A-WALL-FULL",
@@ -11837,7 +11911,7 @@
   "obrien:M4:wall:0035": {
    "class": "wall",
    "floor": "M4",
-   "storeyElevationM": 16.612,
+   "storeyElevationM": 15.3,
    "sourceDxf": "plans/dxf/1377-M4.dxf",
    "drawingDate": "2010-08-11",
    "layer": "A-WALL-FULL",
@@ -11850,7 +11924,7 @@
   "obrien:M4:wall:0036": {
    "class": "wall",
    "floor": "M4",
-   "storeyElevationM": 16.612,
+   "storeyElevationM": 15.3,
    "sourceDxf": "plans/dxf/1377-M4.dxf",
    "drawingDate": "2010-08-11",
    "layer": "A-WALL-FULL",
@@ -11863,7 +11937,7 @@
   "obrien:M4:wall:0037": {
    "class": "wall",
    "floor": "M4",
-   "storeyElevationM": 16.612,
+   "storeyElevationM": 15.3,
    "sourceDxf": "plans/dxf/1377-M4.dxf",
    "drawingDate": "2010-08-11",
    "layer": "A-WALL-FULL",
@@ -11876,7 +11950,7 @@
   "obrien:M4:wall:0038": {
    "class": "wall",
    "floor": "M4",
-   "storeyElevationM": 16.612,
+   "storeyElevationM": 15.3,
    "sourceDxf": "plans/dxf/1377-M4.dxf",
    "drawingDate": "2010-08-11",
    "layer": "A-WALL-FULL",
@@ -11889,7 +11963,7 @@
   "obrien:M4:wall:0039": {
    "class": "wall",
    "floor": "M4",
-   "storeyElevationM": 16.612,
+   "storeyElevationM": 15.3,
    "sourceDxf": "plans/dxf/1377-M4.dxf",
    "drawingDate": "2010-08-11",
    "layer": "A-WALL-FULL",
@@ -11902,7 +11976,7 @@
   "obrien:M4:wall:0040": {
    "class": "wall",
    "floor": "M4",
-   "storeyElevationM": 16.612,
+   "storeyElevationM": 15.3,
    "sourceDxf": "plans/dxf/1377-M4.dxf",
    "drawingDate": "2010-08-11",
    "layer": "A-WALL-FULL",
@@ -11915,7 +11989,7 @@
   "obrien:M4:wall:0041": {
    "class": "wall",
    "floor": "M4",
-   "storeyElevationM": 16.612,
+   "storeyElevationM": 15.3,
    "sourceDxf": "plans/dxf/1377-M4.dxf",
    "drawingDate": "2010-08-11",
    "layer": "A-WALL-FULL",
@@ -11928,7 +12002,7 @@
   "obrien:M4:wall:0042": {
    "class": "wall",
    "floor": "M4",
-   "storeyElevationM": 16.612,
+   "storeyElevationM": 15.3,
    "sourceDxf": "plans/dxf/1377-M4.dxf",
    "drawingDate": "2010-08-11",
    "layer": "A-WALL-FULL",
@@ -11941,7 +12015,7 @@
   "obrien:M4:wall:0043": {
    "class": "wall",
    "floor": "M4",
-   "storeyElevationM": 16.612,
+   "storeyElevationM": 15.3,
    "sourceDxf": "plans/dxf/1377-M4.dxf",
    "drawingDate": "2010-08-11",
    "layer": "A-WALL-FULL",
@@ -11954,7 +12028,7 @@
   "obrien:M4:wall:0044": {
    "class": "wall",
    "floor": "M4",
-   "storeyElevationM": 16.612,
+   "storeyElevationM": 15.3,
    "sourceDxf": "plans/dxf/1377-M4.dxf",
    "drawingDate": "2010-08-11",
    "layer": "A-WALL-FULL",
@@ -11967,7 +12041,7 @@
   "obrien:M4:wall:0045": {
    "class": "wall",
    "floor": "M4",
-   "storeyElevationM": 16.612,
+   "storeyElevationM": 15.3,
    "sourceDxf": "plans/dxf/1377-M4.dxf",
    "drawingDate": "2010-08-11",
    "layer": "A-WALL-FULL",
@@ -11980,7 +12054,7 @@
   "obrien:M4:wall:0046": {
    "class": "wall",
    "floor": "M4",
-   "storeyElevationM": 16.612,
+   "storeyElevationM": 15.3,
    "sourceDxf": "plans/dxf/1377-M4.dxf",
    "drawingDate": "2010-08-11",
    "layer": "A-WALL-FULL",
@@ -11993,7 +12067,7 @@
   "obrien:M4:wall:0047": {
    "class": "wall",
    "floor": "M4",
-   "storeyElevationM": 16.612,
+   "storeyElevationM": 15.3,
    "sourceDxf": "plans/dxf/1377-M4.dxf",
    "drawingDate": "2010-08-11",
    "layer": "A-WALL-FULL",
@@ -12006,7 +12080,7 @@
   "obrien:M4:wall:0048": {
    "class": "wall",
    "floor": "M4",
-   "storeyElevationM": 16.612,
+   "storeyElevationM": 15.3,
    "sourceDxf": "plans/dxf/1377-M4.dxf",
    "drawingDate": "2010-08-11",
    "layer": "A-WALL-FULL",
@@ -12019,7 +12093,7 @@
   "obrien:M4:wall:0049": {
    "class": "wall",
    "floor": "M4",
-   "storeyElevationM": 16.612,
+   "storeyElevationM": 15.3,
    "sourceDxf": "plans/dxf/1377-M4.dxf",
    "drawingDate": "2010-08-11",
    "layer": "A-WALL-FULL",
@@ -12032,7 +12106,7 @@
   "obrien:M4:wall:0050": {
    "class": "wall",
    "floor": "M4",
-   "storeyElevationM": 16.612,
+   "storeyElevationM": 15.3,
    "sourceDxf": "plans/dxf/1377-M4.dxf",
    "drawingDate": "2010-08-11",
    "layer": "A-WALL-FULL",
@@ -12045,7 +12119,7 @@
   "obrien:M4:wall:0051": {
    "class": "wall",
    "floor": "M4",
-   "storeyElevationM": 16.612,
+   "storeyElevationM": 15.3,
    "sourceDxf": "plans/dxf/1377-M4.dxf",
    "drawingDate": "2010-08-11",
    "layer": "A-WALL-FULL",
@@ -12058,7 +12132,7 @@
   "obrien:M4:wall:0052": {
    "class": "wall",
    "floor": "M4",
-   "storeyElevationM": 16.612,
+   "storeyElevationM": 15.3,
    "sourceDxf": "plans/dxf/1377-M4.dxf",
    "drawingDate": "2010-08-11",
    "layer": "A-WALL-FULL",
@@ -12071,7 +12145,7 @@
   "obrien:M4:wall:0053": {
    "class": "wall",
    "floor": "M4",
-   "storeyElevationM": 16.612,
+   "storeyElevationM": 15.3,
    "sourceDxf": "plans/dxf/1377-M4.dxf",
    "drawingDate": "2010-08-11",
    "layer": "A-WALL-FULL",
@@ -12084,7 +12158,7 @@
   "obrien:M4:wall:0054": {
    "class": "wall",
    "floor": "M4",
-   "storeyElevationM": 16.612,
+   "storeyElevationM": 15.3,
    "sourceDxf": "plans/dxf/1377-M4.dxf",
    "drawingDate": "2010-08-11",
    "layer": "A-WALL-FULL",
@@ -12097,7 +12171,7 @@
   "obrien:M4:wall:0055": {
    "class": "wall",
    "floor": "M4",
-   "storeyElevationM": 16.612,
+   "storeyElevationM": 15.3,
    "sourceDxf": "plans/dxf/1377-M4.dxf",
    "drawingDate": "2010-08-11",
    "layer": "A-WALL-FULL",
@@ -12110,7 +12184,7 @@
   "obrien:M4:wall:0056": {
    "class": "wall",
    "floor": "M4",
-   "storeyElevationM": 16.612,
+   "storeyElevationM": 15.3,
    "sourceDxf": "plans/dxf/1377-M4.dxf",
    "drawingDate": "2010-08-11",
    "layer": "A-WALL-FULL",
@@ -12123,7 +12197,7 @@
   "obrien:M4:wall:0057": {
    "class": "wall",
    "floor": "M4",
-   "storeyElevationM": 16.612,
+   "storeyElevationM": 15.3,
    "sourceDxf": "plans/dxf/1377-M4.dxf",
    "drawingDate": "2010-08-11",
    "layer": "A-WALL-FULL",
@@ -12136,7 +12210,7 @@
   "obrien:M4:column:001": {
    "class": "column",
    "floor": "M4",
-   "storeyElevationM": 16.612,
+   "storeyElevationM": 15.3,
    "sourceDxf": "plans/dxf/1377-M4.dxf",
    "drawingDate": "2010-08-11",
    "layer": "A-COLS (or circle on A-WALL-FULL)",
@@ -12145,7 +12219,7 @@
   "obrien:M4:column:002": {
    "class": "column",
    "floor": "M4",
-   "storeyElevationM": 16.612,
+   "storeyElevationM": 15.3,
    "sourceDxf": "plans/dxf/1377-M4.dxf",
    "drawingDate": "2010-08-11",
    "layer": "A-COLS (or circle on A-WALL-FULL)",
@@ -12154,7 +12228,7 @@
   "obrien:M4:column:003": {
    "class": "column",
    "floor": "M4",
-   "storeyElevationM": 16.612,
+   "storeyElevationM": 15.3,
    "sourceDxf": "plans/dxf/1377-M4.dxf",
    "drawingDate": "2010-08-11",
    "layer": "A-COLS (or circle on A-WALL-FULL)",
@@ -12163,7 +12237,7 @@
   "obrien:M4:column:004": {
    "class": "column",
    "floor": "M4",
-   "storeyElevationM": 16.612,
+   "storeyElevationM": 15.3,
    "sourceDxf": "plans/dxf/1377-M4.dxf",
    "drawingDate": "2010-08-11",
    "layer": "A-COLS (or circle on A-WALL-FULL)",
@@ -12172,7 +12246,7 @@
   "obrien:M4:column:005": {
    "class": "column",
    "floor": "M4",
-   "storeyElevationM": 16.612,
+   "storeyElevationM": 15.3,
    "sourceDxf": "plans/dxf/1377-M4.dxf",
    "drawingDate": "2010-08-11",
    "layer": "A-COLS (or circle on A-WALL-FULL)",
@@ -12181,7 +12255,7 @@
   "obrien:M4:stair:01": {
    "class": "stair",
    "floor": "M4",
-   "storeyElevationM": 16.612,
+   "storeyElevationM": 15.3,
    "sourceDxf": "plans/dxf/1377-M4.dxf",
    "drawingDate": "2010-08-11",
    "layer": "A-FLOR-STRS",
@@ -12191,7 +12265,7 @@
   "obrien:M4:stair:02": {
    "class": "stair",
    "floor": "M4",
-   "storeyElevationM": 16.612,
+   "storeyElevationM": 15.3,
    "sourceDxf": "plans/dxf/1377-M4.dxf",
    "drawingDate": "2010-08-11",
    "layer": "A-FLOR-STRS",
@@ -12201,7 +12275,7 @@
   "obrien:M4:stair:03": {
    "class": "stair",
    "floor": "M4",
-   "storeyElevationM": 16.612,
+   "storeyElevationM": 15.3,
    "sourceDxf": "plans/dxf/1377-M4.dxf",
    "drawingDate": "2010-08-11",
    "layer": "A-FLOR-STRS",
@@ -12211,7 +12285,7 @@
   "obrien:M4": {
    "class": "storey",
    "floor": "M4",
-   "storeyElevationM": 16.612,
+   "storeyElevationM": 15.3,
    "sourceDxf": "plans/dxf/1377-M4.dxf",
    "drawingDate": "2010-08-11",
    "children": 74
@@ -12253,6 +12327,13 @@
    "geometry": "flat roof of the lower wing",
    "appearanceSource": "Approximated from public photos (Bing image search results, campus aerials) and the 2009 window replacement sheets (Bluebook AE 073076/073077: Kawneer Trifab VG 451 units 14'-2\" x 9'-2\" RO, clear anodized); window positions from the plan glazing lines; wall finish and heights estimated; not measured."
   },
+  "obrien:L2:breezeway": {
+   "class": "breezeway",
+   "floor": "L2",
+   "storeyElevationM": 3.81,
+   "appearanceSource": "2011 McLaughlin accessibility sheets (Bluebook R77836 / R77842 in reference/bluebook-inventory.md): '2nd floor breezeway' and '3rd floor breezeway' from the O'Brien elevator lobby to McLaughlin's north wall east of Room 308, drawn with column marks on both sides; about 84' building to building (1981 sheet M086). Width (v 5.5-11.0) and levels from the 2021 airborne lidar: L3 deck at 8.4 m, a light roof at about 13.0 m that most returns pass through. Open sides with railings, column pitch and the trellis roof are INFERRED; whether the sides are glazed is not known.",
+   "geometry": "covered walk: deck, columns, railings, roof"
+  },
   "obrien:L2:facade": {
    "class": "facade",
    "floor": "L2",
@@ -12285,12 +12366,12 @@
    "geometry": "slab edge band",
    "appearanceSource": "Approximated from public photos (Bing image search results, campus aerials) and the 2009 window replacement sheets (Bluebook AE 073076/073077: Kawneer Trifab VG 451 units 14'-2\" x 9'-2\" RO, clear anodized); window positions from the plan glazing lines; wall finish and heights estimated; not measured."
   },
-  "obrien:L2:roof-terrace": {
-   "class": "roof",
-   "floor": "L2",
-   "storeyElevationM": 3.81,
-   "geometry": "flat roof of the lower wing",
-   "appearanceSource": "Approximated from public photos (Bing image search results, campus aerials) and the 2009 window replacement sheets (Bluebook AE 073076/073077: Kawneer Trifab VG 451 units 14'-2\" x 9'-2\" RO, clear anodized); window positions from the plan glazing lines; wall finish and heights estimated; not measured."
+  "obrien:L3:breezeway": {
+   "class": "breezeway",
+   "floor": "L3",
+   "storeyElevationM": 8.382,
+   "appearanceSource": "2011 McLaughlin accessibility sheets (Bluebook R77836 / R77842 in reference/bluebook-inventory.md): '2nd floor breezeway' and '3rd floor breezeway' from the O'Brien elevator lobby to McLaughlin's north wall east of Room 308, drawn with column marks on both sides; about 84' building to building (1981 sheet M086). Width (v 5.5-11.0) and levels from the 2021 airborne lidar: L3 deck at 8.4 m, a light roof at about 13.0 m that most returns pass through. Open sides with railings, column pitch and the trellis roof are INFERRED; whether the sides are glazed is not known.",
+   "geometry": "covered walk: deck, columns, railings, roof"
   },
   "obrien:L3:facade": {
    "class": "facade",
@@ -12324,13 +12405,6 @@
    "geometry": "slab edge band",
    "appearanceSource": "Approximated from public photos (Bing image search results, campus aerials) and the 2009 window replacement sheets (Bluebook AE 073076/073077: Kawneer Trifab VG 451 units 14'-2\" x 9'-2\" RO, clear anodized); window positions from the plan glazing lines; wall finish and heights estimated; not measured."
   },
-  "obrien:L3:roof-terrace": {
-   "class": "roof",
-   "floor": "L3",
-   "storeyElevationM": 8.382,
-   "geometry": "flat roof of the lower wing",
-   "appearanceSource": "Approximated from public photos (Bing image search results, campus aerials) and the 2009 window replacement sheets (Bluebook AE 073076/073077: Kawneer Trifab VG 451 units 14'-2\" x 9'-2\" RO, clear anodized); window positions from the plan glazing lines; wall finish and heights estimated; not measured."
-  },
   "obrien:L4:facade": {
    "class": "facade",
    "floor": "L4",
@@ -12356,6 +12430,13 @@
    "storeyElevationM": 12.954,
    "appearanceSource": "INFERRED: window-wall units placed on a regular 4.9 m rhythm where the plans have no glazing lines (the 2009 window sheets list rows on the north L3-L4 and east L2-L4 elevations); positions estimated."
   },
+  "obrien:L4:facade-louvre": {
+   "class": "facade-louvre",
+   "floor": "L4",
+   "storeyElevationM": 12.954,
+   "appearanceSource": "Window type C (2009 window replacement sheets, Bluebook H104 B2): a top band of fixed blade louvres about 2'-2 1/2\" over the middle light and the hopper row, on the north L4 unit; applied to every north L4 unit of the model (the sheet lists one).",
+   "geometry": "fixed blade louvres in the top band of the window units"
+  },
   "obrien:L4:facade-trim": {
    "class": "facade-trim",
    "floor": "L4",
@@ -12366,7 +12447,7 @@
   "obrien:M4:facade": {
    "class": "facade",
    "floor": "M4",
-   "storeyElevationM": 16.612,
+   "storeyElevationM": 15.3,
    "geometry": "wall skin, openings with reveals",
    "appearanceSource": "Approximated from public photos (Bing image search results, campus aerials) and the 2009 window replacement sheets (Bluebook AE 073076/073077: Kawneer Trifab VG 451 units 14'-2\" x 9'-2\" RO, clear anodized); window positions from the plan glazing lines; wall finish and heights estimated; not measured."
   },

@@ -1,11 +1,11 @@
 {
-  "heightsSource": "INFERRED / ESTIMATE, no O'Brien section drawing available: L1 assumed level with Hesse L1 (314'-0\", Bluebook AE 020064 sheet 18; the L1 plans of both buildings share doors through the common wall); L2, L3, L4 assumed level with McLaughlin L2, L3, L4 (326'-6\", 341'-6\", 356'-6\" from the McLaughlin 1930 section, AE 020057 sheet 11), because the O'Brien L2-L4 plans run corridors straight into McLaughlin; M4 (mezzanine, 'OPEN TO BELOW') estimated 3.66 m above L4; wall, slab, door and glazing heights assumed",
+  "heightsSource": "INFERRED / ESTIMATE, no O'Brien section drawing available; main roof fitted to 2021 airborne lidar roof levels (USGS 3DEP, work/campus-lidar: main roof 18.3 m above L1, a raised part at 19.8 m over the south end). L1 assumed level with Hesse L1 (314'-0\", Bluebook AE 020064 sheet 18; the L1 plans of both buildings share doors through the common wall). L2 and L3 assumed level with McLaughlin L2 and L3 (326'-6\", 341'-6\", 1930 section AE 020057 sheet 11): the O'Brien L2-L4 plans run corridors into McLaughlin, the 2011 McLaughlin sheets draw the 2nd and 3rd floor breezeways from the O'Brien elevator lobby into McLaughlin with no level change (R77836, R77842), and the lidar sees the L3 breezeway deck at 8.4 m (8.38 assumed) and the L1 wing roof at 3.2-3.6 m under the L2 breezeway (3.81 assumed). L4 assumed 4.57 m above L3 (no evidence); M4 (mezzanine, 'OPEN TO BELOW') placed 3.0 m (the assumed wall height) below the lidar roof, 2.35 m above L4 (ESTIMATE; previously 16.61 m, which left 1.7 m under the fitted roof); wall, slab, door and glazing heights assumed",
   "storeyElevationsM": {
     "L1": 0.0,
     "L2": 3.81,
     "L3": 8.382,
     "L4": 12.954,
-    "M4": 16.612
+    "M4": 15.3
   },
   "storeyElevationsSourceFt": {
     "L1": "314'-0\" (= Hesse L1, inferred)",
@@ -54,20 +54,40 @@
           "L4",
           "M4"
         ],
-        "roofM": 20.27
+        "roofM": 18.3
       },
       "wings": [
         {
           "storey": "L1",
-          "topM": 3.81
+          "topM": 3.5,
+          "note": "L1 wing roof at 3.2-3.6 m in the 2021 lidar"
         },
         {
           "storey": "L2",
-          "topM": 8.382
+          "topM": 8.382,
+          "breezeway": {
+            "vRange": [
+              5.5,
+              11.0
+            ],
+            "columnPitchM": 3.6,
+            "source": "2011 McLaughlin accessibility sheets (Bluebook R77836 / R77842 in reference/bluebook-inventory.md): '2nd floor breezeway' and '3rd floor breezeway' from the O'Brien elevator lobby to McLaughlin's north wall east of Room 308, drawn with column marks on both sides; about 84' building to building (1981 sheet M086). Width (v 5.5-11.0) and levels from the 2021 airborne lidar: L3 deck at 8.4 m, a light roof at about 13.0 m that most returns pass through. Open sides with railings, column pitch and the trellis roof are INFERRED; whether the sides are glazed is not known.",
+            "uMax": 72.0
+          }
         },
         {
           "storey": "L3",
-          "topM": 12.954
+          "topM": 13.0,
+          "breezeway": {
+            "vRange": [
+              5.5,
+              11.0
+            ],
+            "columnPitchM": 3.6,
+            "lightRoof": true,
+            "source": "2011 McLaughlin accessibility sheets (Bluebook R77836 / R77842 in reference/bluebook-inventory.md): '2nd floor breezeway' and '3rd floor breezeway' from the O'Brien elevator lobby to McLaughlin's north wall east of Room 308, drawn with column marks on both sides; about 84' building to building (1981 sheet M086). Width (v 5.5-11.0) and levels from the 2021 airborne lidar: L3 deck at 8.4 m, a light roof at about 13.0 m that most returns pass through. Open sides with railings, column pitch and the trellis roof are INFERRED; whether the sides are glazed is not known.",
+            "uMax": 72.0
+          }
         }
       ],
       "partyWall": {
@@ -224,19 +244,27 @@
               "fill": true,
               "clearM": 0.5
             }
+          },
+          "louvreTop": {
+            "N": {
+              "hM": 0.67,
+              "pitchM": 0.1,
+              "source": "Window type C (2009 window replacement sheets, Bluebook H104 B2): a top band of fixed blade louvres about 2'-2 1/2\" over the middle light and the hopper row, on the north L4 unit; applied to every north L4 unit of the model (the sheet lists one)."
+            }
           }
         }
       },
       "penthouse": {
         "centreUV": [
-          23.5,
-          8.25
+          39.5,
+          4.8
         ],
         "sizeM": [
-          12,
-          7,
-          3.2
-        ]
+          13.0,
+          9.5,
+          1.5
+        ],
+        "note": "raised part of the roof over the south end of the bar at 19.8 m in the 2021 lidar (u 33-46, v 0-10); modelled as a low penthouse"
       },
       "palette": {
         "panel": [
@@ -346,8 +374,11 @@
         "Bing image search results for O'Brien Hall (ground photos), viewed in a browser, not stored",
         "https://www.engeo.com/wp-content/uploads/2021/05/hesse-1200x630.png (aerial)",
         "Google Maps satellite view",
-        "notes: work/new-building-kit/reference/obrien-exterior-notes.md"
-      ]
+        "notes: work/new-building-kit/reference/obrien-exterior-notes.md",
+        "2021 airborne lidar (USGS 3DEP CA_AlamedaCo_3_2021) via work/campus-lidar: main roof, raised south part, wing and breezeway levels (read 9 Dec 2026)",
+        "2011 McLaughlin sheets R77836 / R77842 (breezeways) and 2009 window sheets H103-H108 (window types); tags as in reference/bluebook-inventory.md"
+      ],
+      "windowTypesNote": "2009 sheets (H104): type A N L3 x1, E L3 x3, E L4 x3; type B N L2 x1, E L2 x3; type C N L4 x1 (louvre band, modelled); type D 3'-6\" x 7'-0\" narrow units x2 on E L2 and E L3, 'not in contract', positions not drawn: not modelled. The sheets list the units replaced, not the whole facade, so the inferred rows on E L2-L4 and N L3-L4 stay."
     }
   }
 }

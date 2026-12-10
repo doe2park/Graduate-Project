@@ -1,5 +1,5 @@
 {
-  "heightsSource": "B and L1 from the 1930 Hesse Hall addition drawing (Bluebook AE 020064, sheet 18, transverse section B-B: finished basement floor +303'-0\" H.P., finished first floor +314'-0\" H.P., top of wall +347'-0\"); L2 is an ESTIMATE (4.57 m = 15 ft, about 28 risers from the stair tread lines of the switchback stairs on L1; that drawing covers only the high-bay addition); mapping of plan labels B/L1 to basement/first floor inferred; wall, slab, door and glazing heights assumed",
+  "heightsSource": "B and L1 from the 1930 Hesse Hall addition drawing (Bluebook AE 020064, sheet 18, transverse section B-B: finished basement floor +303'-0\" H.P., finished first floor +314'-0\" H.P., top of wall +347'-0\"); L2 is an ESTIMATE (4.57 m = 15 ft, about 28 risers from the stair tread lines of the switchback stairs on L1; that drawing covers only the high-bay addition); mapping of plan labels B/L1 to basement/first floor inferred; wall, slab, door and glazing heights assumed; roof levels fitted to 2021 airborne lidar roof levels (USGS 3DEP, work/campus-lidar): top of wall 10.1 m on the north and west faces (the 1930 sheet's +347'-0\" = 10.06 m kept), flat roofs at 9.35 m (west addition) and 8.15 m (1924 parts), sawtooth monitors 7.85-9.85 m; L2 still an ESTIMATE",
   "storeyElevationsM": {
     "B": -3.353,
     "L1": 0.0,
@@ -43,8 +43,7 @@
       "front": {
         "dir": "N",
         "rangeDepthM": 9.5,
-        "eaveM": 9.4,
-        "roofRiseM": 2.6,
+        "eaveM": 10.06,
         "eaveOverhangM": 0.9,
         "pavilionWidthM": 12.0,
         "pavilionProjM": 0.5,
@@ -58,7 +57,11 @@
         "sillM": 1.0,
         "headM": 3.3,
         "sideWindowPitchM": 3.2,
-        "note": "centre arch at the plan's central door pair on the north face"
+        "note": "1924 front range east of the 1930 addition; centre arch at the plan's central door pair (v 18.1); top of wall 10.06 m with the bracketed cornice (lidar: wall tops 10.1 m, no pitched roof above them, so the photo-based tile hip of the previous version is removed)",
+        "pavilionCentreV": 18.1,
+        "wingWindowPitchM": 3.6,
+        "minFrontM": 5.0,
+        "friezeZM": 7.2
       },
       "highBay": {
         "topOfWallM": 10.06,
@@ -66,24 +69,7 @@
         "windowWidthM": 3.0,
         "sillM": 1.5,
         "headM": 7.8,
-        "marginM": 2.0,
-        "door": {
-          "dir": "S",
-          "atUV": [
-            36.5,
-            7.0
-          ],
-          "widthM": 3.0,
-          "heightM": 4.2,
-          "transomM": 1.2
-        },
-        "sawtooth": {
-          "firstM": 1.0,
-          "pitchM": 5.0,
-          "gapM": 0.0,
-          "heightM": 1.8,
-          "sideM": 1.0
-        }
+        "marginM": 2.0
       },
       "palette": {
         "stucco": [
@@ -214,9 +200,154 @@
         "https://dac.berkeley.edu (Hesse Hall photos)",
         "https://www.engeo.com/wp-content/uploads/2021/05/hesse-1200x630.png (aerial)",
         "Bluebook AE 020064 sheet 18 (1930 Hesse Hall addition, sections and elevations)",
-        "notes: work/new-building-kit/reference/hesse-exterior-notes.md"
+        "notes: work/new-building-kit/reference/hesse-exterior-notes.md",
+        "2021 airborne lidar (USGS 3DEP CA_AlamedaCo_3_2021) via work/campus-lidar: roof levels and monitors (read 9 Dec 2026)",
+        "https://www.berkeley.edu/map/hesse-hall (campus map photo: north face of the 1930 addition with the big door; looked at 9 Dec 2026, not stored)"
       ],
-      "openM": 1.0
+      "openM": 1.0,
+      "footM": -4.1,
+      "grade": {
+        "N": [
+          [
+            0.0,
+            -0.91
+          ],
+          [
+            6.1,
+            0.0
+          ],
+          [
+            36.7,
+            0.0
+          ]
+        ],
+        "W": [
+          [
+            4.0,
+            -0.91
+          ],
+          [
+            36.3,
+            -3.51
+          ]
+        ],
+        "S": [
+          [
+            0.0,
+            -3.51
+          ],
+          [
+            12.2,
+            0.0
+          ],
+          [
+            36.7,
+            0.0
+          ]
+        ],
+        "source": "1930 addition drawing (Bluebook H102): north 314'-0\" at the addition door, about 311'-0\" at the NW corner; west 311'-0\" (N) falling to about 302'-6\" (S); south about 302'-6\" at the SW corner rising to 314'-0\" at the addition's east end. The 2021 lidar terrain agrees on the north (about 0) but is up to 1.9 m higher along the south half of the west face and at the SW corner (-1.6 / -1.9 against -3.5); walls run down to footM below both."
+      },
+      "addition": {
+        "widthM": 12.19,
+        "lengthM": 30.48,
+        "westItems": [
+          [
+            "w",
+            3.35,
+            5.18
+          ],
+          [
+            "T",
+            8.31,
+            10.74
+          ],
+          [
+            "T",
+            14.02,
+            16.46
+          ],
+          [
+            "T",
+            19.72,
+            22.16
+          ],
+          [
+            "w",
+            25.3,
+            27.13
+          ]
+        ],
+        "tall": {
+          "sillM": 1.83,
+          "headM": 5.03
+        },
+        "small": {
+          "sillM": 2.6,
+          "headM": 5.03
+        },
+        "basementWin": {
+          "sillM": -2.53,
+          "headM": -0.85,
+          "widthM": 1.6
+        },
+        "south": {
+          "widthM": 2.44
+        },
+        "door": {
+          "dir": "N",
+          "atUV": [
+            4.6,
+            6.1
+          ],
+          "widthM": 2.74,
+          "heightM": 4.2,
+          "transomM": 1.2
+        },
+        "source": "1930 Hesse Hall Addition, Bluebook AE 020064 sheet 18 (tag H102 in reference/bluebook-inventory.md): a 100'-0\" x 40'-0\" block along the west side of the 1924 building, cement plaster, rusticated corner piers, cornice with dentils at +347'-0\" (10.06 m), five first-floor windows on the west face at drawn positions (two 6'-0\" double-hung, three 8'-0\" with sill 6'-0\" and 10'-6\" sash in raised rusticated surrounds with flat voussoir heads), five 5'-6\" basement windows (head 2'-9 1/2\" below the first floor), one big door pair on the north face (step-free), one window over one basement window on the south face. The north-face door matches the campus map photo of Hesse (high plaster wall, large paneled doors, multi-pane transom, at grade).",
+        "notModelled": "west basement door pair 8'-4 1/2\" at 302'-10\" (position along the wall not read); the 1930 roof (3 sawtooth monitors over the south 60', flat cement roof with 4 skylights on the north 40', valley 7.87 m): the 2021 lidar shows this strip flat at 9.35 m today, and three monitors of the same pitch on the 1924 part east of it"
+      },
+      "roof": {
+        "deckM": 8.15,
+        "additionDeckM": 9.35,
+        "additionEquipmentUV": [
+          [
+            8.5,
+            8.0,
+            10.5,
+            11.0,
+            1.4
+          ],
+          [
+            19.2,
+            4.5,
+            21.0,
+            9.5,
+            1.3
+          ],
+          [
+            29.0,
+            9.5,
+            32.0,
+            11.5,
+            2.0
+          ]
+        ],
+        "monitors": {
+          "glassU": [
+            19.0,
+            25.0,
+            31.0
+          ],
+          "endU": 36.55,
+          "peakM": 9.85,
+          "vRange": [
+            12.6,
+            1000.0
+          ],
+          "source": "Three north-facing sawtooth monitors on the 1924 high bay, positions and heights from the 2021 airborne lidar (valleys 7.8-8.0 m, peaks 9.8-9.9 m, vertical faces about 6.0 m apart at u 19 / 25 / 31); the same form as the monitors drawn for the 1930 addition (pitch 6.06 m, wire-glass steel sash facing north); glass panes inferred."
+        },
+        "source": "Roof levels fitted to the 2021 airborne lidar (USGS 3DEP, work/campus-lidar, 1 m medians in building axes): 1930 addition flat at 9.35 m, 1924 front range and the north part of the high bay flat at about 8.15 m, parapets / top of wall 10.1 m (drawn 10.06 m)."
+      }
     }
   }
 }
