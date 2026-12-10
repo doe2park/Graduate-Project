@@ -331,7 +331,11 @@ function flyTo(eye, target, fov, ms = 650) {
 $('loading').querySelector('.msg').textContent = campusMode ? 'Loading campus...' : (handoff && handoff.shown ? 'Opening ' : 'Loading ') + entry.name + '...';
 // geographic frame of this scene (context.json origin / rotation + terrain.json y0): converts cameras to and from lat/lon/elevation
 const earlyCtxP = entry.context ? fetchJson(rel(entry.context), true).catch(() => null) : Promise.resolve(null);
-const groundP = entry.ground === false ? Promise.resolve(null) : fetchJson(rel(typeof entry.ground === 'string' ? entry.ground : 'ground.json'), true).catch(() => null);  // tools/ground_fetch.py
+// campus view: buildings.json "campusGround" / "campusTerrain" (tools/ground_fetch.py --campus, terrain_fetch.py --campus) cover the whole
+// lidar campus in the campus_lidar.py frame; they replace the anchor's own ground.json and extend its terrain.json. Building pages keep theirs.
+const campusGroundUrl = campusMode && registry.campusGround ? new URL(registry.campusGround, registryUrl).href : null;
+const groundP = entry.ground === false ? Promise.resolve(null) : fetchJson(campusGroundUrl || rel(typeof entry.ground === 'string' ? entry.ground : 'ground.json'), true)
+  .catch(() => null).then(g => g || (campusGroundUrl ? fetchJson(rel(typeof entry.ground === 'string' ? entry.ground : 'ground.json'), true).catch(() => null) : null));  // tools/ground_fetch.py
 const earlyTjP = entry.terrain === false ? Promise.resolve(null) : fetchJson(rel(typeof entry.terrain === 'string' ? entry.terrain : 'terrain.json'), true).catch(() => null);
 const dracoLoader = new DRACOLoader().setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/libs/draco/gltf/');
 const shellLoader = () => new GLTFLoader().setDRACOLoader(dracoLoader);  // only Draco-compressed shells (Grimes) fetch the decoder
@@ -521,6 +525,10 @@ function applyGroundConfig(style) {
   GROUND = GROUND_STYLES[style];
   TILE_LAYERS = GROUND.layers.map(L => ({ ...L }));
   if (campusMode) for (const L of TILE_LAYERS) if (L.z >= 19 && L.r < 400) L.r = Math.round(L.r * 1.6);  // the campus spans ~250 m: finer layers reach every building
+  if (campusMode && registry.campusTerrain) {  // the coarse rings cover the campus terrain (about 1.4 km square) to its corners
+    for (const L of TILE_LAYERS) if (L.z <= 17) L.r = Math.max(L.r, isPhone ? 560 : 660);
+    if (!TILE_LAYERS.some(L => L.z <= 16)) TILE_LAYERS.unshift({ z: 16, r: 1000, u: TILE_LAYERS[0].u });
+  }
   TILE_URL = (z, x, y, L) => (GROUND.url || GROUND.urls[L.u])(z, x, y);
   FINE_Z = GROUND.fineZ; TILE_GAIN = GROUND.gain;
 }
@@ -617,6 +625,56 @@ groundClamp = () => {
 };
 const nearFootprint = (xs, zs, m) => terr.fpBox && Math.max(...xs) > terr.fpBox[0] - m && Math.min(...xs) < terr.fpBox[1] + m && Math.max(...zs) > terr.fpBox[2] - m && Math.min(...zs) < terr.fpBox[3] + m;
 const groundAt = (x, z) => (terr.on ? terrSurf(x, z) : groundY);
+function groundToScene(g, cd) {  // campus-ground.json (campus_lidar.py frame) -> this scene, in place; affine at this scale
+  const th0 = (g.rotationDeg || 0) * Math.PI / 180, th = (cd.rotationDeg || 0) * Math.PI / 180;
+  const f = (x, z) => { const [la, lo] = sceneToLLOf(g.origin, th0, x, z); return llToSceneOf(cd.origin, th, la, lo); };
+  const o = f(0, 0), ex = f(100, 0), ez = f(0, 100), a = (ex[0] - o[0]) / 100, b = (ez[0] - o[0]) / 100, c = (ex[1] - o[1]) / 100, d = (ez[1] - o[1]) / 100;
+  const m = p => { const x = p[0], z = p[1]; p[0] = a * x + b * z + o[0]; p[1] = c * x + d * z + o[1]; };
+  for (const e of [...(g.roads || []), ...(g.paths || []), ...(g.waterways || [])]) e.p.forEach(m);
+  for (const ar of g.areas || []) for (const r of ar.r) r.forEach(m);
+  for (const t of g.trees || []) m(t);
+  g.inScene = true;
+}
+const CAMPUS_BLEND_M = 40;  // the anchor's 1 m grid fades into the campus grid over this many metres inside its edge
+async function campusTerrain(A, HA, y0) {  // one grid in the anchor's scene frame at the anchor spacing: anchor heights inside, campus outside
+  const url = new URL(registry.campusTerrain, registryUrl).href, cj = await fetchJson(url, true);
+  if (!cj || !cj.grid || !cj.origin) return null;
+  const cg = cj.grid, cS = cg.spacingM, r = await fetch(new URL(cg.file || 'campus-terrain.bin', url).href);
+  if (!r.ok) return null;
+  const dv = new DataView(await r.arrayBuffer()), cn = cg.nx * cg.nz;
+  if (dv.byteLength !== cn * 2) { console.warn('campus-terrain.bin has the wrong size'); return null; }
+  const CH = new Float32Array(cn), k = (cg.zMax - cg.zMin) / 65535;
+  for (let i = 0; i < cn; i++) CH[i] = cg.zMin + dv.getUint16(i * 2, true) * k - y0;
+  // campus frame <-> anchor scene: affine at this scale (as for the lidar buildings)
+  const th = (earlyCtx.rotationDeg || 0) * Math.PI / 180, toScene = (x, z) => { const [la, lo] = sceneToLLOf(cj.origin, (cj.rotationDeg || 0) * Math.PI / 180, x, z); return llToSceneOf(earlyCtx.origin, th, la, lo); };
+  const toCampus = (x, z) => { const [la, lo] = sceneToLLOf(earlyCtx.origin, th, x, z); return llToSceneOf(cj.origin, (cj.rotationDeg || 0) * Math.PI / 180, la, lo); };
+  const o = toCampus(0, 0), ex = toCampus(100, 0), ez = toCampus(0, 100);
+  const a = (ex[0] - o[0]) / 100, b = (ez[0] - o[0]) / 100, c = (ex[1] - o[1]) / 100, d = (ez[1] - o[1]) / 100;
+  // the largest axis-aligned box of the anchor frame inside the campus square (the frames differ by the anchor's rotation)
+  const cx1 = cg.x0 + (cg.nx - 1) * cS, cz1 = cg.z0 + (cg.nz - 1) * cS, cs = [[cg.x0, cg.z0], [cx1, cg.z0], [cg.x0, cz1], [cx1, cz1]].map(([x, z]) => toScene(x, z));
+  const sx = [cs[0][0], cs[2][0]], ex1 = [cs[1][0], cs[3][0]], sz = [cs[0][1], cs[1][1]], ez1 = [cs[2][1], cs[3][1]];
+  const sp = A.sp, X0 = Math.ceil(Math.max(...sx) / sp) * sp, X1 = Math.floor(Math.min(...ex1) / sp) * sp, Z0 = Math.ceil(Math.max(...sz) / sp) * sp, Z1 = Math.floor(Math.min(...ez1) / sp) * sp;
+  const nx = Math.round((X1 - X0) / sp) + 1, nz = Math.round((Z1 - Z0) / sp) + 1, H = new Float32Array(nx * nz);
+  const ax1 = A.x0 + (A.nx - 1) * A.sp, az1 = A.z0 + (A.nz - 1) * A.sp;
+  let lo = Infinity, hi = -Infinity;
+  for (let j = 0; j < nz; j++) {
+    const z = Z0 + j * sp;
+    for (let i = 0; i < nx; i++) {
+      const x = X0 + i * sp, u = a * x + b * z + o[0], w = c * x + d * z + o[1];
+      const fx = (u - cg.x0) / cS, fz = (w - cg.z0) / cS, i0 = Math.max(0, Math.min(cg.nx - 2, Math.floor(fx))), j0 = Math.max(0, Math.min(cg.nz - 2, Math.floor(fz)));
+      const tx = Math.min(1, Math.max(0, fx - i0)), tz = Math.min(1, Math.max(0, fz - j0)), q = j0 * cg.nx + i0;
+      let v = CH[q] * (1 - tx) * (1 - tz) + CH[q + 1] * tx * (1 - tz) + CH[q + cg.nx] * (1 - tx) * tz + CH[q + cg.nx + 1] * tx * tz;
+      const e = Math.min(x - A.x0, ax1 - x, z - A.z0, az1 - z);  // distance inside the anchor grid edge
+      if (e > 0) {
+        const ai = Math.min(A.nx - 1, Math.round((x - A.x0) / A.sp)), aj = Math.min(A.nz - 1, Math.round((z - A.z0) / A.sp)), t = sstep(0, CAMPUS_BLEND_M, e);
+        v = v + (HA[aj * A.nx + ai] - v) * t;
+      }
+      H[j * nx + i] = v; if (v < lo) lo = v; if (v > hi) hi = v;
+    }
+  }
+  terr.campus = { url, nx, nz, sp, box: [X0, X1, Z0, Z1], blendM: CAMPUS_BLEND_M, source: cj.source && cj.source.dataset };
+  return { G: { nx, nz, x0: X0, z0: Z0, sp }, H, lo, hi };
+}
 async function loadTerrain() {  // terrain.json + terrain.bin from tools/terrain_fetch.py; the viewer works without them (flat ground)
   if (entry.terrain === false) return;
   const url = rel(typeof entry.terrain === 'string' ? entry.terrain : 'terrain.json');
@@ -633,12 +691,17 @@ async function loadTerrain() {  // terrain.json + terrain.bin from tools/terrain
   const H = new Float32Array(n), k = (g.zMax - g.zMin) / 65535;
   let lo = Infinity, hi = -Infinity;
   for (let i = 0; i < n; i++) { const v = g.zMin + dv.getUint16(i * 2, true) * k - y0; H[i] = v; if (v < lo) lo = v; if (v > hi) hi = v; }
+  let G = { nx: g.nx, nz: g.nz, x0: g.x0, z0: g.z0, sp: g.spacingM }, Hc = H;
+  if (campusMode && registry.campusTerrain && earlyCtx) {  // campus view: the anchor's grid inside, the coarser campus grid around it
+    try { const c = await campusTerrain(G, H, y0); if (c) { G = c.G; Hc = c.H; lo = Math.min(lo, c.lo); hi = Math.max(hi, c.hi); } }
+    catch (e) { console.warn('campus terrain not usable:', e); }
+  }
   {  // lidar bare earth is lumpy by a few decimetres on paving; one gentle [1 2 1] pass each way calms the drawn surface (placement used the raw grid)
-    const T = new Float32Array(n), nx = g.nx, nz = g.nz;
+    const H = Hc, n = G.nx * G.nz, T = new Float32Array(n), nx = G.nx, nz = G.nz;
     for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) { const a = j * nx + i; T[a] = (H[j * nx + Math.max(0, i - 1)] + 2 * H[a] + H[j * nx + Math.min(nx - 1, i + 1)]) / 4; }
     for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) { const a = j * nx + i; H[a] = (T[Math.max(0, j - 1) * nx + i] + 2 * T[a] + T[Math.min(nz - 1, j + 1) * nx + i]) / 4; }
   }
-  Object.assign(terr, { available: true, data: tj, nx: g.nx, nz: g.nz, x0: g.x0, z0: g.z0, sp: g.spacingM, h: H, y0, minY: lo, maxY: hi,
+  Object.assign(terr, { available: true, data: tj, nx: G.nx, nz: G.nz, x0: G.x0, z0: G.z0, sp: G.sp, h: Hc, y0, minY: lo, maxY: hi,
     y0src: Number.isFinite(p.manualOverrideM) ? 'manual override' : 'estimate (' + (p.status || 'not surveyed') + ')' });
   const fp = tj.footprint;
   if (Array.isArray(fp) && fp.length > 2) {
@@ -682,7 +745,7 @@ function tileGeometry(t) {  // one imagery tile as a grid draped on the terrain 
   const fine = t.z >= FINE_Z;
   let seg = 1;
   if (terr.on) {
-    let sp = (TILE_SPACING[t.z] || 6) * (isPhone ? 1.8 : 1);
+    let sp = (terr.campus && t.z <= 16 ? 8 : TILE_SPACING[t.z] || 6) * (isPhone ? 1.8 : 1);  // campus: z16 reaches the hills, where 14 m facets dip under the base
     if ((fine || (!GROUND.calm && t.z >= 19)) && nearFootprint(corner.map(c => c[0]), corner.map(c => c[1]), 12)) sp = isPhone ? 1 : 0.5;  // fine mesh where the footprint cut meets the ground
     seg = Math.max(2, Math.min(64, Math.ceil(sizeM / sp)));
   }
@@ -691,8 +754,9 @@ function tileGeometry(t) {  // one imagery tile as a grid draped on the terrain 
   const col = fine ? new Float32Array(n * n * 4) : null, lift = terr.on ? (TILE_LIFT[t.z] || 0) : 0;
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
     const u = i / seg, v = j / seg, k = j * n + i;
-    const x = (1 - v) * ((1 - u) * corner[0][0] + u * corner[1][0]) + v * ((1 - u) * corner[2][0] + u * corner[3][0]);
-    const z = (1 - v) * ((1 - u) * corner[0][1] + u * corner[1][1]) + v * ((1 - u) * corner[2][1] + u * corner[3][1]);
+    let x = (1 - v) * ((1 - u) * corner[0][0] + u * corner[1][0]) + v * ((1 - u) * corner[2][0] + u * corner[3][0]);
+    let z = (1 - v) * ((1 - u) * corner[0][1] + u * corner[1][1]) + v * ((1 - u) * corner[2][1] + u * corner[3][1]);
+    if (terr.campus) { x = Math.min(terr.campus.box[1], Math.max(terr.campus.box[0], x)); z = Math.min(terr.campus.box[3], Math.max(terr.campus.box[2], z)); }  // campus view: ground stops at the grid edge (the apron goes on)
     pos[k * 3] = x; pos[k * 3 + 1] = groundAt(x, z) + lift; pos[k * 3 + 2] = z;
     uv[k * 2] = pu + (1 - 2 * pu) * u; uv[k * 2 + 1] = 1 - (pu + (1 - 2 * pu) * v);
     if (terr.on) {
@@ -729,7 +793,7 @@ const GP = { base: '#e6e1d8', paving: '#ece7dd', parking: '#d9d5ce', grass: '#cf
 const ROAD_ORDER = ['service', 'living_street', 'unclassified', 'residential', 'road', 'tertiary', 'secondary', 'primary', 'trunk', 'motorway'];
 const AREA_ORDER = ['paving', 'parking', 'sand', 'grass', 'garden', 'pitch', 'scrub', 'wood', 'water'];
 const DRAW_LEVELS = [
-  { name: 'far', z: 16, s: 1040, n: 1, ppm: 1, pad: 4 },
+  { name: 'far', z: 16, s: campusMode && registry.campusTerrain ? 1360 : 1040, n: 1, ppm: 1, pad: 4 },
   { name: 'mid', z: 18, s: 192, n: 3, ppm: 3.5, pad: 3 },
   { name: 'near', z: 20, s: 64, n: campusMode ? 5 : 3, ppm: campusMode ? 8 : 12, pad: 2 }
 ];
@@ -1100,6 +1164,57 @@ function ringOverlap(mass, shell) {  // share of the mass footprint inside the s
   return n ? both / n : 0;
 }
 function y0Of(tj) { const p = (tj && tj.placement) || {}; return Number.isFinite(p.manualOverrideM) ? p.manualOverrideM : Number.isFinite(p.y0M) ? p.y0M : null; }
+// Wall feet of the plan buildings (own exterior and neighbour shells): a foot left above the drawn ground (the model's footM is one level
+// for the whole building, the drawn terrain is smoothed and the neighbours' placements differ by centimetres) shows as a slit of sky
+// under the wall. Like the lidar buildings' walls, every exterior vertex that is the lowest of the shell around it (lowest point of any
+// triangle edge in 0.5 m cells, 3 x 3: a sill or trim in the middle of a wall sees the wall's own foot edge below it) and
+// within FOOT_REACH_M above the ground is moved down to FOOT_SINK_M under the lowest ground within 0.6 m. Only downward, only the
+// lowest vertices, door meshes left alone: doors and sills keep their heights, nothing is raised.
+const FOOT_SINK_M = 0.3, FOOT_REACH_M = 3.0;
+function clampFeet(meshes, toScene) {  // toScene(x, z) -> [x, z] of the scene (identity for the own model); y offsets via dy
+  if (!terr.on) return null;
+  const C = 0.5, cells = new Map(), key = (x, z) => Math.floor(x / C) + ':' + Math.floor(z / C), v = new THREE.Vector3();
+  const put = (x, y, z) => { const k = key(x, z), q = cells.get(k); if (q === undefined || y < q) cells.set(k, y); };
+  const uses = new Map();
+  for (const m of meshes) uses.set(m.geometry, (uses.get(m.geometry) || 0) + 1);
+  const list = [];
+  for (const m of meshes) {
+    const mats = Array.isArray(m.material) ? m.material : [m.material];
+    if (mats.some(t => /door/i.test((t && t.name) || '')) || uses.get(m.geometry) > 1) continue;
+    m.updateWorldMatrix(true, false);
+    const e = m.matrixWorld.elements;
+    if (Math.abs(e[1]) > 1e-6 || Math.abs(e[9]) > 1e-6 || Math.abs(e[5] - 1) > 1e-6) continue;  // y must stay a plain offset
+    const p = m.geometry.attributes.position, W = new Float32Array(p.count * 3);
+    for (let i = 0; i < p.count; i++) {
+      v.fromBufferAttribute(p, i).applyMatrix4(m.matrixWorld);
+      const [x, z] = toScene.map(v.x, v.z);
+      W[3 * i] = x; W[3 * i + 1] = v.y + toScene.dy; W[3 * i + 2] = z;
+    }
+    const ix = m.geometry.index, nt = ix ? ix.count / 3 : p.count / 3;
+    for (let t = 0; t < nt; t++) for (let e = 0; e < 3; e++) {  // every triangle edge, sampled every C / 2
+      const a = ix ? ix.getX(3 * t + e) : 3 * t + e, b = ix ? ix.getX(3 * t + (e + 1) % 3) : 3 * t + (e + 1) % 3;
+      const L = Math.hypot(W[3 * b] - W[3 * a], W[3 * b + 2] - W[3 * a + 2]), n = Math.max(1, Math.ceil(L / (C / 2)));
+      for (let k = 0; k <= n; k++) { const f = k / n; put(W[3 * a] + (W[3 * b] - W[3 * a]) * f, W[3 * a + 1] + (W[3 * b + 1] - W[3 * a + 1]) * f, W[3 * a + 2] + (W[3 * b + 2] - W[3 * a + 2]) * f); }
+    }
+    list.push([m, W]);
+  }
+  const low = (x, z) => { let y = Infinity; const i = Math.floor(x / C), j = Math.floor(z / C); for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const q = cells.get((i + a) + ':' + (j + b)); if (q !== undefined && q < y) y = q; } return y; };
+  const g = (x, z) => Math.min(terrSurf(x, z), terrSurf(x + 0.6, z), terrSurf(x - 0.6, z), terrSurf(x, z + 0.6), terrSurf(x, z - 0.6));
+  let moved = 0, maxDrop = 0;
+  for (const [m, W] of list) {
+    const p = m.geometry.attributes.position;
+    let ch = false;
+    for (let i = 0; i < p.count; i++) {
+      const x = W[3 * i], y = W[3 * i + 1], z = W[3 * i + 2];
+      if (y > low(x, z) + 0.05) continue;
+      const t = g(x, z) - FOOT_SINK_M;
+      if (y <= t || y > t + FOOT_REACH_M) continue;
+      p.setY(i, p.getY(i) - (y - t)); moved++; maxDrop = Math.max(maxDrop, y - t); ch = true;
+    }
+    if (ch) { p.needsUpdate = true; m.geometry.computeBoundingBox(); m.geometry.computeBoundingSphere(); }
+  }
+  return { moved, maxDropM: +maxDrop.toFixed(3) };
+}
 async function loadNeighbourShells() {
   if (nbShells.started || !ctx.available || !ctx.data) return;
   nbShells.started = true;
@@ -1142,6 +1257,10 @@ async function loadNeighbourShells() {
     let ts = performance.now();
     const meshList = [];
     g.scene.traverse(m => { if (m.isMesh) meshList.push(m); });
+    if (!b.external) {  // before the edge lines are taken
+      const A = (ex[0] - o[0]) / 100, B = (ez[0] - o[0]) / 100, C = (ex[1] - o[1]) / 100, D = (ez[1] - o[1]) / 100;
+      rec.feet = clampFeet(meshList, { map: (x, z) => [A * x + B * z + o[0], C * x + D * z + o[1]], dy: rec.dyM });
+    }
     for (const m of meshList) {
       meshes++;
       m.castShadow = true; m.receiveShadow = true;
@@ -1500,7 +1619,7 @@ function buildTerrainBase() {  // plain ground under the imagery (shows where ti
   base.receiveShadow = true;
   ctx.dyn.add(base);
   // apron: concentric square rings beyond the grid edge; height = edge height blending to the edge mean, colour fading into the fog
-  const cx = (terr.x0 + xe) / 2, cz = (terr.z0 + ze) / 2, h0 = (xe - terr.x0) / 2, ds = [0, 60, 250, 700, 1500, 2600], per = 36 * 4;
+  const cx = (terr.x0 + xe) / 2, cz = (terr.z0 + ze) / 2, h0 = (xe - terr.x0) / 2, ds = [0, 60, 250, 700, 1500, 2600], per = 36 * (terr.campus ? 16 : 4);  // ~10 m apron segments
   let mean = 0, cnt = 0;
   for (let i = 0; i < terr.nx; i += 10) { mean += terr.h[i] + terr.h[(terr.nz - 1) * terr.nx + i] + terr.h[i * terr.nx] + terr.h[i * terr.nx + terr.nx - 1]; cnt += 4; }
   mean /= cnt;
@@ -1967,10 +2086,16 @@ if (entry.context) {  // georeference + neighbour footprints from tools/context_
     if (cd && cd.origin && Array.isArray(cd.neighbours)) {
       ctx.groundData = await groundP;
       if (ctx.groundData && !(ctx.groundData.areas || ctx.groundData.roads)) ctx.groundData = null;
+      if (ctx.groundData && ctx.groundData.origin && ctx.groundData.building === 'campus') groundToScene(ctx.groundData, cd);
       try { await loadTerrain(); } catch (e) { console.warn('terrain not usable:', e); terr.available = false; terr.on = false; }
       initContext(cd);
       applyTerrainState();
       if (terr.on) fitShadow();
+      if (terr.on) {  // own exterior (campus view: the anchor's shell) before the edge lines are built
+        const own = [];
+        gltf.scene.traverse(m => { if (m.isMesh && (campusMode || (Array.isArray(m.material) ? m.material : [m.material]).some(t => /^ext-/.test((t && t.name) || '')))) own.push(m); });
+        terr.feet = clampFeet(own, { map: (x, z) => [x, z], dy: 0 });
+      }
     }
   } catch (e) { console.warn('context.json not usable:', e); }
 }
