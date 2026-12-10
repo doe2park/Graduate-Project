@@ -1126,40 +1126,41 @@
     "roofTopM": 137.32,
     "storeys": 7,
     "openings": {
-     "win": 105,
-     "curtain": 6,
+     "curtain": 15,
+     "win": 146,
+     "fin": 128,
+     "lvp": 138,
      "loggia": 1,
-     "louver": 1,
      "mesh": 2
     },
     "roofResidualRawLastReturnP90M": {
      "median": -0.01,
-     "p10": -4.2,
-     "p90": 0.58,
-     "meanAbs": 1.62,
+     "p10": -4.47,
+     "p90": 0.6,
+     "meanAbs": 1.67,
      "cells": 10009,
      "footprintCells": 10127
     }
    },
-   "triangles": 12536,
-   "glbBytes": 46560,
+   "triangles": 24484,
+   "glbBytes": 88956,
    "roofResidualLidarMinusModelM": {
     "median": -0.0,
-    "p10": -5.24,
-    "p90": 0.99,
-    "meanAbs": 2.26,
+    "p10": -5.3,
+    "p90": 0.87,
+    "meanAbs": 2.24,
     "cells": 10127,
     "footprintCells": 10127
    },
    "footprintResidual": {
-    "iou": 0.959,
+    "iou": 0.938,
     "osmAreaM2": 2531.8,
-    "modelPlanAreaM2": 2639.8,
-    "modelOutsideOsmM2": 108.0,
+    "modelPlanAreaM2": 2700.5,
+    "modelOutsideOsmM2": 168.8,
     "osmUncoveredM2": 0.0,
     "outlineDistanceM": {
-     "mean": 0.44,
-     "p90": 1.0
+     "mean": 0.68,
+     "p90": 2.24
     }
    },
    "footprintNote": null,
@@ -1189,33 +1190,38 @@
      }
     },
     "podium": {
-     "triangles": 768,
+     "triangles": 1368,
      "materials": [
       "ext-paving",
       "ext-wall-cast-board",
+      "ext-wall-cast-board-groove",
       "ext-glass",
-      "ext-frame"
+      "ext-frame",
+      "ext-louvre-light"
      ],
      "provenance": {
       "lidar": "heights: planes / levels fitted to the 2021 lidar last returns per volume",
       "osm": "outline",
       "photos": "paved roof terrace (aerial)",
-      "inferred": "podium end windows (not seen clearly)"
+      "inferred": "podium end windows (same rhythm as the gable ends)"
      }
     },
     "north-wing": {
-     "triangles": 520,
+     "triangles": 2118,
      "materials": [
       "ext-roof-membrane-dark",
+      "ext-roof-metal-grey",
       "ext-wall-cast-board",
+      "ext-wall-cast-board-groove",
       "ext-glass",
-      "ext-frame"
+      "ext-frame",
+      "ext-louvre-light"
      ],
      "provenance": {
       "lidar": "heights: planes / levels fitted to the 2021 lidar last returns per volume",
       "osm": "outline",
       "photos": "dark flat roof (aerial)",
-      "inferred": "glazed west lobby: the interior photo (SmithGroup photo 3) shows a tall glazed stair hall and the Design Access Center page a west-facing entrance; which face is glazed is inferred"
+      "inferred": "depth 1.2 m"
      }
     },
     "terrace": {
@@ -1234,15 +1240,17 @@
      }
     },
     "auditorium": {
-     "triangles": 1076,
+     "triangles": 2606,
      "materials": [
       "ext-roof-metal-grey",
       "ext-steel-dark",
       "ext-roof-equipment",
       "ext-wall-cast-board",
+      "ext-wall-cast-board-groove",
       "ext-glass",
       "ext-frame",
-      "ext-wall-granite-base"
+      "ext-wall-granite-base",
+      "ext-louvre-light"
      ],
      "provenance": {
       "lidar": "heights: planes / levels fitted to the 2021 lidar last returns per volume",
@@ -1252,30 +1260,32 @@
      }
     },
     "facade": {
-     "triangles": 7548,
+     "triangles": 15768,
      "materials": [
       "ext-wall-cast-board",
+      "ext-wall-cast-board-groove",
       "ext-glass",
       "ext-frame",
-      "ext-steel-dark",
+      "ext-louvre-light",
       "ext-wall-concrete"
      ],
      "provenance": {
       "lidar": "heights: planes / levels fitted to the 2021 lidar last returns per volume",
       "osm": "outline",
-      "photos": "east gable end: glazed storey at the bridge / walkway level, three storeys of windows over grey spandrels, recessed attic loggia with rail, louvre strip and ribbon window under the deep gable eave (berkeley.edu map photo; SmithGroup photo 5)",
-      "inferred": "the two lowest storeys (below the walkway, not seen)"
+      "photos": "east gable end: walkway deck with cable rails over a glazed ground storey, recessed walkway storey, three storeys of windows (sunshade fins) alternating with grey louvre panels, cantilevered balcony, ribbon window, recessed glazed top corner with rail, tall louvre panel under the ridge (Google Maps place-page user photos (looked at 10 Dec 2026, not stored); berkeley.edu map photo; SmithGroup photo 5)",
+      "inferred": "the ground storey below the deck (glazed, after the SE-corner photo) and exact sizes"
      }
     }
    },
    "sources": [
-    "SmithGroup project page \"University of California, Berkeley - Sutardja Dai Hall\" (photos CITRIS 1-8): textured grey-taupe cast-concrete panels with a horizontal board texture, deep metal eaves, pitched / curved roofs; photo 5 = east gable end from the walkway with glass rails and lamp posts (ribbon window, louvre strip, glazed walkway storey, curtain glazing on the south face, auditorium with sloped roof and a curved wall behind); photo 1 = the steel footbridge at the same level; photo 2 = auditorium face on Hearst Avenue (solid panels, mesh screen, granite base, glazed bay at one end); photo 4 = curved roof edge",
+    "SmithGroup project page \"University of California, Berkeley - Sutardja Dai Hall\" (photos CITRIS 1-8): textured cast-concrete panels with a horizontal board texture, deep metal eaves, pitched / curved roofs; photo 5 = east gable end from the walkway with glass rails and lamp posts (ribbon window, louvre strip, glazed walkway storey, curtain glazing on the south face, auditorium with sloped roof and a curved wall behind); photo 1 = the steel footbridge at the same level; photo 2 = auditorium face on Hearst Avenue (solid panels, mesh screen, granite base, glazed bay at one end); photo 4 = curved roof edge",
     "berkeley.edu campus map photo (sutardja.jpg, 257 px): east gable end seen from the south-east over the bridge / walkway (glazed walkway storey, three storeys of windows over grey spandrels, attic loggia and ribbon window under the deep gable eave), a tall glazed bay to its right (north), Cory Hall behind",
     "Esri World Imagery (aerial): light grey pitched metal roof with a plant well cut into its middle (air handlers, ducts, two fans), dark flat roof on the north wing, light grey sloped auditorium roof with a rooftop box, paved south terrace, garden terrace in the north-west corner",
+    "Google Maps place page \"Sutardja Dai Hall\", user photos (looked at 10 Dec 2026 in a headless browser, not stored in the repo): daylight view of the east gable end from the walkway (warm beige-brown board-textured panels; windows with sunshade fins alternating with grey louvre panels; cantilevered balcony; ribbon window; recessed glazed top corner with rail; tall louvre panel under the ridge; deep thin eave with light soffit; deck with cable rails), a sunset view of the same end from the south-east (photo dated Oct 2018: tall windows and a glazed top storey on the south face, glazed ground storey), two 360-degree views of the plaza at the west end of the north wing (curved brown wall, entrance storey, two rows of windows over louvre bands, deep eave), a roof terrace view (board walls, glass rail)",
     "lidar 2021 (last returns, 0.5 m): every height; volumes, roof planes and plant boxes fitted per region",
-    "not available: no Wikimedia Commons category or geotagged Commons photo of the building was found (9 Dec)"
+    "not available: no Wikimedia Commons category or geotagged Commons photo of the building was found (9 Dec); the Hearst Avenue (north) side is hidden by trees in Street View (reported, not checked here)"
    ],
-   "differsFromReality": "Simplified: roof = fitted planes and boxes (no standing seams, no curved eave sweep, ducts as boxes); wall panels without the board texture; window sizes, counts and floor heights estimated; the north face of the main block, the lower storeys of the east end and the north wing east face were not seen in any photo (windows inferred); the north-west corner of the OSM outline is a low garden terrace, modelled as a paved slab; bridges to the neighbouring buildings are left out.",
+   "differsFromReality": "Simplified: roof = fitted planes and boxes (no standing seams, no curved eave sweep, ducts as boxes); the board texture is one warm colour with joint lines every 0.5 m; window / louvre sizes, counts and floor heights estimated from photos; the north and west faces of the main block, the ground storey under the east deck and the north wing east face were not seen in any photo (same rhythm inferred); the curved west corner of the north wing follows the straight OSM outline; the north-west corner of the outline is a plaza / terrace, modelled as a paved slab; bridges to the neighbouring buildings are left out.",
    "provenanceKey": {
     "lidar": "2021 USGS 3DEP point cloud (heights)",
     "osm": "OpenStreetMap footprint (plan outline)",
