@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UC Berkeley campus model</title>
+<meta name="description" content="A 3D campus model: buildings from floor plans, airborne lidar and photos, with the Grimes Engineering Center digital twin.">
+<link rel="canonical" href="../plan-models/index.html?view=campus">
+<script>
+// Short public address for the campus model. The viewer and its data live in ../plan-models/.
+// ?b=<building> opens one building; anything else opens the campus view. Other parameters pass through.
+(function () {
+  var p = new URLSearchParams(location.search);
+  if (!p.has('b') && !p.has('view')) p.set('view', 'campus');
+  location.replace('../plan-models/index.html?' + p.toString() + location.hash);
+})();
+</script>
+<style>body{font:16px/1.5 system-ui,sans-serif;background:#0b1220;color:#e6edf7;margin:0;display:grid;place-items:center;height:100vh}a{color:#7cc4ff}</style>
+</head>
+<body>
+<p>Opening the campus model. <a href="../plan-models/index.html?view=campus">Continue</a></p>
+</body>
+</html>
