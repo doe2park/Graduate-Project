@@ -1029,66 +1029,232 @@
    ],
    "heightsM": {
     "roofClassImagery": "light",
-    "groundRefM": 105.88,
+    "groundRefM": 107.14,
     "groundMinM": 103.07,
-    "eaveMedianM": 129.1,
-    "roofTopM": 136.06,
-    "storeys": 6
+    "floorLevelsM": [
+     104.0,
+     108.3,
+     112.6,
+     116.9,
+     121.2,
+     125.5
+    ],
+    "mainRoofPlanes": {
+     "S": {
+      "plane": [
+       139.0147,
+       -0.0011,
+       0.325
+      ],
+      "rmsM": 0.04,
+      "cells": 254
+     },
+     "N": {
+      "plane": [
+       131.9121,
+       0.0012,
+       -0.3338
+      ],
+      "rmsM": 0.04,
+      "cells": 669
+     }
+    },
+    "mainRidgeM": 135.51,
+    "mainEavesM": {
+     "S": 132.97,
+     "N": 131.24,
+     "E": 134.71,
+     "W": 134.64
+    },
+    "mainOverhangM": {
+     "W": 2.35,
+     "E": 0.5,
+     "S": 0.3,
+     "N": 0.3
+    },
+    "plantWellFloorM": 129.82,
+    "plantWellUV": [
+     -30.2,
+     -16.2,
+     23.2,
+     -3.8
+    ],
+    "plantBoxes": 190,
+    "plantTopM": 137.32,
+    "podiumTerraceM": 121.09,
+    "northWingRoofM": 123.13,
+    "westTerraceM": 112.21,
+    "auditoriumPlanes": [
+     [
+      116.9407,
+      0.0613,
+      0.5107
+     ],
+     [
+      143.85,
+      -0.0597,
+      -0.4987
+     ]
+    ],
+    "auditoriumNorthEdgePlane": [
+     142.2716,
+     -0.0536,
+     -0.4976
+    ],
+    "auditoriumRidgeM": 130.56,
+    "roofTopM": 137.32,
+    "storeys": 7,
+    "openings": {
+     "win": 105,
+     "curtain": 6,
+     "loggia": 1,
+     "louver": 1,
+     "mesh": 2
+    },
+    "roofResidualRawLastReturnP90M": {
+     "median": -0.01,
+     "p10": -4.2,
+     "p90": 0.58,
+     "meanAbs": 1.62,
+     "cells": 10009,
+     "footprintCells": 10127
+    }
    },
-   "triangles": 16577,
-   "glbBytes": 50460,
+   "triangles": 12536,
+   "glbBytes": 46560,
    "roofResidualLidarMinusModelM": {
-    "median": -0.01,
-    "p10": -1.09,
-    "p90": 0.46,
-    "meanAbs": 0.57,
-    "cells": 9874,
+    "median": -0.0,
+    "p10": -5.24,
+    "p90": 0.99,
+    "meanAbs": 2.26,
+    "cells": 10127,
     "footprintCells": 10127
    },
    "footprintResidual": {
-    "iou": 0.933,
+    "iou": 0.959,
     "osmAreaM2": 2531.8,
-    "modelPlanAreaM2": 2583.5,
-    "modelOutsideOsmM2": 115.0,
-    "osmUncoveredM2": 63.2,
+    "modelPlanAreaM2": 2639.8,
+    "modelOutsideOsmM2": 108.0,
+    "osmUncoveredM2": 0.0,
     "outlineDistanceM": {
-     "mean": 2.71,
-     "p90": 7.77
+     "mean": 0.44,
+     "p90": 1.0
     }
    },
    "footprintNote": null,
    "parts": {
     "roof": {
-     "triangles": 1475,
+     "triangles": 180,
      "materials": [
+      "ext-roof-metal-grey",
+      "ext-steel-dark",
       "ext-roof-flat"
      ],
      "provenance": {
-      "lidar": "roof surface = TIN of the cleaned lidar grid (0.3 m tolerance)",
-      "photos": "roof material (aerial imagery)"
+      "lidar": "heights: planes / levels fitted to the 2021 lidar last returns per volume",
+      "osm": "outline",
+      "photos": "light grey metal gable roof with deep eaves, gable ends east and west, plant well cut into its middle (aerial; SmithGroup photos 4-5; berkeley.edu map photo)",
+      "inferred": "roof build-up thickness, fascia depth"
+     }
+    },
+    "rooftop-plant": {
+     "triangles": 2280,
+     "materials": [
+      "ext-roof-equipment"
+     ],
+     "provenance": {
+      "lidar": "plant outline and height (1 m tiles of the lidar grid above the well floor)",
+      "photos": "air handlers, ducts and fans in the well (aerial)"
+     }
+    },
+    "podium": {
+     "triangles": 768,
+     "materials": [
+      "ext-paving",
+      "ext-wall-cast-board",
+      "ext-glass",
+      "ext-frame"
+     ],
+     "provenance": {
+      "lidar": "heights: planes / levels fitted to the 2021 lidar last returns per volume",
+      "osm": "outline",
+      "photos": "paved roof terrace (aerial)",
+      "inferred": "podium end windows (not seen clearly)"
+     }
+    },
+    "north-wing": {
+     "triangles": 520,
+     "materials": [
+      "ext-roof-membrane-dark",
+      "ext-wall-cast-board",
+      "ext-glass",
+      "ext-frame"
+     ],
+     "provenance": {
+      "lidar": "heights: planes / levels fitted to the 2021 lidar last returns per volume",
+      "osm": "outline",
+      "photos": "dark flat roof (aerial)",
+      "inferred": "glazed west lobby: the interior photo (SmithGroup photo 3) shows a tall glazed stair hall and the Design Access Center page a west-facing entrance; which face is glazed is inferred"
+     }
+    },
+    "terrace": {
+     "triangles": 164,
+     "materials": [
+      "ext-paving",
+      "ext-wall-granite-base",
+      "ext-glass",
+      "ext-frame"
+     ],
+     "provenance": {
+      "lidar": "heights: planes / levels fitted to the 2021 lidar last returns per volume",
+      "osm": "outline",
+      "photos": "garden terrace (aerial)",
+      "inferred": "terrace retaining wall material"
+     }
+    },
+    "auditorium": {
+     "triangles": 1076,
+     "materials": [
+      "ext-roof-metal-grey",
+      "ext-steel-dark",
+      "ext-roof-equipment",
+      "ext-wall-cast-board",
+      "ext-glass",
+      "ext-frame",
+      "ext-wall-granite-base"
+     ],
+     "provenance": {
+      "lidar": "heights: planes / levels fitted to the 2021 lidar last returns per volume",
+      "osm": "outline",
+      "photos": "light grey sloped metal roof with deep eaves (aerial; SmithGroup photos 2, 4, 5)",
+      "inferred": "eave overhang 0.8 m"
      }
     },
     "facade": {
-     "triangles": 15102,
+     "triangles": 7548,
      "materials": [
-      "ext-wall-brick",
+      "ext-wall-cast-board",
       "ext-glass",
       "ext-frame",
-      "ext-trim",
+      "ext-steel-dark",
       "ext-wall-concrete"
      ],
      "provenance": {
-      "lidar": "roof, penthouse, edge heights (TIN of the lidar grid)",
+      "lidar": "heights: planes / levels fitted to the 2021 lidar last returns per volume",
       "osm": "outline",
-      "photos": "red-brown masonry with a regular punched-window grid, glazed south-east corner, concrete base (berkeley.edu campus-map photo)",
-      "inferred": "storey heights, window sizes"
+      "photos": "east gable end: glazed storey at the bridge / walkway level, three storeys of windows over grey spandrels, recessed attic loggia with rail, louvre strip and ribbon window under the deep gable eave (berkeley.edu map photo; SmithGroup photo 5)",
+      "inferred": "the two lowest storeys (below the walkway, not seen)"
      }
     }
    },
    "sources": [
-    "berkeley.edu campus map photo (sutardja-dai-hall)",
-    "lidar: roof TIN, edge heights"
+    "SmithGroup project page \"University of California, Berkeley - Sutardja Dai Hall\" (photos CITRIS 1-8): textured grey-taupe cast-concrete panels with a horizontal board texture, deep metal eaves, pitched / curved roofs; photo 5 = east gable end from the walkway with glass rails and lamp posts (ribbon window, louvre strip, glazed walkway storey, curtain glazing on the south face, auditorium with sloped roof and a curved wall behind); photo 1 = the steel footbridge at the same level; photo 2 = auditorium face on Hearst Avenue (solid panels, mesh screen, granite base, glazed bay at one end); photo 4 = curved roof edge",
+    "berkeley.edu campus map photo (sutardja.jpg, 257 px): east gable end seen from the south-east over the bridge / walkway (glazed walkway storey, three storeys of windows over grey spandrels, attic loggia and ribbon window under the deep gable eave), a tall glazed bay to its right (north), Cory Hall behind",
+    "Esri World Imagery (aerial): light grey pitched metal roof with a plant well cut into its middle (air handlers, ducts, two fans), dark flat roof on the north wing, light grey sloped auditorium roof with a rooftop box, paved south terrace, garden terrace in the north-west corner",
+    "lidar 2021 (last returns, 0.5 m): every height; volumes, roof planes and plant boxes fitted per region",
+    "not available: no Wikimedia Commons category or geotagged Commons photo of the building was found (9 Dec)"
    ],
+   "differsFromReality": "Simplified: roof = fitted planes and boxes (no standing seams, no curved eave sweep, ducts as boxes); wall panels without the board texture; window sizes, counts and floor heights estimated; the north face of the main block, the lower storeys of the east end and the north wing east face were not seen in any photo (windows inferred); the north-west corner of the OSM outline is a low garden terrace, modelled as a paved slab; bridges to the neighbouring buildings are left out.",
    "provenanceKey": {
     "lidar": "2021 USGS 3DEP point cloud (heights)",
     "osm": "OpenStreetMap footprint (plan outline)",
