@@ -380,6 +380,7 @@ html,body{height:100%;font-family:'DM Sans',sans-serif;background:var(--bg);colo
 .pe-btn-primary:hover{background:linear-gradient(135deg,rgba(253,181,21,.2),rgba(253,181,21,.08));color:var(--gold)}
 .pe-btn-xr{grid-column:span 2;background:linear-gradient(135deg,rgba(45,212,191,.12),rgba(45,212,191,.03));border-color:rgba(45,212,191,.45);color:var(--cyan)}
 .pe-btn-xr:hover{background:linear-gradient(135deg,rgba(45,212,191,.22),rgba(45,212,191,.08))}
+.pe-btn-3d{grid-column:span 2}
 /* Offline / no-meter placeholder */
 .pe-offline{padding:16px 14px;text-align:center;font-family:var(--mono);font-size:10.5px;color:#64748b;letter-spacing:.6px;background:rgba(15,23,42,.4);border:1px dashed rgba(148,163,184,.18);border-radius:4px}
 .pe-offline b{color:#94a3b8}
@@ -557,6 +558,7 @@ html,body{height:100%;font-family:'DM Sans',sans-serif;background:var(--bg);colo
 <div id="ma">
   <button id="tb">☰</button>
   <a href="https://doe2park.github.io/grimes-walk/" style="position:absolute;top:12px;right:60px;z-index:10;padding:6px 12px;border-radius:8px;border:1px solid rgba(253,181,21,.3);background:rgba(10,16,32,.8);backdrop-filter:blur(8px);color:var(--gold);font-size:10px;font-weight:600;text-decoration:none">🏗 Grimes walk + BIM</a>
+  <a href="campus-twin/" style="position:absolute;top:12px;right:190px;z-index:10;padding:6px 12px;border-radius:8px;border:1px solid rgba(45,212,191,.3);background:rgba(10,16,32,.8);backdrop-filter:blur(8px);color:var(--cyan);font-size:10px;font-weight:600;text-decoration:none">🗺 3D campus</a>
 
   <!-- Campus Mood: one-line plain-language summary -->
   <div id="campusMood" title="How the campus compares to typical load at this hour">
@@ -783,6 +785,12 @@ function moodCompare(hist,cur,nowMs){
   return {n:sums.length,typical:typical,current:current,buildings:ids.length,pct:typical>0?(current-typical)/typical*100:0,hour:ref.hour,dow:ref.dow};
 }
 /* END MAP DATA HELPERS */
+/* 3D campus link: registry buildings by id (?sel=), the others by the campus search text (q3d, else the name); no3d hides it */
+var REG3D={grimes:1,davis:1,mclaughlin:1,soda:1,hesse:1,obrien:1};
+function campus3dUrl(b){
+  if(b.no3d)return null;
+  return 'campus-twin/?'+(REG3D[b.id]?'sel='+b.id:'find='+encodeURIComponent(b.q3d||b.n));
+}
 const D=[
   {id:'grimes',n:'Grimes Engineering Center',a:'Grimes Center',lat:37.87410,lng:-122.25815,c:'Engineering',bim:1,nrg:1,
    floors:4,sqft:'83,460',yr:1980,yrn:'1980 / 2025 renovation',mep:8,sensors:30,
@@ -813,7 +821,7 @@ const D=[
   {id:'birge',n:'Birge Hall',a:'Physics',lat:37.87219,lng:-122.25724,c:'Science',yr:1964,floors:9},
   {id:'leconte',n:'LeConte Hall',a:'Physics',lat:37.87310,lng:-122.25790,c:'Science',yr:1924,floors:4},
   {id:'vlsb',n:'Valley Life Sciences',a:'Biology / Paleontology',lat:37.87148,lng:-122.26211,c:'Science',nrg:1,yr:1930,floors:5},
-  {id:'lksc',n:'Li Ka Shing Center',a:'Biosciences',lat:37.873,lng:-122.2654,c:'Science',yr:2012,floors:4},
+  {id:'lksc',no3d:1,n:'Li Ka Shing Center',a:'Biosciences',lat:37.873,lng:-122.2654,c:'Science',yr:2012,floors:4},
   {id:'hilde',n:'Hildebrand Hall',a:'Chemistry',lat:37.872895,lng:-122.255532,c:'Science',yr:1966,floors:4},
   {id:'wheeler',n:'Wheeler Hall',a:'English / Rhetoric',lat:37.87115,lng:-122.25895,c:'Humanities',nrg:1,yr:1917,floors:4},
   {id:'dwinelle',n:'Dwinelle Hall',a:'Languages / Humanities',lat:37.87060,lng:-122.26065,c:'Humanities',nrg:1,yr:1952,floors:5},
@@ -826,18 +834,18 @@ const D=[
   {id:'boalt',n:'Boalt Hall',a:'School of Law',lat:37.86965,lng:-122.25330,c:'Professional',yr:1951,floors:5},
   {id:'wurster',n:'Wurster Hall',a:'Architecture / CED',lat:37.87075,lng:-122.25500,c:'Professional',nrg:1,yr:1964,floors:10},
   {id:'kroeber',n:'Kroeber Hall',a:'Anthropology',lat:37.86940,lng:-122.26135,c:'Professional',yr:1959,floors:3},
-  {id:'tolman',n:'Tolman Hall',a:'Psychology',lat:37.87395,lng:-122.26375,c:'Professional',yr:1962,floors:4},
+  {id:'tolman',no3d:1,n:'Tolman Hall',a:'Psychology',lat:37.87395,lng:-122.26375,c:'Professional',yr:1962,floors:4},
   {id:'morgan',n:'Morgan Hall',a:'Natural Resources',lat:37.87310,lng:-122.26425,c:'Professional',yr:1960,floors:4},
   {id:'giannini',n:'Giannini Hall',a:'Ag. Economics',lat:37.87357,lng:-122.26234,c:'Professional',yr:1930,floors:4},
   {id:'california',n:'California Hall',a:'Administration',lat:37.87189,lng:-122.26038,c:'Professional',nrg:1,yr:1905,floors:3},
-  {id:'mlk',n:'MLK Student Union',a:'Student Government / ASUC',lat:37.869137,lng:-122.259614,c:'Student Life',yr:1961,floors:4},
-  {id:'rsf',n:'Recreational Sports Facility',a:'RSF',lat:37.86855,lng:-122.26270,c:'Student Life',nrg:1,yr:1984,floors:3},
-  {id:'chavez',n:'Cesar Chavez Student Center',a:'Student Center',lat:37.8698,lng:-122.26015,c:'Student Life',yr:1960,floors:3},
+  {id:'mlk',no3d:1,n:'MLK Student Union',a:'Student Government / ASUC',lat:37.869137,lng:-122.259614,c:'Student Life',yr:1961,floors:4},
+  {id:'rsf',no3d:1,n:'Recreational Sports Facility',a:'RSF',lat:37.86855,lng:-122.26270,c:'Student Life',nrg:1,yr:1984,floors:3},
+  {id:'chavez',q3d:'Chavez Student Center',n:'Cesar Chavez Student Center',a:'Student Center',lat:37.8698,lng:-122.26015,c:'Student Life',yr:1960,floors:3},
   {id:'anthony',n:'Anthony Hall',a:'Residential',lat:37.87069,lng:-122.25819,c:'Student Life',yr:1969,floors:4},
-  {id:'unit1',n:'Unit 1 Residence Hall',a:'Student Housing',lat:37.86720,lng:-122.25595,c:'Student Life',yr:1960,floors:8},
-  {id:'unit2',n:'Unit 2 Residence Hall',a:'Student Housing',lat:37.86790,lng:-122.25480,c:'Student Life',yr:1960,floors:8},
-  {id:'unit3',n:'Unit 3 Residence Hall',a:'Student Housing',lat:37.86760,lng:-122.26150,c:'Student Life',yr:1964,floors:8},
-  {id:'stadium',n:'Memorial Stadium',a:'California Golden Bears',lat:37.87132,lng:-122.2506,c:'Student Life',nrg:1,yr:1923,floors:2},
+  {id:'unit1',no3d:1,n:'Unit 1 Residence Hall',a:'Student Housing',lat:37.86720,lng:-122.25595,c:'Student Life',yr:1960,floors:8},
+  {id:'unit2',no3d:1,n:'Unit 2 Residence Hall',a:'Student Housing',lat:37.86790,lng:-122.25480,c:'Student Life',yr:1960,floors:8},
+  {id:'unit3',no3d:1,n:'Unit 3 Residence Hall',a:'Student Housing',lat:37.86760,lng:-122.26150,c:'Student Life',yr:1964,floors:8},
+  {id:'stadium',no3d:1,n:'Memorial Stadium',a:'California Golden Bears',lat:37.87132,lng:-122.2506,c:'Student Life',nrg:1,yr:1923,floors:2},
   {id:'doe',n:'Doe Memorial Library',a:'Main Library',lat:37.87230,lng:-122.25960,c:'Libraries',nrg:1,yr:1911,floors:4},
   {id:'moffitt',n:'Moffitt Library',a:'Undergraduate Library',lat:37.87265,lng:-122.26070,c:'Libraries',nrg:1,yr:1970,floors:5},
   {id:'stacks',n:'Main Stacks',a:'Underground Library',lat:37.87245,lng:-122.26000,c:'Libraries',yr:1995,floors:3},
@@ -845,13 +853,13 @@ const D=[
   {id:'music',n:'Music Library',a:'Music',lat:37.87065,lng:-122.25660,c:'Libraries',yr:1958,floors:2},
   {id:'campanile',n:'Sather Tower',a:'The Campanile',lat:37.87215,lng:-122.25780,c:'Admin',yr:1914,floors:1},
   {id:'sproul',n:'Sproul Hall',a:'Student Services',lat:37.86960,lng:-122.25870,c:'Admin',nrg:1,yr:1941,floors:4},
-  {id:'uhall',n:'University Hall',a:'Administration',lat:37.87189,lng:-122.26635,c:'Admin',yr:1959,floors:4},
-  {id:'sgate',n:'Sather Gate',a:'Historic Landmark',lat:37.87030,lng:-122.25960,c:'Admin',yr:1910,floors:0},
-  {id:'zeller',n:'Zellerbach Hall',a:'Performing Arts',lat:37.869048,lng:-122.261226,c:'Student Life',nrg:1,yr:1968,floors:3},
+  {id:'uhall',no3d:1,n:'University Hall',a:'Administration',lat:37.87189,lng:-122.26635,c:'Admin',yr:1959,floors:4},
+  {id:'sgate',no3d:1,n:'Sather Gate',a:'Historic Landmark',lat:37.87030,lng:-122.25960,c:'Admin',yr:1910,floors:0},
+  {id:'zeller',no3d:1,n:'Zellerbach Hall',a:'Performing Arts',lat:37.869048,lng:-122.261226,c:'Student Life',nrg:1,yr:1968,floors:3},
   {id:'donner',n:'Donner Laboratory',a:'Public Health',lat:37.87463,lng:-122.25649,c:'Science',nrg:1,yr:1942,floors:3},
   {id:'mulford',n:'Mulford Hall',a:'Natural Resources',lat:37.87264,lng:-122.26449,c:'Professional',nrg:1,yr:1948,floors:4},
   {id:'northgate',n:'North Gate Hall',a:'Journalism',lat:37.874974,lng:-122.259826,c:'Humanities',nrg:1,yr:1906,floors:3},
-  {id:'bww',n:'Berkeley Way West',a:'Psychology / Education',lat:37.87490,lng:-122.25912,c:'Science',nrg:1,yr:2020,floors:7},
+  {id:'bww',no3d:1,n:'Berkeley Way West',a:'Psychology / Education',lat:37.87490,lng:-122.25912,c:'Science',nrg:1,yr:2020,floors:7},
 ];
 
 const C={Engineering:{r:[0,50,98],h:'#FDB515'},Science:{r:[16,120,60],h:'#34d399'},Humanities:{r:[100,40,160],h:'#a78bfa'},Professional:{r:[30,80,200],h:'#60a5fa'},'Student Life':{r:[180,40,40],h:'#f87171'},Libraries:{r:[6,182,212],h:'#06b6d4'},Admin:{r:[148,163,184],h:'#94a3b8'}};
@@ -1778,6 +1786,10 @@ function(EMap,MapView,Graphic,GraphicsLayer,Locate,BasemapToggle,Point){
     if(b.xr){
       h += '<a class="pe-btn pe-btn-xr" href="'+b.xr+'" target="_blank">▸ '+escHtml(b.xrLabel||'Open 3D BIM Viewer')+'</a>';
     }
+    var u3=campus3dUrl(b);
+    if(u3){
+      h += '<a class="pe-btn pe-btn-3d" href="'+u3+'" target="_blank">▸ View in 3D campus</a>';
+    }
     if(kw!=null){
       h += '<a class="pe-btn pe-btn-primary" href="campus-energy-dashboard.html">▸ Full Analytics</a>';
     }
@@ -1936,6 +1948,10 @@ function(EMap,MapView,Graphic,GraphicsLayer,Locate,BasemapToggle,Point){
     var actions='';
     if(b.xr){
       actions='<a class="pp-btn pp-btn-primary" href="'+b.xr+'" target="_blank">🏗 '+escHtml(b.xrLabel||'Step inside (3D)')+'</a>';
+    }
+    var u3=campus3dUrl(b);
+    if(u3){
+      actions+='<a class="pp-btn" href="'+u3+'" target="_blank">🗺 View in 3D campus</a>';
     }
     var bUrl=getBerkeleyUrl(b.id);
     actions+='<a class="pp-btn" href="'+bUrl+'" target="_blank">🏛 More about this building</a>';
@@ -2602,6 +2618,8 @@ function bInfo(b){
   var sparkHtml=trend?('<div class="tb-line" style="font-size:10px;color:#64748b;letter-spacing:.4px;text-transform:uppercase;font-weight:600;margin-top:6px">Trend '+escHtml(spanLabel(trendP)||'')+'</div>'+sparkSVG(trend,{color:(l&&l.anomaly)?'#f87171':'#FDB515'})):'';
   var actions=tAct('View on map','zoom',b.id);
   if(b.xr)actions+=' <a class="tb-act sec" href="'+b.xr+'" target="_blank" rel="noopener">'+escHtml(b.xrLabel||'Open 3D viewer')+'</a>';
+  var u3=campus3dUrl(b);
+  if(u3)actions+=' <a class="tb-act sec" href="'+u3+'" target="_blank" rel="noopener">View in 3D campus</a>';
   actions+=' <a class="tb-act sec" href="'+bUrl+'" target="_blank" rel="noopener" style="background:rgba(148,163,184,.08);border-color:rgba(148,163,184,.2);color:#94a3b8">berkeley.edu</a>';
   var meta='Source: BMO · '+feedStamp();
   var body=rows.map(function(r){return '<div class="tb-row"><span class="tb-lbl">'+r.lbl+'</span><span class="tb-val">'+r.val+'</span></div>';}).join('');

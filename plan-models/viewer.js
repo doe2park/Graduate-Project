@@ -5994,7 +5994,7 @@ if (!camRestored) { if (!(campusMode && campusFit(true))) applyPreset(presets['p
 requestRender();
 buildEdges();  // time-sliced; edge lines appear a moment after the first frame
 setTimeout(() => loadNeighbourShells().catch(e => console.info('neighbour shells not loaded:', e && e.message)), 0);  // after the first frame
-setTimeout(() => loadLidarBuildings().catch(e => { lidar.status = 'failed'; console.info('campus lidar buildings not loaded:', e && e.message); }), 0);
+setTimeout(() => loadLidarBuildings().catch(e => { lidar.status = 'failed'; console.info('campus lidar buildings not loaded:', e && e.message); }).then(() => findWanted()), 0);
 setTimeout(() => loadLidarTrees().catch(e => { lt.status = 'failed'; console.info('lidar trees not loaded:', e && e.message); }), 0);
 setTimeout(() => { if (!pn.built) buildPlaceNames(); }, 0);  // names of places now; landmark names join when the models are placed
 $('placeNamesOn').addEventListener('change', () => { pn.on = $('placeNamesOn').checked; requestRender(); });
@@ -6030,6 +6030,16 @@ function pickBuilding(r) {
   if (r.reg) selectBuilding(r.reg, { fly: true }); else flyToLidar(r.id);
   if (innerWidth <= 820) document.body.classList.remove('panel-open');
 }
+// ?find=<building name> (campus view): the campus search with that text, best match opened as a click on the result does, once the
+// names are in (they come with the lidar buildings). ?sel=, ?b= and a restored ?cam= win; no match: the default view stays.
+function findWanted() {
+  const qs = params.get('find');
+  if (!campusMode || !qs || camRestored || params.get('sel') || extWanted) return;
+  const r = findBuildings(qs)[0];
+  if (!r) { console.info('find: no building matches', qs); return; }
+  if (r.reg && r.reg !== entry.id && !nbShells.list.some(x => x.id === r.reg && x.status === 'loaded')) { pendingSelect = r.reg; return; }  // opens when its shell arrives
+  pickBuilding(r);
+}
 if (campusMode) {
   const box = $('bresults');
   const show = () => {
@@ -6060,6 +6070,7 @@ window.viewerState = {
   get buildingSelected() { return bsel.id; },
   get buildingHover() { return bsel.hover; },
   get lidarHover() { return lidarHover; },
+  get nameFocus() { return bn.focus; },  // building shown first by the campus search / ?find=
   get labels() { return [...labels].map(([id, L]) => ({ id, shown: L.el.style.display !== 'none', rect: L.el.getBoundingClientRect().toJSON() })); },
   get geoCam() { return camToGeo(); },
   get camRestored() { return camRestored; },
