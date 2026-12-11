@@ -58,7 +58,9 @@ demand" switch) puts a pin on the roof of each building of the energy feed:
 - **Buildings:** `campus-energy-buildings.json`, the old map's list of 61 buildings with
   the 3D building each is drawn as (registry id or lidar OSM id; `no3d`: not drawn). Built
   by the private kit tool `campus_energy_links.mjs`. Pin positions are roofs of lidar or
-  plan models, not surveyed.
+  plan models. Buildings with coordinates and no linked model use hollow pins at
+  approximate locations. Overlapping pins offer a building picker and the selected
+  building takes priority. All pin locations are approximate.
 
 ## Files
 

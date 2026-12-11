@@ -6668,7 +6668,12 @@ energyPlace = taken => {  // Keep the selected pin first. Other visible anchors 
   const show = en.on && en.pins.size && !walk.active && !plan.on && !browse.active;
   const w = pane.clientWidth, hh = pane.clientHeight, R = isPhone ? 8 : 7, items = [], placed = [];
   const card = $('right'), open = card.classList.contains('show') ? (card.dataset.energy || (card.dataset.building && en.byReg.get(card.dataset.building) || {}).id) : null;
-  const hide = P => { if (P.shown) { P.el.style.display = 'none'; P.shown = false; } };
+  const hide = P => {
+    if (!P.shown) return;
+    P.el.style.display = 'none';
+    P.el.classList.remove('sel');
+    P.shown = false;
+  };
   for (const [id, P] of en.pins) {
     if (!show || !P.anchor || !P.inFeed) { hide(P); continue; }
     _ep.copy(P.anchor).project(camera);
@@ -6792,6 +6797,14 @@ function energyBlock(id) {  // the energy part of a card: latest kW, reading tim
     };
     updateLink();
     for (const event of ['focus','pointerdown','contextmenu','click']) link.addEventListener(event, updateLink);
+    link.addEventListener('click', () => {
+      const cam = camToGeo();
+      if (!cam) return;
+      const here = new URL(location.href);
+      here.searchParams.set('bldg', id);
+      here.searchParams.set('cam', fmtCam(cam));
+      history.replaceState({...history.state, cam}, '', here);
+    });
     links.append(link);
   }
   if (r && r.berkeleyUrl) links.append(h('a', { href: r.berkeleyUrl, target: '_blank', rel: 'noopener', text: 'berkeley.edu' }));
