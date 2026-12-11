@@ -81,7 +81,7 @@ body.mr #capture,body.mr #prev,body.mr #station,body.mr #next,body.mr #hires,bod
  .b input[type=range]{height:40px}
 }
 </style>
-<script src="twin/scan-assets.js"></script><script src="registration-core.js"></script><script src="twin/element-cards.js"></script><script src="twin/xr-core.js?v=11"></script><script src="twin/overlay-visibility.js?v=2"></script><script src="twin/mr-align.js?v=4"></script><script src="twin/sensor-xr.js?v=5"></script><script src="twin/xr-ask.js?v=16"></script>
+<script src="twin/scan-assets.js"></script><script src="twin/hosted-captures.js?v=1"></script><script src="registration-core.js"></script><script src="twin/element-cards.js"></script><script src="twin/xr-core.js?v=11"></script><script src="twin/overlay-visibility.js?v=2"></script><script src="twin/mr-align.js?v=4"></script><script src="twin/sensor-xr.js?v=5"></script><script src="twin/xr-ask.js?v=16"></script>
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link rel="preconnect" href="https://www.gstatic.com" crossorigin><link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js" crossorigin>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/","@mkkellogg/gaussian-splats-3d":"https://cdn.jsdelivr.net/npm/@mkkellogg/gaussian-splats-3d@0.4.7/build/gaussian-splats-3d.module.js"}}</script>
 </head><body>
@@ -291,15 +291,51 @@ let capture=null,reg=null,stations=[],manifestURL=null,active=-1,stationBim=[0,0
 /* Published captures (2026-10-21): only dates whose photo manifest loads are listed and cycled; the public site omits captures under review. */
 let availableCaptures=null;
 async function probeCaptures(){const ok=await Promise.all(X.CAPTURE_ORDER.map(d=>fetch(scanAssetURL(X.captureConfig(d).photo),{method:'HEAD',cache:'no-store'}).then(r=>r.ok,()=>false)));
- availableCaptures=X.CAPTURE_ORDER.filter((d,i)=>ok[i]);if(X.headsetCaptures)availableCaptures=X.headsetCaptures(availableCaptures,q);for(const o of [...$('capture').options])if(!availableCaptures.includes(o.value))o.remove();return availableCaptures;}
+ availableCaptures=X.CAPTURE_ORDER.filter((d,i)=>ok[i]);if(X.headsetCaptures)availableCaptures=X.headsetCaptures(availableCaptures,q);for(const o of [...$('capture').options])if(!availableCaptures.includes(o.value))o.remove();
+ /* hosted captures: provisional, so listed like the other provisional dates (?captures=all, or named in ?capture=), and only when their photo manifest loads */
+ const hosted=hostedListed(q),hok=await Promise.all(hosted.map(c=>fetch(c.photo,{method:'HEAD',cache:'no-store'}).then(r=>r.ok,()=>false)));
+ for(const [i,c] of hosted.entries())if(hok[i]&&!availableCaptures.includes(c.date)&&!(localCap&&localCap.date===c.date)){availableCaptures.push(c.date);$('capture').add(new Option(c.short+' · provisional',c.date));}
+ if(localCap){availableCaptures=[localCap.date,...availableCaptures];const o=new Option(localCap.label,localCap.date);$('capture').prepend(o);}
+ return availableCaptures;}
+/* HOSTED CAPTURES (2026-12-11). The published captures of twin/hosted-captures.js (shared with scan-compare.html; files on
+   sibling Pages sites of this origin) open here on every host: ?capture=<date>[&floors=<key>] (29 Nov 2026: Level 1 lobby
+   start, floors L1 / HALL / L2 / L3 / B1). Provisional placement, photo mode only (no Gaussian here). */
+const hostedXR=HostedCaptures.normalizeHostedCaptures(HostedCaptures.HOSTED_CAPTURES,X.CAPTURE_ORDER);
+/* the capture config of a hosted date: the floor named in this link's ?floors= when the link opened that date, else its default floor */
+function hostedCfg(date,search){if(!date||!hostedXR.some(c=>c.date===date))return null;const u=new URLSearchParams(search);if(u.get('capture')!==date)u.delete('floors');u.set('capture',date);
+ return HostedCaptures.xrCaptureConfig(HostedCaptures.hostedCaptureSelection('?'+u,hostedXR,X.CAPTURE_ORDER));}
+function hostedListed(params){const all=params.get('captures')==='all',want=params.get('capture');return hostedXR.filter(c=>all||c.date===want).map(c=>hostedCfg(c.date,location.search));}
+/* the capture button cycles every listed date in the order of the menu (built-in dates, then hosted ones) */
+function nextListed(date,list){const l=Array.isArray(list)&&list.length?list:X.CAPTURE_ORDER,i=l.indexOf(date);return l[(i+1)%l.length];}
+/* END HOSTED CAPTURES */
+/* LOCAL CAPTURES (2026-12-01). A capture listed in the ignored local file of scan-compare.html (the owner's machine only:
+   captures that are not published) opens here with the same file, schema and gates as scan-compare.html: the host must be
+   localhost / 127.0.0.1 and ?capture= must name an unpublished date that the file lists. Only then is
+   twin/local-captures.js loaded and the file read; other hosts and other links request neither. ?floors=<key> picks the
+   floor package (stations already in the BIM viewer frame, identity registration). Labelled LOCAL / provisional; no
+   Gaussian here. A date in the local file takes precedence over the same hosted date (as in scan-compare.html). */
+let localCap=null;
+const XR_LOCAL_HOSTS=['localhost','127.0.0.1'];
+function localCaptureRequested(host,search,published){const d=new URLSearchParams(search).get('capture');return XR_LOCAL_HOSTS.includes(host)&&!!d&&!(published||[]).includes(d)&&/^\d{4}-\d{2}-\d{2}$/.test(d);}
+async function readLocalCapture(){
+ if(!localCaptureRequested(location.hostname,location.search,X.CAPTURE_ORDER))return null;
+ try{if(!window.LocalCaptures)await new Promise((ok,no)=>{const s=document.createElement('script');s.src='twin/local-captures.js?v=2';s.onload=ok;s.onerror=no;document.head.appendChild(s);});
+  const L=window.LocalCaptures,r=await fetch(L.LOCAL_CAPTURES_CONFIG,{cache:'no-store'});if(!r.ok)return null;
+  return L.xrCaptureConfig(L.localCaptureSelection(location.search,location.hostname,L.normalizeLocalCaptures(await r.json(),X.CAPTURE_ORDER),X.CAPTURE_ORDER));}
+ catch(e){console.warn('[local capture]',e);return null;}}
+const captureCfg=d=>localCap&&d===localCap.date?{...localCap}:hostedCfg(d,location.search)||X.captureConfig(d);
+/* local packages may lack the 2K mobile/ photos: then every device opens the full-size photo */
+const photoDir=c=>state.hiRes||(c?.local&&!c.mobile)?'':'mobile/';
+/* END LOCAL CAPTURES */
 const timing={firstPhotoMs:null,layersDoneMs:null};
 let yaw=0,pitch=0;const axisQ=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1,0,0),-Math.PI/2);
 function setDesktopLook(){camera.quaternion.setFromEuler(new THREE.Euler(pitch,yaw,0,'YXZ'));invalidate();}
-const photoURL=s=>new URL((state.hiRes?'':'mobile/')+s.file,manifestURL).href;
+const photoURL=s=>new URL(photoDir(capture)+s.file,manifestURL).href;
 function updateAlign(){const a=$('align');a.textContent=(gauss.scene==='gaussian'&&gauss.fallback?X.gaussianOutsideNote()+' · ':gauss.scene==='gaussian'&&gauss.label?gauss.label+' · ':'')+'Grimes L1 · '+capture.label+' · '+capture.alignmentText+' · Design (BIM) positions';a.classList.toggle('prov',capture.provisional);updateSceneUI();}
 async function loadCapture(date){
- const epoch=++captureEpoch,cfg=X.captureConfig(date);status('Loading '+cfg.label+' capture…',true);
+ const epoch=++captureEpoch,cfg=captureCfg(date);status('Loading '+cfg.label+' capture…',true);
  const [m,r]=await Promise.all([fetchJson(cfg.photo),fetchJson(cfg.registration)]);
+ if(cfg.local&&m.stations?.length){const s0=m.stations.find(s=>s.id===m.defaultStation)||m.stations[0];cfg.mobile=await fetch(new URL('mobile/'+s0.file,new URL(cfg.photo,location.href)),{method:'HEAD',cache:'no-store'}).then(x=>x.ok,()=>false);}
  if(epoch!==captureEpoch)return;
  if(!X.validRegistration(r))throw new Error('Registration unavailable for '+cfg.label);
  capture=cfg;reg=r;manifestURL=new URL(scanAssetURL(cfg.photo),location.href);stations=m.stations;$('capture').value=cfg.date;
@@ -335,7 +371,8 @@ async function openStation(index,{instant=false,initialLook=false,force=false}={
   if(tex){const old=sphereMat.map;sphereMat.map=tex;sphereMat.needsUpdate=true;if(old)old.dispose();}
   active=i;enterReady();viewPos=s.position.slice();sphere.position.fromArray(s.position);sphere.quaternion.fromArray(X.stationQuaternion(s.e57Quaternion,0));sphere.visible=usePhoto&&!!sphereMat.map;
   if(gMode){if(fb){gauss.fallback=true;gauss.outside=true;if(gauss.dropIn)gauss.dropIn.visible=false;applyShaderState();updateAlign();}else if(gauss.fallback)leaveFallback();}
-  if(initialLook&&!xrSession){const f=new THREE.Vector3(1,0,0).applyQuaternion(new THREE.Quaternion().fromArray(s.e57Quaternion)).applyQuaternion(axisQ);yaw=Math.atan2(-f.x,-f.z);pitch=0;setDesktopLook();}
+  if(initialLook&&!xrSession){const st=capture.start&&capture.start.station===s.id?capture.start.pose:null;   /* a hosted capture's start looks where its start pose looks (29 Nov: the open lobby) */
+   const f=st?new THREE.Vector3(0,0,-1).applyQuaternion(new THREE.Quaternion().fromArray(st.quaternion)):new THREE.Vector3(1,0,0).applyQuaternion(new THREE.Quaternion().fromArray(s.e57Quaternion)).applyQuaternion(axisQ);yaw=Math.atan2(-f.x,-f.z);pitch=0;setDesktopLook();}
   placeRig();stationBim=X.applyReg(reg,viewPos);updateRadius();
   $('station').value=String(i);$('prev').disabled=i===0;$('next').disabled=i===stations.length-1;
   if(timing.firstPhotoMs==null)timing.firstPhotoMs=Math.round(performance.now()-T0);
@@ -700,7 +737,7 @@ function setHands(h){state.hands=h==='both'?'both':'right';if(state.hands==='rig
 /* id ('capture', 'style', …) or a button index on the current page; returns the id that acted. */
 async function menuAction(k){const {buttons}=menuModel(),id=(typeof k==='number'?buttons[k]:buttons.find(b=>b.id===k)||{id:k})?.id;if(!id)return null;
  menuHover.clear();
- if(id==='capture'){const nx=X.nextCapture(capture.date,availableCaptures);if(nx===capture.date)status('Only '+capture.label.replace(/, \d{4}$/,'')+' is listed here (registered) · &captures=all lists the rest');else await switchCapture(nx);}
+ if(id==='capture'){const nx=nextListed(capture.date,availableCaptures);if(nx===capture.date)status('Only '+capture.label.replace(/, \d{4}$/,'')+' is listed here (registered) · &captures=all lists the rest');else await switchCapture(nx);}
  else if(id==='style')setStyle(state.mode==='lens'?'all':'lens');
  else if(id==='scene')await setScene(X.toggleScene(gauss.scene));
  else if(id==='recenter'){await recenter();if(state.menu)placeInFront(menu.mesh,MENU_DIST,MENU_DROP);}
@@ -1140,15 +1177,17 @@ function mrPlaceDemo(pt,method,headYawRad=null){
    and the sensors line up with the photo; the camera sits at that station and looks at the cluster. Photo missing: dark gradient + floor grid.
    Never in an immersive-ar session: mrBackdropOff() clears sphere / background / grid on session start and every XR frame, so the clear stays transparent. */
 const BD={state:'idle',busy:false,epoch:0,date:'2026-05-06',cfg:null,reg:null,tf:null,stations:null,url:null,station:-1,stationId:null,error:null,tex:new Map()};
-const BD_LABEL='Desktop preview: May 6 photo as background · in Quest the real room shows instead';
+const bdName=()=>localCap&&BD.date===localCap.date?localCap.label+' (local)':'May 6';   /* LOCAL CAPTURES: ?capture=<local date>&mode=ar uses that capture's photo as the stand-in */
+let BD_LABEL='Desktop preview: May 6 photo as background · in Quest the real room shows instead';
 const mrBackdropAllowed=()=>MODE_AR&&CORE_OK&&!xrARSupported&&!xrSession;
 const bdGrid=new THREE.GridHelper(60,60,0x3a5f82,0x1e3248);bdGrid.material.transparent=true;bdGrid.material.opacity=.65;bdGrid.visible=false;scene.add(bdGrid);
 let bdGradient=null;function bdGradientTex(){if(!bdGradient){const c=document.createElement('canvas');c.width=2;c.height=256;const g=c.getContext('2d'),gr=g.createLinearGradient(0,0,0,256);gr.addColorStop(0,'#24425f');gr.addColorStop(.55,'#0f1d2e');gr.addColorStop(1,'#070b12');g.fillStyle=gr;g.fillRect(0,0,2,256);bdGradient=new THREE.CanvasTexture(c);bdGradient.colorSpace=THREE.SRGBColorSpace;}return bdGradient;}
-function mrBackdropNote(){const n=$('mrBackdropNote');if(!n)return;const on=BD.state==='photo'||BD.state==='fallback';n.hidden=!on;n.textContent=BD.state==='fallback'?'Desktop preview: May 6 photo not available, plain background · in Quest the real room shows instead':BD_LABEL;}
+function mrBackdropNote(){const n=$('mrBackdropNote');if(!n)return;const on=BD.state==='photo'||BD.state==='fallback';n.hidden=!on;BD_LABEL='Desktop preview: '+bdName()+' photo as background · in Quest the real room shows instead';n.textContent=BD.state==='fallback'?'Desktop preview: '+bdName()+' photo not available, plain background · in Quest the real room shows instead':BD_LABEL;}
 function mrBackdropOff(){BD.epoch++;BD.busy=false;BD.state='off';sphere.visible=false;scene.background=null;bdGrid.visible=false;mrBackdropNote();invalidate();}
 function mrBackdropFallback(why){BD.state='fallback';BD.busy=false;BD.error=why;sphere.visible=false;scene.background=bdGradientTex();bdGrid.position.set(rig.position.x,rig.position.y-1.6,rig.position.z);bdGrid.visible=true;mrBackdropNote();invalidate();}
-async function mrBackdropManifest(){const cfg=X.captureConfig(BD.date),[m,r]=await Promise.all([fetchJson(cfg.photo),fetchJson(cfg.registration)]);
+async function mrBackdropManifest(){const cfg=captureCfg(BD.date),[m,r]=await Promise.all([fetchJson(cfg.photo),fetchJson(cfg.registration)]);
  if(!X.validRegistration(r))throw new Error('registration unavailable');if(!m.stations?.length)throw new Error('no stations');
+ if(cfg.local&&m.stations?.length)cfg.mobile=await fetch(new URL('mobile/'+m.stations[0].file,new URL(cfg.photo,location.href)),{method:'HEAD',cache:'no-store'}).then(x=>x.ok,()=>false);
  BD.cfg=cfg;BD.reg=r;BD.tf=X.bimRootTransform(r);BD.stations=m.stations;BD.url=new URL(scanAssetURL(cfg.photo),location.href);}
 /* BIM-frame point the backdrop is about: the demo-sensor cluster when placed around one, else the area's reference point. */
 function mrBackdropTarget(){if(mr.demo?.sensorScene&&SENS.center)return Array.from(SENS.center);return MR.demoReference(mr.area);}
@@ -1160,7 +1199,7 @@ async function mrBackdropApply({aim=true,look=null,pitchOverride=null}={}){
  if(epoch!==BD.epoch||!mrBackdropAllowed())return;
  if(BD.error)return mrBackdropFallback(BD.error);
  const tb=mrBackdropTarget(),n=X.nearestStation(BD.stations,X.applyRootTransform(BD.tf,tb)),st=BD.stations[n.index];let tex=BD.tex.get(n.index);
- if(!tex){try{tex=await texLoader.loadAsync(new URL('mobile/'+st.file,BD.url).href);tex.colorSpace=THREE.SRGBColorSpace;}catch(e){if(epoch===BD.epoch)mrBackdropFallback('photo '+(n.index+1)+' failed to load');return;}
+ if(!tex){try{tex=await texLoader.loadAsync(new URL((BD.cfg?.local&&!BD.cfg.mobile?'':'mobile/')+st.file,BD.url).href);tex.colorSpace=THREE.SRGBColorSpace;}catch(e){if(epoch===BD.epoch)mrBackdropFallback('photo '+(n.index+1)+' failed to load');return;}
   if(epoch!==BD.epoch||!mrBackdropAllowed()){tex.dispose();return;}BD.tex.set(n.index,tex);}
  const T=mr.T||MR.IDENTITY,G=MR.composeT(T,{yawDeg:BD.reg.rotationYDegrees,t:BD.reg.translation}),sp=MR.applyT(G,st.position);
  sphereMat.map=tex;sphereMat.needsUpdate=true;sphereMat.color.setScalar(1);U.fade.value=1;fader.visible=false;
@@ -1944,13 +1983,14 @@ setInterval(updateStats,1000);
 (async()=>{
  const supported=await detectXR();
  askBoot();
+ localCap=await readLocalCapture();if(localCap){BD.date=localCap.date;$('xrNote').textContent=($('xrNote').textContent?$('xrNote').textContent+' · ':'')+'LOCAL capture '+localCap.label+' · provisional placement, not surveyed';}
  if(MODE_AR){await bootMR();return;}
  $('enterMR').onclick=()=>{const u=new URLSearchParams(location.search);u.set('mode','ar');u.set('chosen','1');location.search='?'+u;};   // keeps capture, ask, code and the rest of the link   // the photo VR page offers MR only where immersive-ar exists
  state.hiRes=q.get('hires')==='1'?true:q.get('hires')==='0'?false:!supported;$('hires').setAttribute('aria-pressed',String(state.hiRes));
  gauss.override=await readOverride();if(gauss.overrideNote)$('xrNote').textContent=($('xrNote').textContent?$('xrNote').textContent+' · ':'')+gauss.overrideNote;
  // ?scene=gaussian with a local override and no ?capture opens the override's capture (e.g. the Oct 18 zone package).
- const wantScene=X.sceneRequest(q.get('scene'));let date=!q.get('capture')&&wantScene==='gaussian'&&gauss.override&&X.CAPTURES[gauss.override.capture]?gauss.override.capture:X.captureConfig(q.get('capture')).date;
- const avail=await probeCaptures();if(!avail.includes(date)&&avail.length){const fb=avail.includes(X.DEFAULT_CAPTURE)?X.DEFAULT_CAPTURE:avail[0];$('xrNote').textContent=($('xrNote').textContent?$('xrNote').textContent+' · ':'')+X.captureConfig(date).label+' capture not published · showing '+X.captureConfig(fb).label;date=fb;}
+ const wantScene=X.sceneRequest(q.get('scene'));let date=localCap?localCap.date:hostedCfg(q.get('capture'),location.search)?q.get('capture'):!q.get('capture')&&wantScene==='gaussian'&&gauss.override&&X.CAPTURES[gauss.override.capture]?gauss.override.capture:X.captureConfig(q.get('capture')).date;
+ const avail=await probeCaptures();if(!avail.includes(date)&&avail.length){const fb=avail.includes(X.DEFAULT_CAPTURE)?X.DEFAULT_CAPTURE:avail[0];$('xrNote').textContent=($('xrNote').textContent?$('xrNote').textContent+' · ':'')+captureCfg(date).label+' capture not published · showing '+captureCfg(fb).label;date=fb;}
  if(wantScene==='gaussian'&&X.gaussianFor(date,gauss.override))gauss.scene='gaussian';   // skip the photo download; setScene falls back if loading fails
  applyShaderState();
  try{await loadCapture(date);}catch(e){console.error(e);status(String(e.message||e),true);return;}

@@ -6,7 +6,7 @@ const src=fs.readFileSync(path.join(__dirname,'../scan-compare.html'),'utf8');
 function blocks(){
  const a=src.match(/\/\* CAPTURE SELECTION \*\/([\s\S]*?)\/\* END CAPTURE SELECTION \*\//),b=src.match(/\/\* MULTI-FLOOR PREVIEW[\s\S]*?\*\/([\s\S]*?)\/\* END MULTI-FLOOR PREVIEW \*\//),c=src.match(/\/\* LOCAL CAPTURES[\s\S]*?\*\/([\s\S]*?)\/\* END LOCAL CAPTURES \*\//);
  assert.ok(a&&b&&c,'capture, multi-floor and local-capture blocks exist');
- const ctx={URLSearchParams,Object};vm.createContext(ctx);
+ const ctx={URLSearchParams,Object,HostedCaptures:require('../twin/hosted-captures.js')};vm.createContext(ctx);
  vm.runInContext(a[1]+b[1]+c[1]+';this.normalizeLocalCaptures=normalizeLocalCaptures;this.localCaptureSelection=localCaptureSelection;this.captureForFloors=captureForFloors;this.gaussianZoneSummary=gaussianZoneSummary;this.gaussianOptionLabel=gaussianOptionLabel;this.CAPTURE_SHORT=CAPTURE_SHORT;this.LOCAL_HOSTS=LOCAL_HOSTS;this.LOCAL_CAPTURES_CONFIG=LOCAL_CAPTURES_CONFIG;this.HOSTED_CAPTURES=HOSTED_CAPTURES;this.HOSTED_PREFIXES=HOSTED_PREFIXES;this.normalizeHostedCaptures=normalizeHostedCaptures;this.hostedCaptureSelection=hostedCaptureSelection;this.hostedCapturePath=hostedCapturePath;this.localCapturePath=localCapturePath;',ctx);
  return ctx;
 }
@@ -24,8 +24,8 @@ test('the local file is requested only on localhost, and the sync read only for 
  assert.match(src,/function readLocalCaptures\(host,search,published\)\{const d=new URLSearchParams\(search\)\.get\('capture'\);if\(!LOCAL_HOSTS\.includes\(host\)\|\|!d\|\|\(published\|\|\[\]\)\.includes\(d\)/);
  assert.match(src,/if\(LOCAL_HOSTS\.includes\(location\.hostname\)&&!configCapture\)fetch\(LOCAL_CAPTURES_CONFIG/);
  assert.equal((src.match(/LOCAL_CAPTURES_CONFIG/g)||[]).length,3,'declared once, read in two gated places');
- const hosted=src.match(/const HOSTED_CAPTURES=[\s\S]*?\]\};\n/)[0];
- assert.doesNotMatch(src.replace(hosted,''),/2026-11-29/,'the 29 Nov date and paths appear only in the hosted list')});
+ assert.doesNotMatch(src,/2026-11-29|grimes-photos-1129/,'the 29 Nov date and paths live in twin/hosted-captures.js, not in the page');
+ assert.match(src,/<script src="twin\/hosted-captures\.js\?v=1"><\/script>/)});
 
 test('localhost: the listed capture opens its floor package with its identity registration, provisional and local',()=>{const c=blocks(),caps=c.normalizeLocalCaptures(CFG,PUBLISHED);
  for(const host of ['localhost','127.0.0.1']){
@@ -123,3 +123,37 @@ test('built photo sites (if GRIMES_PHOTO_SITES is set) hold every hosted floor p
   assert.equal(m.schema,'grimes-captured-panoramas/1');assert.equal(m.status,'published');assert.equal(m.privacy,undefined);assert.equal(m.exportedStations,m.stations.length);assert.equal(r.status,'project-frame-provisional');
   const dir=path.dirname(path.join(root,f.photo));for(const s of m.stations){assert.ok(fs.statSync(path.join(dir,s.file)).size>0,s.file);assert.ok(fs.statSync(path.join(dir,'mobile',s.file)).size>0,'mobile/'+s.file)}
   assert.ok(fs.existsSync(path.join(root,f.photo.split('/')[1],'.nojekyll')))}});
+
+/* START (2026-12-11): the 29 Nov capture opens in the Level 1 lobby, not the lecture hall */
+const HC=require('../twin/hosted-captures.js');
+test('the hosted 29 Nov start is the Level 1 lobby station, used only on its floor and only without ?at=',()=>{
+ const e=HC.normalizeHostedCaptures(HC.HOSTED_CAPTURES,PUBLISHED)[0];
+ assert.equal(e.start.floor,'L1');assert.equal(e.start.station,'002_f005016');assert.equal(e.start.pose.fov,65);
+ const [x,y,z]=e.start.pose.position;assert.ok(y>6.8&&y<7.8,'eye height on Level 1');assert.ok(x>-5&&x<15&&z>-8&&z<6,'lobby / atrium, not the lecture hall (x about -21)');
+ assert.ok(Math.abs(Math.hypot(...e.start.pose.quaternion)-1)<1e-6);
+ for(const q of ['?capture=2026-11-29','?capture=2026-11-29&mode=splat&floors=all&style=lens','?capture=2026-11-29&floors=L1'])assert.deepEqual(HC.hostedCaptureSelection(q,[e],PUBLISHED).start,e.start,q);
+ for(const q of ['?capture=2026-11-29&floors=L3','?capture=2026-11-29&floors=HALL'])assert.equal(HC.hostedCaptureSelection(q,[e],PUBLISHED).start,null,q);
+ assert.match(src,/if\(!carryPose&&configCapture\?\.start\)carryPose=\{\.\.\.configCapture\.start\.pose\};/);
+ assert.ok(src.indexOf('const configCapture=')<src.indexOf('if(!carryPose&&configCapture?.start)'))});
+
+test('a start must be a finite pose on one of the capture\'s floors',()=>{const f={L1:{}};
+ for(const bad of [null,{floor:'L9',pose:{position:[0,0,0],quaternion:[0,0,0,1],fov:65}},{floor:'L1',pose:{position:[0,NaN,0],quaternion:[0,0,0,1],fov:65}},{floor:'L1',pose:{position:[0,0,0],quaternion:[0,0,0,0],fov:65}},{floor:'L1',pose:{position:[0,0,0],quaternion:[0,0,0,1],fov:200}}])
+  assert.equal(HC.validStart(bad,f),null,JSON.stringify(bad));
+ assert.deepEqual(HC.validStart({floor:'L1',pose:{position:[1,2,3],quaternion:[0,0,0,2],fov:60}},f).pose.quaternion,[0,0,0,1])});
+
+test('the scan-compare block and twin/hosted-captures.js are the same reader (no copy to drift)',()=>{const c=blocks();
+ assert.equal(c.normalizeHostedCaptures,HC.normalizeHostedCaptures);assert.equal(c.HOSTED_CAPTURES,HC.HOSTED_CAPTURES);
+ assert.doesNotMatch(src,/function normalizeCaptures|function listedCaptureSelection|function hostedCapturePath/)});
+
+/* ROUTE (2026-12-11): built sites (if GRIMES_PHOTO_SITES is set) carry a walkable route and the lobby default station */
+test('built photo sites (if GRIMES_PHOTO_SITES is set): every station has walk links, symmetric, honest kinds; L1 opens in the lobby',()=>{const root=process.env.GRIMES_PHOTO_SITES;if(!root)return;
+ const e=HC.normalizeHostedCaptures(HC.HOSTED_CAPTURES,PUBLISHED)[0];
+ for(const [k,f] of Object.entries(e.floors)){const m=JSON.parse(fs.readFileSync(path.join(root,f.photo),'utf8')),st=m.stations;
+  assert.match(m.navigation,/link-bim-clear/);assert.equal(m.route.builder,'work/public-photos/photo_routes.py');
+  for(const [i,s] of st.entries()){assert.ok(s.neighbors.length>0,k+' '+s.id+' has no neighbour');
+   for(const j of s.neighbors){assert.ok(st[j].neighbors.includes(i),'symmetric');const kind=s.edgeKinds[String(j)],d=Math.hypot(...[0,1,2].map(a=>st[j].position[a]-s.position[a]));
+    assert.ok(['route','stairs','link-bim-clear'].includes(kind),kind);assert.ok(d<=(kind==='link-bim-clear'?1.0:1.5)+1e-9,k+' '+kind+' '+d.toFixed(2));
+    if(kind==='link-bim-clear')assert.ok(s.level!=='stairs'&&st[j].level!=='stairs')}
+   for(const j of s.stairs||[])assert.equal(s.edgeKinds[String(j)],'stairs')}}
+ const l1=JSON.parse(fs.readFileSync(path.join(root,e.floors.L1.photo),'utf8'));assert.equal(l1.defaultStation,e.start.station);
+ const s0=l1.stations.find(s=>s.id===e.start.station);assert.ok(Math.hypot(...[0,1,2].map(a=>s0.position[a]-e.start.pose.position[a]))<0.01,'the start pose stands on the default station')});
