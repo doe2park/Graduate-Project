@@ -6519,7 +6519,7 @@ function findBuildings(qs) {
     if (best < 9) out.push({ s: best, id, name: r.name, sub: [via, r.abbreviation && !via ? r.abbreviation : null, r.yearBuilt ? 'built ' + r.yearBuilt : null].filter(Boolean).join(' · ') });
   }
   if (en.on && en.list) for (const r of en.list) {
-    if (!r.no3d || !hasEnergyLocation(r)) continue;
+    if (!r.no3d || !hasEnergyLocation(r) || !en.feed?.buildings[r.id]) continue;  // only places the energy feed reports
     const s = Math.min(score(r.name, 0), score(r.id, 1));
     if (s < 9) out.push({s, energyId: r.id, name: r.name, sub: 'Approximate location'});
   }
@@ -6623,7 +6623,8 @@ function energyPins() {  // create / recolour the pins; anchors are filled in as
   const camp = en.feed ? en.E.campusNow(en.feed, Date.now()) : null;
   en.top = camp ? camp.top.map(t => t.id) : [];
   for (const r of en.list) {
-    if (!(en.feed?.buildings[r.id] || (r.no3d && hasEnergyLocation(r)))) { const P0 = en.pins.get(r.id); if (P0) P0.inFeed = false; continue; }
+    if (!en.feed?.buildings[r.id]) {  // pins only for feed buildings (not-drawn ones at their approximate location)
+      const P0 = en.pins.get(r.id); if (P0) P0.inFeed = false; continue; }
     let P = en.pins.get(r.id);
     if (!P) {
       const el = h('div', { class: 'epin', role: 'button', tabindex: '0', 'data-id': r.id });
