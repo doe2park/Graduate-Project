@@ -18,26 +18,36 @@ body.touch{--tb-h:44px}
 <div id="status">Drag to look · WASD / arrows: move · Q/E: down/up · Shift: faster<br>Experimental appearance · not surveyed geometry · May contain holes and floaters</div>
 <script type="module">
 const label=document.getElementById('loading'),held=new Set();
-let zoneEntries=null,currentZoneId=null,switching=false,loadedZones=0,zoneEpoch=0,failedZone=null;
+let zoneEntries=null,currentZoneId=null,switching=false,loadedZones=0,zoneEpoch=0,failedZone=null,zoneHysteresis/* undefined: selectZone's default until an index sets it */,standby=null,preloading=null;
+let residentCells=null,cellInspection=null,cellDirty=false;/* cells mode only: Map id -> {level,viewer,count}; a function for splatInspection; redraw every cell next frame */
+const redraw=()=>{viewer?.forceRenderNextFrame();cellDirty=true;};/* pose, zoom and size changes the viewers cannot see for themselves */
 let state='loading',error=null,viewer=null,renderer=null,camera=null,manifest=null,count=0,epoch=0,driver='scan',linked=true,pendingClaim=false,mobile=false,drag=null,yaw=0,pitch=0,initialPose=null,selectedFile=null;
 const send=data=>{if(parent!==window)parent.postMessage(data,location.origin);};
 const pose=()=>camera?{position:camera.position.toArray(),quaternion:camera.quaternion.toArray(),fov:camera.fov,zoom:camera.zoom,identity:'scan'}:null;
-window.splatInspection=()=>({state,error,count,selectedFile,frame:manifest?.frame||null,mobile,status:manifest?.status||null,camera:pose(),epoch,driver,linked,pendingClaim,sharedMemory:false,renderedFrames:renderer?.info.render.frame||0,pointCloudMode:viewer?.splatMesh?.pointCloudModeEnabled||false,renderer:'GaussianSplats3D 0.4.7',provenance:manifest?.provenance||null,zone:zoneEntries?{id:currentZoneId,switching,count:zoneEntries.length,loaded:loadedZones}:null});
+window.splatInspection=()=>({state,error,count,selectedFile,frame:manifest?.frame||null,mobile,status:manifest?.status||null,camera:pose(),epoch,driver,linked,pendingClaim,sharedMemory:false,renderedFrames:renderer?.info.render.frame||0,pointCloudMode:viewer?.splatMesh?.pointCloudModeEnabled||false,renderer:'GaussianSplats3D 0.4.7',provenance:manifest?.provenance||null,zone:cellInspection?cellInspection():zoneEntries?{standby:standby?standby.id:null,preloading,id:currentZoneId,switching,count:zoneEntries.length,loaded:loadedZones}:null});
 const finiteArray=(a,n)=>Array.isArray(a)&&a.length===n&&a.every(Number.isFinite);
 const validPose=p=>p&&finiteArray(p.position,3)&&finiteArray(p.quaternion,4)&&Math.abs(Math.hypot(...p.quaternion)-1)<.01&&Number.isFinite(p.fov)&&p.fov>=20&&p.fov<=110&&(p.zoom===undefined||(Number.isFinite(p.zoom)&&p.zoom>0&&p.zoom<=10));
-function fail(e){error=e.message||String(e);state='error';document.body.dataset.state=state;label.textContent=error;held.clear();document.getElementById('reset').disabled=true;if(renderer)renderer.setAnimationLoop(null);if(viewer)viewer.dispose().catch(()=>{});}
+function fail(e){error=e.message||String(e);state='error';document.body.dataset.state=state;label.textContent=error;held.clear();document.getElementById('reset').disabled=true;if(renderer)renderer.setAnimationLoop(null);if(viewer)viewer.dispose().catch(()=>{});if(residentCells)for(const r of residentCells.values())r.viewer.dispose().catch(()=>{});}
 /* ZONE LOGIC */
-const ZONE_HYSTERESIS=1.5;/* metres: another zone must be this much closer before the view swaps */
+const ZONE_HYSTERESIS=1.5;/* metres: another zone must be this much closer before the view swaps (an index may set hysteresisMetres) */
+const ZONE_OUTSIDE=6;/* metres from the shown zone's nearest core station (height counted double) beyond which the label says the camera has left the trained area */
+const ZONE_PRELOAD=5;/* metres: desktop loads the nearest other zone in the background once the camera is this close to it */
 const zoneBoxDistance=(b,x,z)=>Math.hypot(Math.max(b.min[0]-x,0,x-b.max[0]),Math.max(b.min[2]-z,0,z-b.max[2]));
-const zoneCoreDistance=(zone,x,z)=>{const pts=zone.corePositions;if(!Array.isArray(pts)||!pts.length)return zoneBoxDistance(zone.coreBounds,x,z);let best=Infinity;for(const p of pts){const d=Math.hypot(p[0]-x,p[1]-z);if(d<best)best=d;}return best;};
+const ZONE_VERTICAL=2;/* a metre of height counts as two when core stations carry a height: floors stacked over each other (an atrium zone under a mezzanine) are told apart */
+const zoneCoreDistance=(zone,x,z,y)=>{const pts=zone.corePositions;if(!Array.isArray(pts)||!pts.length)return zoneBoxDistance(zone.coreBounds,x,z);let best=Infinity;for(const p of pts){const d=Math.hypot(p[0]-x,p[1]-z,p.length>2&&Number.isFinite(y)?ZONE_VERTICAL*(p[2]-y):0);if(d<best)best=d;}return best;};
 /* Zone whose core bounds contain the camera (XZ); several -> nearest core station; none -> nearest core overall.
-   The current zone is kept unless another is clearly closer, so the view does not flap on a boundary. */
-function selectZone(zones,x,z,currentId){
+   The current zone is kept unless another is clearly closer, so the view does not flap on a boundary.
+   Optional camera height y (multi-floor captures): zones whose station heights lie within ZONE_FLOOR_MARGIN of y are
+   considered first, so a floor above or below with the same footprint is not picked; without y nothing changes. */
+const ZONE_FLOOR_MARGIN=1.6;/* metres above/below a zone's station heights that still count as that floor */
+const zoneOnFloor=(zn,y)=>{const b=zn.bounds||zn.coreBounds;return y>=b.min[1]-ZONE_FLOOR_MARGIN&&y<=b.max[1]+ZONE_FLOOR_MARGIN;};
+function selectZone(zones,x,z,currentId,y,hysteresis=ZONE_HYSTERESIS){
  if(!Array.isArray(zones)||!zones.length||!Number.isFinite(x)||!Number.isFinite(z))return currentId||null;
+ if(Number.isFinite(y)){const level=zones.filter(zn=>zoneOnFloor(zn,y));if(level.length)zones=level;}
  const inside=zones.filter(zn=>zoneBoxDistance(zn.coreBounds,x,z)===0),pool=inside.length?inside:zones;
- let best=null,bestD=Infinity;for(const zn of pool){const d=zoneCoreDistance(zn,x,z);if(d<bestD){best=zn;bestD=d;}}
+ let best=null,bestD=Infinity;for(const zn of pool){const d=zoneCoreDistance(zn,x,z,y);if(d<bestD){best=zn;bestD=d;}}
  const current=pool.find(zn=>zn.id===currentId);
- if(current&&zoneCoreDistance(current,x,z)<=bestD+ZONE_HYSTERESIS)return current.id;
+ if(current&&zoneCoreDistance(current,x,z,y)<=bestD+hysteresis)return current.id;
  return best.id;
 }
 const finiteBox=b=>b&&Array.isArray(b.min)&&Array.isArray(b.max)&&b.min.length===3&&b.max.length===3&&[...b.min,...b.max].every(Number.isFinite);
@@ -48,12 +58,146 @@ function normalizeZoneIndex(index,base){
  const zones=index.zones.map(z=>{
   if(!z||typeof z.id!=='string'||!z.id||ids.has(z.id)||typeof z.name!=='string'||typeof z.manifest!=='string'||!finiteBox(z.coreBounds)||!finiteBox(z.bounds))throw Error('Invalid zone entry in zones index');
   ids.add(z.id);const manifestURL=new URL(z.manifest,baseURL);if(manifestURL.origin!==origin)throw Error('Use same-origin zone manifests');
-  return {id:z.id,name:z.name,manifestURL:manifestURL.href,bounds:z.bounds,coreBounds:z.coreBounds,corePositions:Array.isArray(z.corePositions)?z.corePositions.filter(q=>Array.isArray(q)&&q.length===2&&q.every(Number.isFinite)):null,stationCount:z.stationCount};
+  return {id:z.id,name:z.name,manifestURL:manifestURL.href,bounds:z.bounds,coreBounds:z.coreBounds,corePositions:Array.isArray(z.corePositions)?z.corePositions.filter(q=>Array.isArray(q)&&(q.length===2||q.length===3)&&q.every(Number.isFinite)):null,stationCount:z.stationCount};
  });
  const first=zones.find(z=>z.id===index.defaultZone)||zones[0];
- return {capture:typeof index.capture==='string'?index.capture:'',defaultZone:first.id,zones,scope:typeof index.scope==='string'?index.scope.slice(0,300):''};
+ const h=index.hysteresisMetres;
+ return {capture:typeof index.capture==='string'?index.capture:'',defaultZone:first.id,zones,scope:typeof index.scope==='string'?index.scope.slice(0,300):'',hysteresis:Number.isFinite(h)&&h>=.1&&h<=5?h:ZONE_HYSTERESIS};
 }
 /* END ZONE LOGIC */
+/* CELL LOGIC: an index with layout "cells" (scripts/gaussian_cells.py) splits the building into ownership cells: each
+   place is kept only by the zone model trained nearest to it. Several cells are resident together, each in its own
+   splat viewer, drawn far-to-near into one canvas, so nothing is swapped when the camera crosses a cell border. Near cells
+   are loaded at full detail, farther ones at a reduced level, within the device's splat budget. Pure functions here. */
+const CELL_VERTICAL=2;/* a metre of height counts as two, as in the ownership rule */
+const CELL_RANGES={near:30,mid:30,far:30,keep:3};/* metres (cellOrderDistance, height not weighted: across an atrium the floor below is in view): within `near` cells get full detail nearest first while the budget allows, then the middle level, else the lowest; beyond `far` none; `keep`: extra distance a resident level is kept (no flapping). Measured: fixed short ranges left the far side of the atrium at reduced levels and visibly blurred *//* weighted metres to a cell's nearest station: full detail / middle level / lowest level / extra distance a resident level is kept (no flapping) */
+const cellDistance=(cell,x,y,z)=>{let best=Infinity;for(const p of cell.stations){const d=Math.hypot(p[0]-x,p[1]-z,CELL_VERTICAL*(p[2]-y));if(d<best)best=d;}return best;};
+function normalizeCellIndex(index,base){
+ if(!index||index.schema!==1||index.layout!=='cells'||index.frame!=='scan-y-up-metres'||!Array.isArray(index.cells)||!index.cells.length)throw Error('Unsupported cells index');
+ const baseURL=new URL(base,'http://localhost/'),origin=baseURL.origin,ids=new Set();
+ const unit=c=>{
+  if(!c||typeof c.id!=='string'||!c.id||ids.has(c.id)||typeof c.name!=='string'||!Array.isArray(c.stations)||!c.stations.length||!Array.isArray(c.levels)||!c.levels.length)throw Error('Invalid cell entry in cells index');
+  ids.add(c.id);
+  const stations=c.stations.filter(p=>Array.isArray(p)&&p.length===3&&p.every(Number.isFinite));if(!stations.length)throw Error('Cell '+c.id+' has no station with a height');
+  const levels=c.levels.map(l=>{if(!l||typeof l.name!=='string'||typeof l.file!=='string'||!Number.isSafeInteger(l.splatCount)||l.splatCount<1)throw Error('Invalid level in cell '+c.id);
+   const url=new URL(l.file,baseURL);if(url.origin!==origin||!/\.(ply|ksplat)$/i.test(url.pathname))throw Error('Use same-origin cell files');return {name:l.name,url:url.href,count:l.splatCount,sh:Number.isInteger(l.sh)?l.sh:0};}).sort((a,b)=>b.count-a.count);
+  return {id:c.id,zone:typeof c.zone==='string'?c.zone:c.id,name:c.name,stations,levels};
+ };
+ const cells=index.cells.map(unit);
+ /* optional camera-zone views (scripts/gaussian_cells.py --views-for): drawn over the cells while the camera is in their zone */
+ const views=Array.isArray(index.views)?index.views.map(v=>({...unit(v),view:true,split:validSplit(v.split)})):[];
+ const o=index.occupancy;let occupancy=null;
+ if(o&&typeof o.file==='string'&&Array.isArray(o.origin)&&o.origin.length===3&&o.origin.every(Number.isFinite)&&Number.isFinite(o.size)&&o.size>0&&Array.isArray(o.shape)&&o.shape.length===3&&o.shape.every(n=>Number.isSafeInteger(n)&&n>0)){
+  const url=new URL(o.file,baseURL);if(url.origin===origin)occupancy={url:url.href,origin:o.origin,size:o.size,shape:o.shape};}
+ return {capture:typeof index.capture==='string'?index.capture:'',scope:typeof index.scope==='string'?index.scope.slice(0,300):'',cells,camera:index.camera,maxDistance:index.maxDistance,defaultZone:typeof index.defaultZone==='string'?index.defaultZone:'',occupancy,views};
+}
+/* Walls for the drawing order. occ: {origin,size,shape,bits:Uint8Array} (bits x fastest, least significant first). */
+const occSolid=(occ,x,y,z)=>{const i=Math.floor((x-occ.origin[0])/occ.size),j=Math.floor((y-occ.origin[1])/occ.size),k=Math.floor((z-occ.origin[2])/occ.size),[nx,ny,nz]=occ.shape;
+ if(i<0||j<0||k<0||i>=nx||j>=ny||k>=nz)return false;const b=i+nx*(j+ny*k);return (occ.bits[b>>3]>>(b&7)&1)===1;};
+function occClear(occ,a,b,skip=.25){const dx=b[0]-a[0],dy=b[1]-a[1],dz=b[2]-a[2],L=Math.hypot(dx,dy,dz),step=occ.size/2;
+ for(let t=skip;t<L-skip;t+=step)if(occSolid(occ,a[0]+dx*t/L,a[1]+dy*t/L,a[2]+dz*t/L))return false;return true;}
+const CELL_HIDDEN=8;/* weighted metres added to a cell none of whose near stations the camera can see (it lies behind a wall) */
+/* Distance used for the drawing order: to the cell's nearest station the camera can see (of its 4 nearest). A cell whose
+   nearest station is just behind a wall is then drawn before the cell the camera stands in, so the wall's near face,
+   from the camera's own cell, is drawn last. Without walls (occ null) it is the plain station distance. */
+function cellOrderDistance(cell,x,y,z,occ,vertical=CELL_VERTICAL){   /* vertical 1: plain metres, for what to load */
+ const ds=cell.stations.map(p=>[Math.hypot(p[0]-x,p[1]-z,vertical*(p[2]-y)),p]).sort((a,b)=>a[0]-b[0]);
+ if(!occ)return ds[0][0];
+ for(const [d,p] of ds.slice(0,4))if(occClear(occ,[x,y,z],[p[0],p[2],p[1]]))return d;
+ return ds[0][0]+CELL_HIDDEN;
+}
+/* Desired level index per cell (0 = most detailed) for a camera position, within `budget` splats.
+   top: best level allowed on this device (phones skip full detail). resident: Map id -> level index now loaded.
+   The nearest cell always gets the top level; then every cell in range gets its lowest level, nearest first; then cells
+   are upgraded nearest first while the budget allows. A loaded level is kept a little longer than it would be chosen. */
+function planCells(cells,x,y,z,budget,top=0,resident=new Map(),ranges=CELL_RANGES,dist=cellDistance,maxCells=Infinity){   /* dist: cellOrderDistance with walls in the viewer; maxCells: each cell is a viewer with its own sort worker */
+ const order=cells.map(c=>({c,d:dist(c,x,y,z)})).sort((a,b)=>a.d-b.d),plan=new Map();let used=0;
+ const lvl=(c,i)=>c.levels[Math.min(i,c.levels.length-1)],extra=c=>resident.has(c.id)?ranges.keep:0;
+ const set=(c,i)=>{const before=plan.has(c.id)?lvl(c,plan.get(c.id)).count:0,after=lvl(c,i).count;if(used-before+after>budget)return false;used+=after-before;plan.set(c.id,Math.min(i,c.levels.length-1));return true;};
+ if(!order.length)return plan;
+ const first=order[0].c;if(!set(first,top))set(first,first.levels.length-1);
+ for(const {c,d} of order.slice(1))if(plan.size<maxCells&&d<=ranges.far+extra(c))set(c,c.levels.length-1);
+ for(const {c,d} of order.slice(1)){if(!plan.has(c.id))continue;
+  const r=resident.get(c.id),want=d<=ranges.near+(r!==undefined&&r<=top?extra(c):0)?top:d<=ranges.mid+(r!==undefined&&r<=top+1?extra(c):0)?top+1:c.levels.length-1;
+  for(let i=Math.max(top,want);i<plan.get(c.id);i++)if(set(c,i))break;}
+ return plan;
+}
+/* Camera-zone views. The camera's zone is the zone of the nearest station it can see; another zone takes over only when it
+   is VIEW_HYSTERESIS metres nearer (no flapping on a border). Its view chunks are planned as if nearer than its cells
+   (VIEW_ACTIVE), the views of the zone the camera approaches (within VIEW_PRELOAD) a little farther (they load ahead and
+   stay invisible), the other zones' views not at all. */
+const VIEW_HYSTERESIS=1,VIEW_PRELOAD=8,VIEW_BONUS=2,VIEW_FADE=.6;/* metres, metres, metres, seconds */
+/* Floors (3 Dec 2026). A stair between two floors was walked from both: the lower floor's zone has stations up to the top
+   step and the upper floor's zone down to the bottom one, so on the stair both are at the camera and the lower zone kept
+   the camera until the top, showing its own weak copy of the upper floor (seen only from the stair, at a grazing angle).
+   A zone's floor is the median height of its stations; a camera more than VIEW_FLOOR_BAND m above or below it counts
+   each further metre as VIEW_FLOOR_WEIGHT m farther from that zone. On one floor nothing changes (all zones get the same
+   or no addition); on a stair the zone changes near mid-height (VIEW_HYSTERESIS still applies). */
+const VIEW_FLOOR_BAND=1,VIEW_FLOOR_WEIGHT=3;
+function zoneFloors(cells){const h=new Map();for(const c of cells){if(c.view)continue;if(!h.has(c.zone))h.set(c.zone,[]);for(const p of c.stations)h.get(c.zone).push(p[2]);}
+ const m=new Map();for(const [zone,a] of h){a.sort((p,q)=>p-q);const k=a.length>>1;m.set(zone,a.length%2?a[k]:(a[k-1]+a[k])/2);}return m;}
+const floorPenalty=(floors,zone,y)=>{const f=floors&&floors.get(zone);return Number.isFinite(f)?VIEW_FLOOR_WEIGHT*Math.max(0,Math.abs(y-f)-VIEW_FLOOR_BAND):0;};
+function zoneDistances(cells,x,y,z,occ,floors=null){const m=new Map();for(const c of cells){if(c.view)continue;const d=cellOrderDistance(c,x,y,z,occ);if(!(m.get(c.zone)<=d))m.set(c.zone,d);}
+ if(floors)for(const [zone,d] of m)m.set(zone,d+floorPenalty(floors,zone,y));return m;}
+function cameraZone(cells,x,y,z,occ,current=null,hysteresis=VIEW_HYSTERESIS,floors=null){
+ const m=zoneDistances(cells,x,y,z,occ,floors);let best=null,bestD=Infinity;for(const [zone,d] of m)if(d<bestD){best=zone;bestD=d;}
+ return current!==null&&m.has(current)&&m.get(current)<=bestD+hysteresis?current:best;}
+function approachZone(cells,x,y,z,occ,active,range=VIEW_PRELOAD,floors=null){
+ let best=null,bestD=range;for(const [zone,d] of zoneDistances(cells,x,y,z,occ,floors))if(zone!==active&&d<=bestD){best=zone;bestD=d;}return best;}
+/* View chunks written as k-d leaves (gaussian_cells.py --view-split kd) carry their split path [[axis,value,side],...]
+   (axis 0/1/2 = x/y/z, side -1 below value, +1 at or above). Drawing them far side first at every split is a correct
+   back-to-front order between chunks; the distance to a chunk's nearest station is not (3 Dec 2026, stair foot: hazy
+   Gaussians from behind the stair wall, in a chunk whose stations were nearer, were drawn over the wall). */
+function validSplit(s){if(!Array.isArray(s)||!s.length)return null;
+ for(const q of s)if(!Array.isArray(q)||q.length!==3||![0,1,2].includes(q[0])||!Number.isFinite(q[1])||(q[2]!==1&&q[2]!==-1))return null;return s.map(q=>[q[0],q[1],q[2]]);}
+function splitOrder(units,x,y,z){const p=[x,y,z];
+ const keyed=units.map(u=>({u,k:u.split.map(([a,v,s])=>(p[a]>=v)===(s>0)?1:0)}));   // 1: the camera's side of that split, drawn later
+ keyed.sort((a,b)=>{const n=Math.min(a.k.length,b.k.length);for(let i=0;i<n;i++)if(a.k[i]!==b.k[i])return a.k[i]-b.k[i];return 0;});
+ return keyed.map(o=>o.u.id);}
+/* The camera's zone gets the budget first, like zones mode, which spends it all on that zone: its cells and views are
+   planned at VIEW_ACTIVE times their distance. */
+const VIEW_ACTIVE=.35;
+const VIEW_OWN_CELL=8;/* metres added to the camera zone's own cells: its views replace them, they are kept only while budget allows */
+/* A zone change waits until the new zone's planned views are all loaded (at most VIEW_PENDING_MS): they are planned like the
+   camera zone's meanwhile (pending) and the camera zone's views stay on top, so the cross-fade is between two complete views
+   (3 Dec 2026: switching first and loading after left the far side of the atrium empty for seconds on the stair). */
+const VIEW_PENDING_MS=4000,VIEW_SOON=3,VIEW_SOON_FLOOR=2;/* ms; metres: an approached zone on another floor (floors more than VIEW_SOON_FLOOR m apart: a stair) has its views planned like the camera zone's once it is within VIEW_SOON of it, so they are in before the change. Not for a zone on the same floor: two zones' views do not fit the budget, and the camera zone's far chunks gave way (measured: a hole) */
+function zoneViewsIn(units,zone,plan,resident){let any=false;for(const u of units){if(!u.view||u.zone!==zone||!plan.has(u.id))continue;any=true;if(!resident.has(u.id))return false;}return any;}
+const viewPlanDistance=(unit,d,active,next,keepViews=null,pending=null)=>unit.view?(unit.zone===active?d*VIEW_ACTIVE:unit.zone===pending?d*VIEW_ACTIVE:unit.zone===next?d+VIEW_BONUS:keepViews===unit.zone?d:Infinity):unit.zone===active?d+VIEW_OWN_CELL:d;
+/* What to draw. The camera zone's views go on top, fading in; its own cells are drawn only until all its planned views are
+   fully in. Another zone's views stay drawn (in distance order, as the cells) until its planned cells are all loaded, then
+   fade out, so leaving a zone never opens a hole while its cells come back; they also stay until the camera zone's views are all
+   fully in (else the new zone's chunks still loading left a hole). Returns {top, under, targets: Map id->opacity}.
+   cam [x,y,z]: the camera zone's chunks are then drawn in split order when all of them carry a split path. */
+function viewLayers(order,units,active,plan,resident,cam=null){
+ const byId=new Map(units.map(u=>[u.id,u])),planned=id=>plan.has(id);
+ const ready=new Map();   // zone -> are its planned views (for the active zone) / planned cells (others) all in?
+ for(const u of units){if(!planned(u.id))continue;const want=u.zone===active?u.view:!u.view;if(!want)continue;
+  const r=resident.get(u.id),ok=!!r&&(!u.view||r.opacity>=1);ready.set(u.zone,(ready.get(u.zone)??true)&&ok);}
+ const top=[],under=[],targets=new Map();
+ for(const id of order){const u=byId.get(id);if(!u)continue;
+  if(u.view){const t=u.zone===active||ready.get(u.zone)===false||ready.get(active)!==true?1:0;   // a previous zone's views also stay until the camera zone's views are fully in (3 Dec 2026: at a stair switch they faded out first and left a hole)
+   targets.set(id,t);(u.zone===active?top:under).push(id);}
+  else if(u.zone!==active||ready.get(active)!==true)under.push(id);}
+ if(cam&&top.length>1&&top.every(id=>byId.get(id).split))return {top:splitOrder(top.map(id=>byId.get(id)),cam[0],cam[1],cam[2]),under,targets};
+ return {top,under,targets};
+}
+const fadeToward=(o,target,dt,seconds=VIEW_FADE)=>o<target?Math.min(target,o+dt/seconds):Math.max(target,o-dt/seconds);
+/* Far-to-near drawing order (cells are partitions of space by nearest station seen from the camera). */
+const cellDrawOrder=(cells,x,y,z,occ=null)=>cells.map(c=>({c,d:cellOrderDistance(c,x,y,z,occ)})).sort((a,b)=>b.d-a.d).map(o=>o.c.id);
+/* Work for the scheduler. load: the nearest cell whose planned level is more detailed than what is loaded (or that is
+   not loaded), as {id,level}, or null. release: loaded cells no longer planned at all (out of range). shrink: loaded
+   cells planned at a lighter level; they are released only when a load needs the room, then reloaded lighter.
+   Both lists are farthest first. */
+function nextCellWork(cells,plan,resident,x,y,z,skip=null,dist=cellDistance){   /* skip: ids not to load now (a recent failure) */
+ const near=cells.map(c=>({c,d:dist(c,x,y,z)})).sort((a,b)=>a.d-b.d);let load=null;const release=[],shrink=[];
+ for(const {c} of near){const want=plan.get(c.id),have=resident.get(c.id);
+  if(want===undefined){if(have!==undefined)release.push(c.id);continue;}
+  if(have===undefined||want<have){if(!load&&!(skip&&skip.has(c.id)))load={id:c.id,level:want};}
+  else if(want>have)shrink.push(c.id);}
+ return {load,release:release.reverse(),shrink:shrink.reverse()};
+}
+/* END CELL LOGIC */
 try{
  const params=new URLSearchParams(location.search),captureParam=params.get('capture');
  if(captureParam&&!/^\d{4}-\d{2}-\d{2}$/.test(captureParam))throw Error('capture must be a YYYY-MM-DD date');
@@ -84,25 +228,40 @@ try{
   if(url.origin!==location.origin)throw Error('Use a same-origin zones index');
   let json=null;try{const r=await fetch(url);if(r.ok)json=await r.json();}catch(e){if(explicit)throw Error('Zones index unavailable');}
   if(!json){if(explicit)throw Error('Zones index not found');return null;}
+  if(json.layout==='cells')return {cellIndex:normalizeCellIndex(json,url.href)};   /* opt-in by index content: zone indexes have no layout */
   return normalizeZoneIndex(json,url.href);
  }
- const zoneIndex=await loadZoneIndex();
- let manifestURL,first;
- if(zoneIndex){zoneEntries=zoneIndex.zones;currentZoneId=zoneIndex.defaultZone;manifestURL=new URL(zoneEntries.find(z=>z.id===currentZoneId).manifestURL);document.body.dataset.zones='on';document.getElementById('experiment').textContent='EXPERIMENT · '+(zoneIndex.capture||'zoned')+' capture';if(zoneIndex.scope){const st=document.getElementById('status');st.append(document.createElement('br'),zoneIndex.scope);}}
+ const loadedIndex=await loadZoneIndex(),cellIndex=loadedIndex?.cellIndex||null,zoneIndex=cellIndex?null:loadedIndex;
+ let manifestURL,first,assetURL=null;
+ if(cellIndex){
+  if(!validPose(cellIndex.camera))throw Error('Cells index needs a valid initial camera pose');
+  manifest={frame:'scan-y-up-metres',status:'experimental-trained',camera:cellIndex.camera,maxDistance:cellIndex.maxDistance,capture:cellIndex.capture,provenance:null};
+  document.body.dataset.zones='on';document.getElementById('experiment').textContent='EXPERIMENT · '+(cellIndex.capture||'cells')+' capture · cells';
+  if(cellIndex.scope){const st=document.getElementById('status');st.append(document.createElement('br'),cellIndex.scope);}
+ }
+ else if(zoneIndex){zoneEntries=zoneIndex.zones;zoneHysteresis=zoneIndex.hysteresis;currentZoneId=zoneIndex.defaultZone;manifestURL=new URL(zoneEntries.find(z=>z.id===currentZoneId).manifestURL);document.body.dataset.zones='on';document.getElementById('experiment').textContent='EXPERIMENT · '+(zoneIndex.capture||'zoned')+' capture';if(zoneIndex.scope){const st=document.getElementById('status');st.append(document.createElement('br'),zoneIndex.scope);}}
  else {let rel=params.get('manifest')||'scan-assets/gaussian/2026-05-06/viewer.json';if(!params.get('manifest')&&captureParam)rel=`scan-assets/gaussian/${captureParam}/viewer.json`;manifestURL=new URL(rel,location.href);}
- first=await readManifest(manifestURL);manifest=first.manifest;selectedFile=first.file;const assetURL=first.assetURL;
- if(!zoneIndex&&typeof manifest.capture==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(manifest.capture))document.getElementById('experiment').textContent='EXPERIMENT · '+manifest.capture+' capture';
+ if(!cellIndex){first=await readManifest(manifestURL);manifest=first.manifest;selectedFile=first.file;assetURL=first.assetURL;}
+ /* capture keys may carry a suffix after the date (2026-10-18-upper, 2026-11-29-x5-hall): without it the label kept the May 6 default */
+ if(!zoneIndex&&!cellIndex&&typeof manifest.capture==='string'&&/^\d{4}-\d{2}-\d{2}(-[A-Za-z0-9-]{1,40})?$/.test(manifest.capture))document.getElementById('experiment').textContent='EXPERIMENT · '+manifest.capture+' capture';
  const [THREE,GS]=await Promise.all([import('three'),import('@mkkellogg/gaussian-splats-3d')]);
  camera=new THREE.PerspectiveCamera(65,innerWidth/innerHeight,.03,Math.max(30,Math.min(2000,Number(manifest.maxDistance)||500)));
  renderer=new THREE.WebGLRenderer({antialias:false,powerPreference:mobile?'default':'high-performance'});renderer.setPixelRatio(Math.min(devicePixelRatio,mobile?1:1.5));renderer.setSize(innerWidth,innerHeight);renderer.setClearColor(0x101923,1);document.body.appendChild(renderer.domElement);
  function angles(){const e=new THREE.Euler().setFromQuaternion(camera.quaternion,'YXZ');yaw=e.y;pitch=e.x;}
- function applyPose(p){camera.position.fromArray(p.position);camera.quaternion.fromArray(p.quaternion).normalize();camera.fov=p.fov;camera.zoom=p.zoom||1;camera.updateProjectionMatrix();camera.updateMatrixWorld();angles();viewer?.forceRenderNextFrame();}
+ function applyPose(p){camera.position.fromArray(p.position);camera.quaternion.fromArray(p.quaternion).normalize();camera.fov=p.fov;camera.zoom=p.zoom||1;camera.updateProjectionMatrix();camera.updateMatrixWorld();angles();redraw();}
  initialPose=manifest.camera;applyPose(initialPose);
+ /* Optional layer drawn over the cells in the same frame, cells mode only: ?overlay=<same-origin .mjs>. Its default export
+    gets {THREE,renderer,camera,...} once and returns {draw()}, called right after the cells are drawn (same camera, same
+    frame). Without the parameter nothing here runs. */
+ let cellOverlay=null;const overlayParam=cellIndex?params.get('overlay'):null;
+ if(overlayParam){const u=new URL(overlayParam,location.href);if(u.origin!==location.origin||!/\.mjs$/i.test(u.pathname))throw Error('Use a same-origin .mjs overlay module');
+  import(u.href).then(m=>m.default({THREE,renderer,camera,params,redraw,indexURL:new URL(params.get('zones'),location.href).href,setPose:p=>{if(!validPose(p))return false;held.clear();applyPose(p);return true;}})).then(h=>{cellOverlay=h;redraw();}).catch(e=>console.warn('overlay module unavailable',e));}
  // External camera stays in the original scan Y-up metre frame. No scene transforms or BIM geometry.
  // No SharedArrayBuffer/COOP dependency, so the same file works on static GitHub Pages.
  // 0.4.7 Instant reveal still advances a hidden 0.003/frame fade; finish it in one update to allow idle rendering to stop.
- const makeViewer=()=>new GS.Viewer({camera,renderer,selfDrivenMode:false,useBuiltInControls:false,sharedMemoryForWorkers:false,gpuAcceleratedSort:false,integerBasedSort:false,halfPrecisionCovariancesOnGPU:true,sphericalHarmonicsDegree:mobile?0:2,inMemoryCompressionLevel:1,freeIntermediateSplatData:true,dynamicScene:false,sceneRevealMode:GS.SceneRevealMode.Instant,sceneFadeInRateMultiplier:1/.003,renderMode:GS.RenderMode.OnChange});
- viewer=makeViewer();
+ const shParam=parseInt(params.get('sh')??'',10),shDegree=[0,1,2].includes(shParam)?shParam:2; // ?sh=0|1 is a diagnostic: view-dependent colour off or reduced
+ const makeViewer=(sh=2,effects=false)=>new GS.Viewer({camera,renderer,enableOptionalEffects:effects,selfDrivenMode:false,useBuiltInControls:false,sharedMemoryForWorkers:false,gpuAcceleratedSort:false,integerBasedSort:false,halfPrecisionCovariancesOnGPU:true,sphericalHarmonicsDegree:mobile?0:Math.min(shDegree,sh),inMemoryCompressionLevel:1,freeIntermediateSplatData:true,dynamicScene:false,sceneRevealMode:GS.SceneRevealMode.Instant,sceneFadeInRateMultiplier:1/.003,renderMode:GS.RenderMode.OnChange});
+ if(!cellIndex)viewer=makeViewer();   /* cells mode keeps one viewer per resident cell instead (below) */
  function claim(){if(state!=='ready')return;if(parent===window){pendingClaim=false;driver='scan';return;}if(!pendingClaim){pendingClaim=true;send({type:'grimes-claim-camera',pose:pose()});}}
  function publish(){if(state==='ready'&&!pendingClaim&&(!linked||driver==='scan'))send({type:'grimes-camera-pose',epoch,pose:pose()});}
  renderer.domElement.onpointerdown=e=>{if(state!=='ready'||e.button!==0)return;drag={id:e.pointerId,x:e.clientX,y:e.clientY};renderer.domElement.setPointerCapture(e.pointerId);claim();};
@@ -111,7 +270,7 @@ try{
  /* normalised mouse position for scan-compare's overlay LENS */
  renderer.domElement.addEventListener('pointermove',e=>{if(e.pointerType==='mouse')send({type:'grimes-pointer',x:e.clientX/innerWidth,y:e.clientY/innerHeight});});
  renderer.domElement.addEventListener('pointerleave',e=>{if(e.pointerType==='mouse')send({type:'grimes-pointer',x:null,y:null});});
- renderer.domElement.addEventListener('wheel',e=>{if(state!=='ready')return;e.preventDefault();claim();camera.fov=Math.max(35,Math.min(95,camera.fov+e.deltaY*.025));camera.updateProjectionMatrix();viewer?.forceRenderNextFrame();publish();},{passive:false});
+ renderer.domElement.addEventListener('wheel',e=>{if(state!=='ready')return;e.preventDefault();claim();camera.fov=Math.max(35,Math.min(95,camera.fov+e.deltaY*.025));camera.updateProjectionMatrix();redraw();publish();},{passive:false});
  const keys={KeyW:'forward',ArrowUp:'forward',KeyS:'back',ArrowDown:'back',KeyA:'left',ArrowLeft:'left',KeyD:'right',ArrowRight:'right',KeyQ:'down',KeyE:'up',ShiftLeft:'fast',ShiftRight:'fast'};
  window.addEventListener('keydown',e=>{if(state!=='ready'||['INPUT','SELECT','TEXTAREA'].includes(e.target.tagName)||!keys[e.code])return;e.preventDefault();if(!held.size)claim();held.add(keys[e.code]);});
  window.addEventListener('keyup',e=>held.delete(keys[e.code]));window.addEventListener('blur',()=>{held.clear();drag=null;});document.addEventListener('visibilitychange',()=>{if(document.hidden)held.clear();});
@@ -122,16 +281,134 @@ try{
   if(d?.type==='grimes-linked-pose'&&d.epoch===epoch&&linked&&driver!=='scan'&&!pendingClaim&&validPose(d.pose)){applyPose(d.pose);}
   if(d?.type==='grimes-start-pose'&&state==='ready'&&validPose(d.pose)){held.clear();applyPose(d.pose);if(!pendingClaim)claim();}
  });
- window.addEventListener('resize',()=>{if(!innerWidth||!innerHeight)return;camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);viewer?.forceRenderNextFrame();});
+ window.addEventListener('resize',()=>{if(!innerWidth||!innerHeight)return;camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);redraw();});
  renderer.domElement.addEventListener('webglcontextlost',e=>{e.preventDefault();fail(Error('Graphics context lost · reload or use a smaller export'));});
- async function loadScene(v,url){await v.addSplatScene(url,{showLoadingUI:false,progressiveLoad:false,splatAlphaRemovalThreshold:1});const n=v.splatMesh.getSplatCount();if(!n)throw Error('Gaussian PLY contains no visible splats');return n;}
+ async function loadScene(v,url,progressive=false){await v.addSplatScene(url,{showLoadingUI:false,progressiveLoad:progressive,splatAlphaRemovalThreshold:1});
+  while(progressive&&v.isLoadingOrUnloading())await new Promise(r=>setTimeout(r,40));   /* progressive: the promise settles at the first section */
+ const n=v.splatMesh.getSplatCount();if(!n)throw Error('Gaussian PLY contains no visible splats');return n;}
  const zoneLabel=document.getElementById('zoneLabel'),readyText=()=>`${count.toLocaleString()} trained splats${mobile&&manifest.mobileFile?' · Reduced mobile export':''}`;
  const showZone=suffix=>{const z=zoneEntries&&zoneEntries.find(e=>e.id===currentZoneId);zoneLabel.textContent=z?`Zone: ${z.name}${suffix||''}`:'';};
- count=await loadScene(viewer,assetURL.href);loadedZones=zoneEntries?1:0;
- state='ready';document.body.dataset.state=state;if(mobile){const ex=document.getElementById('experiment');ex.title=ex.textContent;ex.textContent=ex.textContent.replace(/^EXPERIMENT/,'EXP').replace(/ capture$/,'');setTimeout(()=>label.classList.add('quiet'),4000);}document.body.dataset.ready='true';label.textContent=readyText();showZone();document.getElementById('reset').disabled=false;
+ /* CELLS MODE runtime. One GaussianSplats3D viewer per resident cell: adding or dropping a cell builds or frees only that
+    cell (the library rebuilds every scene of a viewer when one is added, which is what froze the zone swaps). At most one
+    cell loads at a time with a gap between loads, nearest needed cell first, so each main-thread build is short and the
+    cells around the camera are in place before it gets there. Every frame the resident cells are drawn far to near. */
+ const CELL_PROGRESSIVE=params.get('cellload')==='progressive';   /* the library's progressive build cuts each main-thread task but took about a second per 256 kB section here, so a cell needed tens of seconds: cells are kept small (150k) and built whole instead */
+ const budgetParam=Number(params.get('cellbudget'));   /* ?cellbudget=2.5 (million splats, 0.3-6) to trade detail for frame rate */
+ const CELL_BUDGET=budgetParam>=.3&&budgetParam<=6?Math.round(budgetParam*1e6):mobile?1000000:3000000,CELL_TOP=mobile?1:0,CELL_GAP=100,CELL_STILL=400,CELL_WAIT=3000,CELL_URGENT=9,CELL_MAX=mobile?16:90;/* weighted m: closer missing or upgrading cells load even while moving *//* splats resident; best level (phones: no full detail); ms between loads */
+ let cellLoading=null,cellLastLoad=0,cellNear=null,cellLabelKey='',cellMoved=0,cellPose='',cellOrder=[],cellOrderKey='',cellOcc=null;const cellFailed=new Map(),cellTiming={update:0,render:0},cellHidden=new Set();
+ if(cellIndex)window.splatCellViewer=id=>residentCells.get(id)?.viewer||null;   /* diagnosis */
+ if(cellIndex)window.splatHideCells=ids=>{cellHidden.clear();for(const id of ids||[])cellHidden.add(id);cellDirty=true;return [...cellHidden];};   /* diagnosis: draw without these cells *//* main-thread ms per frame, moving averages */
+ const CELL_VIEWS=!mobile&&params.get('views')!=='0';   /* phones: cells only (1 M budget); ?views=0 compares without views */
+ const units=cellIndex?[...cellIndex.cells,...(CELL_VIEWS?cellIndex.views:[])]:[];
+ const cellById=cellIndex?new Map(units.map(c=>[c.id,c])):null,cellFloors=cellIndex?zoneFloors(cellIndex.cells):null;
+ let activeZone=null,nextZone=null,prevZone=null,pendingZone=null,soonZone=null,pendingSince=0,pendingPlanned=false,viewSwitches=0,lastDraw=performance.now(),lastPlan=new Map();
+ if(cellIndex)residentCells=new Map();
+ const cellLevels=()=>new Map([...residentCells].map(([id,r])=>[id,r.level]));
+ const cellTotal=()=>{let n=0;for(const r of residentCells.values())n+=r.count;return n;};
+ function setViewOpacity(r){const sc=r.viewer.splatMesh?.scenes?.[0];if(sc)sc.opacity=r.opacity;}   /* applied by the library's next update() (optional effects) */
+ function releaseCell(id){const r=residentCells.get(id);if(!r)return;residentCells.delete(id);r.viewer.dispose().catch(()=>{});cellDirty=true;}
+ async function loadCell(id,level){
+  const unit=cellById.get(id),lv=unit.levels[level];const v=makeViewer(lv.sh,!!unit.view);cellLoading={id,level,started:performance.now(),viewer:v};
+  /* A progressive build waits for a sort after each section, and the library sorts only when the camera moves: keep
+     sorting the loading viewer meanwhile, or a still camera stalls the load (it is not drawn until it is complete). */
+  const pump=setInterval(()=>{if(v.initialized&&!v.sortRunning&&v.runAfterNextSort?.length&&!v.isDisposingOrDisposed())v.runSplatSort(true,true);},20);
+  try{const n=await loadScene(v,lv.url,CELL_PROGRESSIVE);
+   /* compile its shader off the main thread (parallel shader compile) before the first draw: a new program variant (the
+      first view viewer, with per-scene opacity) otherwise compiled on the frame it first appeared (measured 849 ms) */
+   if(renderer.compileAsync&&v.splatMesh?.material)await renderer.compileAsync(v.splatMesh,camera).catch(()=>{});
+   /* upload its textures now, one cell at a time: views loaded ahead stay invisible, and their uploads (about 0.1 s per
+      cell) otherwise all landed on the frame their zone became the camera's (measured 0.9-1.2 s) */
+   for(const t of Object.values(v.splatMesh?.splatDataTextures||{}))for(const tex of [t?.texture,...(t?.textures||[])])if(tex?.isTexture)renderer.initTexture(tex);
+   if(state==='error'){v.dispose().catch(()=>{});return;}
+   const old=residentCells.get(id);residentCells.set(id,{level,viewer:v,count:n,opacity:unit.view?(old?old.opacity:0):1});   /* a new view chunk fades in */
+   if(unit.view)setViewOpacity(residentCells.get(id));old?.viewer.dispose().catch(()=>{});loadedZones++;cellDirty=true;}
+  catch(e){v.dispose().catch(()=>{});cellFailed.set(id,performance.now()+15000);if(state!=='ready')throw e;}
+  finally{clearInterval(pump);cellLoading=null;cellLastLoad=performance.now();}
+ }
+ function cellTick(now){
+  const p=camera.position,levels=cellLevels();
+  if(CELL_VIEWS&&cellIndex.views.length){const z=cameraZone(cellIndex.cells,p.x,p.y,p.z,cellOcc,activeZone,VIEW_HYSTERESIS,cellFloors);
+   if(activeZone===null){activeZone=z;viewSwitches++;cellDirty=true;}
+   else if(z===activeZone)pendingZone=null;
+   else{if(pendingZone!==z){pendingZone=z;pendingSince=now;pendingPlanned=false;}
+    if((pendingPlanned&&zoneViewsIn(units,z,lastPlan,residentCells))||now-pendingSince>VIEW_PENDING_MS){prevZone=activeZone;activeZone=z;pendingZone=null;viewSwitches++;cellDirty=true;}}
+   nextZone=approachZone(cellIndex.cells,p.x,p.y,p.z,cellOcc,activeZone,VIEW_PRELOAD,cellFloors);
+   const zd=nextZone!==null?zoneDistances(cellIndex.cells,p.x,p.y,p.z,cellOcc,cellFloors):null;soonZone=pendingZone??(zd&&zd.get(nextZone)<=zd.get(activeZone)+VIEW_SOON&&Math.abs(cellFloors.get(nextZone)-cellFloors.get(activeZone))>VIEW_SOON_FLOOR?nextZone:null);}
+  /* the previous zone's views stay planned until its cells are back (see viewLayers) */
+  const prevCellsIn=prevZone===null||units.every(u=>u.view||u.zone!==prevZone||!lastPlan.has(u.id)||residentCells.has(u.id));
+  const activeViewsIn=units.every(u=>!u.view||u.zone!==activeZone||!lastPlan.has(u.id)||residentCells.get(u.id)?.opacity>=1);if(prevCellsIn&&activeViewsIn)prevZone=null;
+  const dist=(c,x,y,z)=>viewPlanDistance(c,cellOrderDistance(c,x,y,z,cellOcc,1),activeZone,nextZone,prevZone,soonZone),plan=planCells(units,p.x,p.y,p.z,CELL_BUDGET,CELL_TOP,levels,CELL_RANGES,dist,CELL_MAX);lastPlan=plan;if(pendingZone!==null)pendingPlanned=true;
+  const skip=new Set([...cellFailed].filter(([,until])=>until>now).map(([id])=>id));
+  const work=nextCellWork(units,plan,levels,p.x,p.y,p.z,skip,dist);
+  for(const id of work.release)releaseCell(id);
+  if(!work.load||cellLoading||now-cellLastLoad<CELL_GAP)return;
+  /* A cell build blocks the main thread briefly. Cells needed soon load at once; the others
+     (CELL_URGENT) wait until the camera has been still for CELL_STILL ms, or CELL_WAIT ms have passed, so walking stays smooth. */
+  const loadUnit=cellById.get(work.load.id),urgent=cellOrderDistance(loadUnit,p.x,p.y,p.z,cellOcc,1)<=CELL_URGENT||(loadUnit.view&&(loadUnit.zone===soonZone||(loadUnit.zone===activeZone&&prevZone!==null)));   // plain distance: the camera zone's priority must not make all its chunks urgent; so are the views of a pending zone change and, right after one, the camera zone's missing views
+  if(!urgent&&now-cellMoved<CELL_STILL&&now-cellLastLoad<CELL_WAIT)return;
+  const need=cellById.get(work.load.id).levels[work.load.level].count;
+  for(const id of work.shrink){if(cellTotal()+need<=CELL_BUDGET)break;releaseCell(id);}   // lighter-planned cells give room first, farthest first
+  const own=residentCells.get(work.load.id)?.count||0;   // the level being replaced stays drawn until the new one is ready
+  if(cellTotal()+need>CELL_BUDGET&&(mobile||cellTotal()-own+need>CELL_BUDGET))releaseCell(work.load.id);   // phones never hold both levels
+  if(cellTotal()+need>CELL_BUDGET)return;
+  loadCell(work.load.id,work.load.level);
+ }
+ function cellLabel(){
+  const p=camera.position;let best=null,bestD=Infinity;for(const c of cellIndex.cells){const d=cellDistance(c,p.x,p.y,p.z);if(d<bestD){best=c;bestD=d;}}
+  if(cellNear&&cellNear!==best){const d=cellDistance(cellNear,p.x,p.y,p.z);if(d<=bestD+.5){best=cellNear;bestD=d;}}   // the label does not flap on a border
+  cellNear=best;currentZoneId=best?.zone||null;count=cellTotal();
+  const key=`${best?.name}|${bestD>ZONE_OUTSIDE}|${residentCells.size}|${count}|${!!cellLoading}`;if(key===cellLabelKey)return;cellLabelKey=key;
+  zoneLabel.textContent=best?`Zone: ${best.name}${bestD>ZONE_OUTSIDE?' · outside the trained area (no photos were taken here)':''}`:'';
+  label.textContent=`${count.toLocaleString()} trained splats · ${residentCells.size} of ${cellIndex.cells.length} cells${cellLoading?' · loading…':''}`;
+ }
+ if(cellIndex)cellInspection=()=>({views:CELL_VIEWS?{active:activeZone,pending:pendingZone,soon:soonZone,next:nextZone,switches:viewSwitches,resident:[...residentCells].filter(([id])=>cellById.get(id).view).map(([id,r])=>id+':'+r.opacity.toFixed(2)).length,visible:[...residentCells].filter(([id,r])=>cellById.get(id).view&&r.opacity>.01).length}:null,mode:'cells',id:currentZoneId,cell:cellNear?.id||null,count:cellIndex.cells.length,loaded:loadedZones,resident:residentCells.size,
+  loading:cellLoading?cellLoading.id+':'+cellById.get(cellLoading.id).levels[cellLoading.level].name:null,loadingSplats:cellLoading?cellLoading.viewer.splatMesh?.getSplatCount?.()??0:null,loadingMs:cellLoading?Math.round(performance.now()-cellLoading.started):null,walls:!!cellOcc,order:cellOrder.slice(-3),loadingBusy:cellLoading?{sort:!!cellLoading.viewer.sortRunning,waiting:cellLoading.viewer.runAfterNextSort?.length??null,init:!!cellLoading.viewer.initialized}:null,budget:CELL_BUDGET,updateMs:+cellTiming.update.toFixed(2),renderMs:+cellTiming.render.toFixed(2),
+  levels:Object.fromEntries([...residentCells].map(([id,r])=>[id,cellById.get(id).levels[r.level].name]))});
+ function drawCells(){   /* every resident cell sorts itself; if any needs a new frame, all are drawn far to near */
+  {const c=camera.position,q=camera.quaternion,k=`${c.x.toFixed(2)},${c.y.toFixed(2)},${c.z.toFixed(2)},${q.x.toFixed(3)},${q.y.toFixed(3)},${q.z.toFixed(3)}`;if(k!==cellPose){cellPose=k;cellMoved=performance.now();}}
+  const t0=performance.now(),p=camera.position,key=cellPose+'|'+residentCells.size+'|'+loadedZones;
+  if(key!==cellOrderKey){cellOrderKey=key;cellOrder=cellDrawOrder(units.filter(c=>residentCells.has(c.id)),p.x,p.y,p.z,cellOcc);}
+  /* With camera-zone views the camera's zone is drawn last, over everything else, as zones mode shows it alone: the other
+     zones only fill what its model lacks, and their haze near the camera cannot cover it. */
+  const resident=cellOrder.filter(id=>residentCells.has(id)),layers=activeZone?viewLayers(resident,units,activeZone,lastPlan,residentCells,[p.x,p.y,p.z]):null;
+  const order=layers?[...layers.under,...layers.top]:resident;let draw=cellDirty;
+  const dt=Math.min(.1,(t0-lastDraw)/1000);lastDraw=t0;
+  for(const id of order){const r=residentCells.get(id);if(r.opacity===undefined||!cellById.get(id).view)continue;   // cross-fade of the camera zone's views
+   const target=layers?.targets.get(id)??0;if(r.opacity!==target){r.opacity=fadeToward(r.opacity,target,dt);setViewOpacity(r);draw=true;}}
+  for(const id of order){const v=residentCells.get(id).viewer;v.update();if(v.shouldRender())draw=true;v.renderNextFrame=false;}
+  const t1=performance.now();cellTiming.update=cellTiming.update*.95+(t1-t0)*.05;
+  if(!draw)return;renderer.clear();
+  for(const id of order){const r=residentCells.get(id);if(!cellHidden.has(id)&&!(r.opacity<=.01))r.viewer.render();}cellOverlay?.draw();cellDirty=false;cellTiming.render=cellTiming.render*.95+(performance.now()-t1)*.05;
+ }
+ if(cellIndex?.occupancy){const o=cellIndex.occupancy;   /* optional: without it the order is by plain station distance */
+  try{const r=await fetch(o.url);if(r.ok){const bits=new Uint8Array(await r.arrayBuffer());if(bits.length*8>=o.shape[0]*o.shape[1]*o.shape[2])cellOcc={...o,bits};}}catch{}}
+ if(cellIndex){renderer.autoClear=false;   /* the cells are composed into one frame */
+  const p=camera.position,levels=new Map(),dist=(c,x,y,z)=>cellOrderDistance(c,x,y,z,cellOcc,1),plan=planCells(cellIndex.cells,p.x,p.y,p.z,CELL_BUDGET,CELL_TOP,levels,CELL_RANGES,dist),first=nextCellWork(cellIndex.cells,plan,levels,p.x,p.y,p.z,null,dist).load;   /* views follow once the camera zone is known */
+  await loadCell(first.id,first.level);if(!residentCells.size)throw Error('Gaussian cell unavailable');cellLabel();
+ }
+ else{count=await loadScene(viewer,assetURL.href);loadedZones=zoneEntries?1:0;}
+ state='ready';document.body.dataset.state=state;if(mobile){const ex=document.getElementById('experiment');ex.title=ex.textContent;ex.textContent=ex.textContent.replace(/^EXPERIMENT/,'EXP').replace(/ capture$/,'');setTimeout(()=>label.classList.add('quiet'),4000);}document.body.dataset.ready='true';if(cellIndex){cellLabelKey='';cellLabel();}else{label.textContent=readyText();showZone();}document.getElementById('reset').disabled=false;
+ /* Desktop keeps one more zone resident (the standby): the nearest other zone is loaded in the background before the camera
+    reaches it, and the zone just left stays loaded, so crossing a boundary swaps at once instead of showing the old zone
+    from outside while the next one downloads. A short dip of the canvas hides the swap. Phones never hold two zones. */
+ const dip=async on=>{const c=renderer.domElement;c.style.transition='opacity .13s linear';c.style.opacity=on?'0':'1';if(on)await new Promise(r=>setTimeout(r,140));};
+ const park=()=>{const old=standby;standby=viewer?{id:currentZoneId,viewer,manifest,file:selectedFile,count}:null;old?.viewer.dispose().catch(()=>{});};
+ async function preloadZone(id){
+  const entry=zoneEntries.find(z=>z.id===id);if(mobile||!entry||switching||preloading||(standby&&standby.id===id))return;preloading=id;let next=null;
+  try{const info=await readManifest(new URL(entry.manifestURL));next=makeViewer();const n=await loadScene(next,info.assetURL.href);
+   if(state!=='ready'||switching||currentZoneId===id){next.dispose().catch(()=>{});return;}
+   const old=standby;standby={id,viewer:next,manifest:info.manifest,file:info.file,count:n};next=null;loadedZones++;old?.viewer.dispose().catch(()=>{});}
+  catch(e){if(next)next.dispose().catch(()=>{});failedZone={id,until:performance.now()+15000};}
+  finally{preloading=null;}
+ }
  /* Swap zones when the camera crosses a core boundary: load the new zone first (no blank frame), then dispose the old viewer. */
  async function switchZone(id){
-  const entry=zoneEntries.find(z=>z.id===id);if(!entry||switching)return;switching=true;const token=++zoneEpoch;showZone(' · loading '+entry.name+'…');let next=null,released=false;
+  const entry=zoneEntries.find(z=>z.id===id);if(!entry||switching)return;switching=true;const token=++zoneEpoch;let next=null,released=false;
+  if(standby&&standby.id===id){   // already loaded: swap now
+   try{await dip(true);const s=standby;standby=null;park();viewer=s.viewer;manifest=s.manifest;selectedFile=s.file;count=s.count;currentZoneId=id;viewer.forceRenderNextFrame();label.textContent=readyText();showZone();dip(false);}
+   finally{switching=false;}
+   return;}
+  showZone(' · loading '+entry.name+'…');
   try{
    const info=await readManifest(new URL(entry.manifestURL));
    /* Phones: release the current zone before decoding the next, so two splat scenes are never resident together.
@@ -139,8 +416,8 @@ try{
    if(mobile){const old=viewer;viewer=null;released=true;await old.dispose().catch(()=>{});renderer.clear();}
    next=makeViewer();const n=await loadScene(next,info.assetURL.href);
    if(token!==zoneEpoch||state!=='ready'){next.dispose().catch(()=>{});next=null;return;}
-   const old=viewer;viewer=next;next=null;manifest=info.manifest;selectedFile=info.file;count=n;currentZoneId=id;loadedZones++;viewer.forceRenderNextFrame();label.textContent=readyText();showZone();
-   old?.dispose().catch(()=>{});   // already released on a phone
+   if(mobile){viewer=next;next=null;manifest=info.manifest;selectedFile=info.file;count=n;currentZoneId=id;loadedZones++;viewer.forceRenderNextFrame();label.textContent=readyText();showZone();}   // the old zone was released above
+   else{await dip(true);park();viewer=next;next=null;manifest=info.manifest;selectedFile=info.file;count=n;currentZoneId=id;loadedZones++;viewer.forceRenderNextFrame();label.textContent=readyText();showZone();dip(false);}
   }catch(e){if(next)next.dispose().catch(()=>{});failedZone={id,until:performance.now()+15000};
    if(released&&!viewer&&state==='ready'){const cur=zoneEntries.find(z=>z.id===currentZoneId);showZone(' · '+id+' unavailable, reloading this zone…');
     try{const info=await readManifest(new URL(cur.manifestURL));const back=makeViewer();count=await loadScene(back,info.assetURL.href);viewer=back;viewer.forceRenderNextFrame();label.textContent=readyText();showZone(' · '+id+' unavailable, kept this zone');}
@@ -150,12 +427,16 @@ try{
  }
  // Loading can outlast a parent role handshake: announce only once the asset is usable.
  send({type:'grimes-camera-ready'});claim();
- const forward=new THREE.Vector3(),right=new THREE.Vector3(),move=new THREE.Vector3(),up=new THREE.Vector3(0,1,0);let previous=performance.now(),lastZoneCheck=0;
+ const forward=new THREE.Vector3(),right=new THREE.Vector3(),move=new THREE.Vector3(),up=new THREE.Vector3(0,1,0);let previous=performance.now(),lastZoneCheck=0,outside=false;
  renderer.setAnimationLoop(t=>{const dt=Math.min(.05,Math.max(0,(t-previous)/1000));previous=t;if(document.hidden)return;
   if(held.size&&(!linked||driver==='scan')&&!pendingClaim){forward.set(-Math.sin(yaw),0,-Math.cos(yaw));right.crossVectors(forward,up);move.set(0,0,0);if(held.has('forward'))move.add(forward);if(held.has('back'))move.sub(forward);if(held.has('right'))move.add(right);if(held.has('left'))move.sub(right);if(held.has('up'))move.y++;if(held.has('down'))move.y--;if(move.lengthSq()){camera.position.addScaledVector(move.normalize(),dt*(held.has('fast')?4:1.4));publish();}}
-  if(zoneEntries&&!switching&&t-lastZoneCheck>250){lastZoneCheck=t;const id=selectZone(zoneEntries,camera.position.x,camera.position.z,currentZoneId);if(id&&id!==currentZoneId&&!(failedZone&&failedZone.id===id&&t<failedZone.until))switchZone(id);}
-  camera.updateMatrixWorld();viewer?.selfDrivenUpdate();   // null on a phone while the next zone loads
+  if(zoneEntries&&!switching&&t-lastZoneCheck>250){lastZoneCheck=t;const cx=camera.position.x,cy=camera.position.y,cz=camera.position.z,id=selectZone(zoneEntries,cx,cz,currentZoneId,cy,zoneHysteresis),blocked=i=>failedZone&&failedZone.id===i&&t<failedZone.until;
+   const shown=zoneEntries.find(zn=>zn.id===currentZoneId),far=!!shown&&zoneCoreDistance(shown,cx,cz,cy)>ZONE_OUTSIDE;if(far!==outside){outside=far;showZone(far?' · outside the trained area (no photos were taken here, or this part is not trained yet)':'');}
+   if(id&&id!==currentZoneId&&!blocked(id)){if(preloading!==id)switchZone(id);}   // a zone already on its way in the background is swapped when it arrives
+   else if(!mobile&&!preloading){let near=null,nearD=ZONE_PRELOAD;for(const zn of zoneEntries){if(zn.id===currentZoneId||!zoneOnFloor(zn,cy))continue;const d=zoneCoreDistance(zn,cx,cz,cy);if(d<nearD){near=zn;nearD=d;}}if(near&&!(standby&&standby.id===near.id)&&!blocked(near.id))preloadZone(near.id);}}
+  if(cellIndex&&t-lastZoneCheck>100){lastZoneCheck=t;cellTick(performance.now());cellLabel();}
+  camera.updateMatrixWorld();if(cellIndex)drawCells();else viewer?.selfDrivenUpdate();   // viewer is null on a phone while the next zone loads
  });
- window.addEventListener('pagehide',()=>{renderer.setAnimationLoop(null);viewer?.dispose().catch(()=>{});renderer.dispose();},{once:true});
+ window.addEventListener('pagehide',()=>{renderer.setAnimationLoop(null);viewer?.dispose().catch(()=>{});standby?.viewer.dispose().catch(()=>{});if(residentCells)for(const r of residentCells.values())r.viewer.dispose().catch(()=>{});renderer.dispose();},{once:true});
 }catch(e){fail(e);}
 </script></body></html>

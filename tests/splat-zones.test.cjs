@@ -23,6 +23,14 @@ test('current zone is kept near a boundary (no flapping) but not once clearly ou
  assert.equal(selectZone(zones,14.9,5),'west');assert.equal(selectZone(zones,14.9,5,'east'),'east');assert.equal(selectZone(zones,14.9,5,'west'),'west');
  const near=selectZone(zones,10.6,1,'east');assert.equal(near,'west'); /* east is 10.4 m away, not kept */
  assert.equal(selectZone(zones,20.2,1,'west'),'east')});
+test('with a camera height, a zone on another floor with the same footprint is not picked',()=>{const {selectZone}=logic();
+ const fl=(id,y0,y1)=>({id,coreBounds:{min:[0,y0,0],max:[10,y1,10]},bounds:{min:[-3,y0,-3],max:[13,y1,13]},corePositions:[[5,5]]});
+ const z=[fl('l1',7.0,7.4),fl('l2',11.3,11.7),{id:'stair',coreBounds:{min:[10,7.2,0],max:[14,11.5,4]},bounds:{min:[8,7.0,-2],max:[16,11.7,6]},corePositions:[[12,2]]}];
+ assert.equal(selectZone(z,5,5,null,7.2),'l1');assert.equal(selectZone(z,5,5,null,11.5),'l2');
+ assert.equal(selectZone(z,5,5,'l1',11.5),'l2','a current zone on the wrong floor is dropped');
+ assert.equal(selectZone(z,12,2,null,9.4),'stair','between floors only the stair zone spans the height');
+ assert.equal(selectZone(z,5,5,null,30),'l1','no zone at this height: every zone is considered, as without y');
+ assert.equal(selectZone(z,5,5),'l1','without y the result is the XZ-only one')});
 test('invalid input keeps the current zone',()=>{const {selectZone}=logic();
  assert.equal(selectZone([],1,1,'x'),'x');assert.equal(selectZone(null,1,1),null);assert.equal(selectZone(zones,NaN,1,'east'),'east')});
 const entry=(id,extra={})=>({id,name:id.toUpperCase(),manifest:id+'/viewer.json',bounds:box(0,0,5,5),coreBounds:box(1,1,4,4),corePositions:[[2,2]],...extra});
@@ -47,3 +55,18 @@ test('zone index scope is passed through (bounded) and shown; the published Oct 
  const f=path.join(__dirname,'../scan-assets/gaussian/2026-10-18/zones/index.json');if(!fs.existsSync(f))return;
  const n=normalizeZoneIndex(JSON.parse(fs.readFileSync(f,'utf8')),'http://127.0.0.1:8790/scan-assets/gaussian/2026-10-18/zones/index.json');
  assert.equal(n.capture,'2026-10-18');assert.ok(n.zones.some(z=>z.id==='l1-a'));assert.equal(n.zones[0].manifestURL,'http://127.0.0.1:8790/scan-assets/gaussian/2026-10-18/zones/l1-a/viewer.json');assert.match(n.scope,/not surveyed/)});
+test('an index may narrow the swap hysteresis; missing or out-of-range values keep the default',()=>{const {selectZone,normalizeZoneIndex,ZONE_HYSTERESIS}=logic();
+ /* 10.6 m from west's nearest core station, 10.4 m from east's: kept with the default 1.5 m, swapped with 0.1 m */
+ assert.equal(selectZone(zones,14.9,5,'west'),'west');assert.equal(selectZone(zones,15.4,5,'west',undefined,.4),'east');assert.equal(selectZone(zones,14.9,5,'west',undefined,.4),'west');
+ const e=id=>({id,name:id,manifest:id+'/viewer.json',coreBounds:box(0,0,1,1),bounds:box(0,0,1,1)}),idx=h=>normalizeZoneIndex({schema:1,frame:'scan-y-up-metres',zones:[e('a')],hysteresisMetres:h},'http://h/i.json').hysteresis;
+ assert.equal(idx(.4),.4);for(const bad of [undefined,0,-1,99,'1',NaN])assert.equal(idx(bad),ZONE_HYSTERESIS)});
+test('core stations with a height tell stacked floors apart where their height ranges overlap',()=>{const {selectZone}=logic();
+ /* an atrium zone whose stairs reach up to the mezzanine, and the mezzanine zone above it: same footprint, overlapping heights */
+ const hb=(y0,y1)=>({min:[0,y0,0],max:[10,y1,10]}),z=[
+  {id:'atrium',name:'A',coreBounds:hb(6.4,10.4),bounds:hb(6.4,10.4),corePositions:[[5,5,7.3],[9,9,10.4]]},
+  {id:'mezz',name:'M',coreBounds:hb(11.4,12.4),bounds:hb(11.4,12.4),corePositions:[[1,1,11.7],[8,2,11.7]]}];
+ assert.equal(selectZone(z,5,5,null,11.7),'mezz','on the mezzanine, above an atrium station: 4.4 m of height outweighs 4 m in plan');
+ assert.equal(selectZone(z,5,5,null,7.3),'atrium');
+ assert.equal(selectZone(z,5,5,'atrium',11.7),'mezz','a current zone on the floor below is not kept');
+ const flat=z.map(q=>({...q,corePositions:q.corePositions.map(p=>p.slice(0,2))}));
+ assert.equal(selectZone(flat,5,5,null,11.7),'atrium','without heights the plan distance alone decides, as before')});

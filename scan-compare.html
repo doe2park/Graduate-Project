@@ -159,9 +159,14 @@ function captureSelection(search){
  instead of requesting an index that 404s. Localhost keeps the local zones. */
 const LOCAL_ONLY_GAUSSIAN=[];   /* 2026-11-05: Oct 18 zones A, C, D published (zone B stays local); nothing is localhost-only now */
 function captureForHost(c,host){if(!c.gaussian||!LOCAL_ONLY_GAUSSIAN.includes(c.date)||['localhost','127.0.0.1'].includes(host))return c;return {...c,gaussian:null,display:'photo',splatRefused:c.display==='splat'||c.splatRefused,gaussianLocalOnly:true};}
-function gaussianOptionLabel(c){if(!c.gaussian)return 'Gaussian · no Gaussian for this capture';return 'Gaussian · '+CAPTURE_SHORT[c.date]+(c.gaussian.kind==='zones'?' zones':'')+' (experimental)';}
+function gaussianOptionLabel(c){if(!c.gaussian)return 'Gaussian · no Gaussian for this capture';return 'Gaussian · '+CAPTURE_SHORT[c.date]+(c.local?' (local, experimental)':(c.gaussian.kind==='zones'&&!c.hosted?' zones':'')+' (experimental)');}
 /* zones/index.json -> trained zones and an honest note; throws on anything the splat viewer would refuse */
 function gaussianZoneSummary(index){
+ /* a cells index (layout "cells", scripts/gaussian_cells.py; scan-splat.html cells mode) holds ownership cells cut from the zone models */
+ if(index&&index.layout==='cells'){if(index.schema!==1||index.frame!=='scan-y-up-metres'||index.status!=='experimental-trained'||!Array.isArray(index.cells)||!index.cells.length)throw Error('unsupported cells index');
+  if(!index.cells.every(c=>c&&typeof c.id==='string'&&Array.isArray(c.levels)&&c.levels.length))throw Error('invalid cell entry');
+  const zones=[...new Set(index.cells.map(c=>typeof c.zone==='string'?c.zone:c.id))];
+  return {zones:zones.map(id=>({id,name:id})),cells:index.cells.length,note:index.cells.length+' cells from '+zones.length+' zone models · areas without a trained zone have no Gaussian'};}
  if(!index||index.schema!==1||index.frame!=='scan-y-up-metres'||!Array.isArray(index.zones)||!index.zones.length)throw Error('unsupported zones index');
  if(index.status!==undefined&&index.status!=='experimental-trained')throw Error('zones index is not an experimental-trained layer');
  const zones=index.zones.filter(z=>z&&typeof z.id==='string'&&typeof z.manifest==='string').map(z=>({id:z.id,name:typeof z.name==='string'?z.name:z.id}));
@@ -180,16 +185,81 @@ const FLOOR_MANIFESTS={L2:'scan-assets/captures/2026-10-18/floors/L2/panoramas/m
 const FLOOR_NAMES={L1:'Level 1',L2:'Level 2',L3:'Level 3'};
 function multiFloorSelection(search,host,c){const f=new URLSearchParams(search).get('floors');if(!(c&&c.date==='2026-10-18'))return null;if(f==='all')return ['localhost','127.0.0.1'].includes(host)?{photo:FLOORS_MANIFEST,floors:'all',local:true}:null;return Object.hasOwn(FLOOR_MANIFESTS,f)?{photo:FLOOR_MANIFESTS[f],floors:f,published:true}:null;}
 /* The Oct 18 Gaussian zones cover Level 1 only: an upper-floor page never offers them (it would show Level 1 under a Level 2/3 label). */
-function captureForFloors(c,fl){if(!fl||!c.gaussian||!['L2','L3'].includes(fl.floors))return c;return {...c,gaussian:null,display:'photo',splatRefused:c.display==='splat'||c.splatRefused,gaussianLevel1Only:true};}
+function captureForFloors(c,fl){if(!fl||!c.gaussian||c.gaussianFloors==='all'||!['L2','L3'].includes(fl.floors))return c;return {...c,gaussian:null,display:'photo',splatRefused:c.display==='splat'||c.splatRefused,gaussianLevel1Only:true};}
 function floorForHeight(y){return !Number.isFinite(y)?null:y>=14.3+.5?'L3':y>=9.4+.5?'L2':'L1';}
 /* 2026-10-27: Cupix-free raw INSV captures (scripts/raw360_bim.py package). ?capture=<unpublished date>&floors=L1|L2|L3 on localhost
    opens capture-local/grimes-<floor>-<date>/: stations already in the BIM viewer frame, identity registration.json. */
 function localFloorSelection(search,host,published){const q=new URLSearchParams(search),d=q.get('capture'),f=q.get('floors');if(!['localhost','127.0.0.1'].includes(host)||!d||(published||[]).includes(d)||!/^\d{4}-\d{2}-\d{2}(-[a-z0-9]{1,24})?$/.test(d)||!['L1','L2','L3'].includes(f))return null;const dir='capture-local/grimes-'+f+'-'+d+'/';return {date:d,floors:f,photo:dir+'panoramas/manifest.json',registration:dir+'registration.json',local:true};}
 /* END MULTI-FLOOR PREVIEW */
-const capture=captureForHost(captureSelection(location.search),location.hostname),capturePicker=document.getElementById('captureDate');capturePicker.value=capture.date;
-const localCapture=localFloorSelection(location.search,location.hostname,Object.keys(CAPTURE_SHORT));
+/* LOCAL CAPTURES (2026-12-01) and HOSTED CAPTURES (2026-12-10). Captures beyond the three built-in dates come from a list
+   in the schema grimes-local-captures/1 (per capture: label, notice, per-floor photo manifest + registration, Gaussian index).
+   - HOSTED_CAPTURES (every host): published captures whose files live on sibling GitHub Pages sites of this origin (one
+     Pages site must stay under 1 GB). Paths must start with one of HOSTED_PREFIXES. 29 Nov 2026 Insta360 X5 walk: photos
+     per floor on /grimes-photos-1129-a|b|c/ (work/public-photos/build_photo_sites.py), Gaussian cells index on /grimes-walk/
+     (its view chunks are on /grimes-walk-views/).
+   - Local list: the ignored capture-local/local-captures.json, for captures that are not published. Read on localhost /
+     127.0.0.1 only (other hosts never request it); paths must stay under capture-local/ or work/ (ignored, never deployed).
+     On localhost a date in the local file takes precedence over a hosted entry (a server at the repository root has no
+     sibling sites).
+   The stations are already in the BIM viewer frame (scripts/raw360_bim.py place), so each floor package carries an identity
+   project-frame-provisional registration.json and the existing linked-camera, Overlay and Gaussian paths apply unchanged. */
+const LOCAL_CAPTURES_CONFIG='capture-local/local-captures.json',LOCAL_HOSTS=['localhost','127.0.0.1'];
+const HOSTED_PREFIXES=['/grimes-photos-1129-a/','/grimes-photos-1129-b/','/grimes-photos-1129-c/','/grimes-walk/'];
+const HOSTED_CAPTURES={schema:'grimes-local-captures/1',captures:[
+ {date:'2026-11-29',label:'Nov 29, 2026 · Provisional',short:'Nov 29',defaultFloor:'L1',
+  notice:'29 Nov 2026 walk through the Grimes Engineering Center with an Insta360 X5 (360° video): 360° photos per floor and a Gaussian model of the walk. Placement on the BIM is provisional, not surveyed. The Gaussian is an experimental appearance layer, not a measurement.',
+  floors:{
+   L1:{name:'Level 1',photo:'/grimes-photos-1129-a/L1/panoramas/manifest.json',registration:'/grimes-photos-1129-a/L1/registration.json'},
+   HALL:{name:'Level 1 · lecture hall',photo:'/grimes-photos-1129-c/HALL/panoramas/manifest.json',registration:'/grimes-photos-1129-c/HALL/registration.json'},
+   L2:{name:'Level 2',photo:'/grimes-photos-1129-b/L2/panoramas/manifest.json',registration:'/grimes-photos-1129-b/L2/registration.json'},
+   L3:{name:'Level 3',photo:'/grimes-photos-1129-c/L3/panoramas/manifest.json',registration:'/grimes-photos-1129-c/L3/registration.json'},
+   B1:{name:'Basement',photo:'/grimes-photos-1129-b/B1/panoramas/manifest.json',registration:'/grimes-photos-1129-b/B1/registration.json'}},
+  gaussian:{path:'/grimes-walk/work/gaussian-building/2026-11-29/cells/20261203T124018/index.json'}}]};
+function localCapturePath(p){return typeof p==='string'&&/^(capture-local|work)\/[\w.\/-]+\.json$/.test(p)&&!p.includes('..')&&!p.includes('//')?p:null;}
+function hostedCapturePath(p){return typeof p==='string'&&HOSTED_PREFIXES.some(x=>p.startsWith(x))&&/^\/[\w.\/-]+\.json$/.test(p)&&!p.includes('..')&&!p.includes('//')?p:null;}
+function normalizeCaptures(cfg,published,checkPath){
+ if(!cfg||cfg.schema!=='grimes-local-captures/1'||!Array.isArray(cfg.captures))return [];
+ const out=[];
+ for(const c of cfg.captures){
+  if(!c||typeof c.date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(c.date)||(published||[]).includes(c.date)||out.some(o=>o.date===c.date))continue;
+  if(typeof c.label!=='string'||typeof c.short!=='string'||typeof c.notice!=='string'||!c.floors||typeof c.floors!=='object')continue;
+  const floors={};
+  for(const [k,f] of Object.entries(c.floors)){if(!/^[A-Z][A-Z0-9]{0,5}$/.test(k)||!f||typeof f.name!=='string')continue;const photo=checkPath(f.photo),registration=checkPath(f.registration);if(photo&&registration)floors[k]={name:f.name.slice(0,60),photo,registration};}
+  const keys=Object.keys(floors);if(!keys.length)continue;
+  const g=c.gaussian&&checkPath(c.gaussian.path)?{kind:'zones',path:c.gaussian.path}:null,fb=g&&c.gaussian.fallback&&checkPath(c.gaussian.fallback)?{kind:'zones',path:c.gaussian.fallback}:null;
+  out.push({date:c.date,label:c.label.slice(0,80),short:c.short.slice(0,20),notice:c.notice.slice(0,600),floors,defaultFloor:keys.includes(c.defaultFloor)?c.defaultFloor:keys[0],gaussian:g,gaussianFallback:fb});
+ }
+ return out;
+}
+function normalizeLocalCaptures(cfg,published){return normalizeCaptures(cfg,published,localCapturePath);}
+function normalizeHostedCaptures(cfg,published){return normalizeCaptures(cfg,published,hostedCapturePath);}
+/* ?capture=<listed date>[&floors=<key>][&mode=splat][&gaussian=zones]: the capture overrides for this page, or null */
+function listedCaptureSelection(search,captures,published){
+ const q=new URLSearchParams(search),d=q.get('capture');if(!d||(published||[]).includes(d))return null;
+ const e=(captures||[]).find(c=>c.date===d);if(!e)return null;
+ const fk=Object.hasOwn(e.floors,q.get('floors')||'')?q.get('floors'):e.defaultFloor,f=e.floors[fk],wantsSplat=q.get('mode')==='splat';
+ const g=q.get('gaussian')==='zones'&&e.gaussianFallback?e.gaussianFallback:e.gaussian;
+ return {date:e.date,short:e.short,label:e.label,notice:e.notice,floors:fk,floorName:f.name,floorKeys:Object.keys(e.floors),floorNames:Object.fromEntries(Object.entries(e.floors).map(([k,v])=>[k,v.name])),
+  photo:f.photo,registration:f.registration,provisional:true,gaussian:g,gaussianFallback:g===e.gaussian?e.gaussianFallback:null,gaussianFloors:'all',
+  display:wantsSplat&&g?'splat':'photo',splatRefused:wantsSplat&&!g};
+}
+function localCaptureSelection(search,host,captures,published){if(!LOCAL_HOSTS.includes(host))return null;const s=listedCaptureSelection(search,captures,published);return s&&{...s,local:true};}
+function hostedCaptureSelection(search,captures,published){const s=listedCaptureSelection(search,captures,published);return s&&{...s,hosted:true};}
+/* END LOCAL CAPTURES */
+/* The page builds its panes synchronously from the capture, so the local file is read synchronously, and only when a
+   ?capture= on localhost names a date that is not published (one tiny same-origin file; never on other hosts). */
+function readLocalCaptures(host,search,published){const d=new URLSearchParams(search).get('capture');if(!LOCAL_HOSTS.includes(host)||!d||(published||[]).includes(d)||!/^\d{4}-\d{2}-\d{2}$/.test(d))return [];
+ try{const x=new XMLHttpRequest();x.open('GET',LOCAL_CAPTURES_CONFIG,false);x.send();return x.status===200?normalizeLocalCaptures(JSON.parse(x.responseText),published):[];}catch(e){return [];}}
+const hostedCaptures=normalizeHostedCaptures(HOSTED_CAPTURES,Object.keys(CAPTURE_SHORT)),capturePicker=document.getElementById('captureDate');
+/* hosted captures join the picker on every host, newest first (the availability probe below drops one whose photos do not load) */
+for(const c of hostedCaptures)capturePicker.add(new Option(c.label,c.date),[...capturePicker.options].find(o=>o.value<c.date)||null);
+const capture=captureForHost(captureSelection(location.search),location.hostname);capturePicker.value=capture.date;
+const configCapture=localCaptureSelection(location.search,location.hostname,readLocalCaptures(location.hostname,location.search,Object.keys(CAPTURE_SHORT)),Object.keys(CAPTURE_SHORT))||hostedCaptureSelection(location.search,hostedCaptures,Object.keys(CAPTURE_SHORT));
+if(configCapture){CAPTURE_SHORT[configCapture.date]=configCapture.short;Object.assign(capture,{date:configCapture.date,provisional:true,local:!!configCapture.local,hosted:!!configCapture.hosted,gaussian:configCapture.gaussian,gaussianFallback:configCapture.gaussianFallback,gaussianFloors:'all',display:configCapture.display,splatRefused:configCapture.splatRefused,registration:configCapture.registration,photo:configCapture.photo});
+ if(![...capturePicker.options].some(o=>o.value===configCapture.date))capturePicker.add(new Option(configCapture.label,configCapture.date),0);capturePicker.value=configCapture.date;}
+const localCapture=configCapture?null:localFloorSelection(location.search,location.hostname,Object.keys(CAPTURE_SHORT));
 if(localCapture){Object.assign(capture,{date:localCapture.date,provisional:true,gaussian:null,display:'photo',splatRefused:false,registration:localCapture.registration});capturePicker.add(new Option(localCapture.date+' (local)',localCapture.date));capturePicker.value=localCapture.date;}
-const floorsPreview=multiFloorSelection(location.search,location.hostname,capture)||(localCapture&&{photo:localCapture.photo,floors:localCapture.floors,local:true});if(floorsPreview)Object.assign(capture,captureForFloors(capture,floorsPreview),{photo:floorsPreview.photo});
+const floorsPreview=multiFloorSelection(location.search,location.hostname,capture)||(localCapture&&{photo:localCapture.photo,floors:localCapture.floors,local:true})||(configCapture&&{photo:configCapture.photo,floors:configCapture.floors,local:!!configCapture.local});if(floorsPreview)Object.assign(capture,captureForFloors(capture,floorsPreview),{photo:floorsPreview.photo});
 let bimFloor=null;
 function followFloor(y){const f=floorForHeight(y);if(!f||f===bimFloor)return;bimFloor=f;send('bim',{type:'grimes-floor',level:f});const sp=document.querySelector('section[aria-label="BIM model"] h2 span');if(sp){sp.textContent=({L1:'Level 1',L2:'Level 2',L3:'Level 3'})[f]+' · elements + interior follow the photo floor';sp.title='BIM interior (walls, floors, furniture, ceilings) of this floor: source design geometry, not surveyed as-built; one floor loaded at a time';}}
 /* Floor picker for the Oct 18 capture (every host, 2026-10-28): Level 1 = the Level 1 export; Level 2 / Level 3 = the published
@@ -215,12 +285,27 @@ if(localCapture){const L={L1:'Level 1',L2:'Level 2',L3:'Level 3'},n=document.cre
  const j=document.createElement('select');j.id='floorsJump';j.title='Other floors of this local capture';j.style.cssText='font:12px Arial;flex:none;max-width:9em';j.add(new Option(L[localCapture.floors]+' only',''));
  for(const k of ['L1','L2','L3'])if(k!==localCapture.floors)fetch('capture-local/grimes-'+k+'-'+localCapture.date+'/panoramas/manifest.json',{method:'HEAD',cache:'no-store'}).then(r=>{if(!r.ok)return;j.add(new Option(L[k]+' (local)',k));if(!j.isConnected)capturePicker.after(j);}).catch(()=>{});
  j.onchange=()=>{if(!j.value)return;const u=new URL(location.href);u.searchParams.set('floors',j.value);u.searchParams.delete('at');location.assign(u);};}
+/* Listed capture (hosted, or local from capture-local/local-captures.json): its own floor menu (the photo packages are per
+   floor; the Gaussian covers every floor, so a floor switch keeps the viewpoint) and a standing label whose title is the
+   capture's notice. A local capture has no QR code: the link would point at the public site, which does not have it. */
+if(configCapture){const loc=!!configCapture.local,h=document.querySelector('section[aria-label="Actual scan"] h2'),n=document.createElement('span');n.id='floorsNote';
+ n.textContent=loc?'LOCAL · provisional, not surveyed':'Insta360 X5 walk · provisional, not surveyed';n.title=configCapture.notice;n.style.cssText='white-space:nowrap;color:#ffe495;font-weight:bold';h.appendChild(n);
+ const j=document.createElement('select');j.id='floorsJump';j.setAttribute('aria-label',loc?'Floor of the local capture':'Floor of the '+configCapture.short+' capture');j.title='Photo stations of this floor (the Gaussian covers every placed floor)';j.style.cssText='font:12px Arial;flex:none;max-width:12em';
+ for(const k of configCapture.floorKeys)j.add(new Option(configCapture.floorNames[k]+(loc?' (local)':''),k));j.value=configCapture.floors;
+ j.onchange=()=>{const u=new URL(location.href);u.searchParams.set('floors',j.value);u.searchParams.delete('at');const p=mode.value==='splat'?currentBimPose():null;if(p)u.searchParams.set('at',encodeAt(p));location.assign(u);};capturePicker.after(j);
+ if(loc)addEventListener('DOMContentLoaded',()=>{const b=document.getElementById('spotQr');if(b)b.hidden=true;});}
+/* the picker lists local captures on localhost when the local file is present (no request on other hosts); a date that is
+   also hosted keeps its option, relabelled and exempt from the hosted-site probe (a server at the repository root has no
+   sibling sites, and opening it reads the local file first) */
+if(LOCAL_HOSTS.includes(location.hostname)&&!configCapture)fetch(LOCAL_CAPTURES_CONFIG,{cache:'no-store'}).then(r=>r.ok?r.json():null).then(cfg=>{for(const c of normalizeLocalCaptures(cfg,Object.keys(CAPTURE_SHORT))){const o=[...capturePicker.options].find(o=>o.value===c.date);if(!o)capturePicker.add(new Option(c.label,c.date),0);else{o.textContent=c.label;o.dataset.local='1';}}}).catch(()=>{});
 /* PUBLISHED CAPTURES (2026-10-21): a date is offered only when its photo manifest loads. Captures still under review
    are not published, so the public site never lists one it cannot open; a stale ?capture= link to one falls back to
    the default capture with a note. Where every manifest exists (the owner's localhost) nothing changes. */
-function captureAvailable(date){return fetch(captureSelection('?capture='+encodeURIComponent(date)).photo,{method:'HEAD',cache:'no-store'}).then(r=>r.ok,()=>false);}
-{const missing=new URLSearchParams(location.search).get('missing');if(missing&&CAPTURE_SHORT[missing]){const n=document.createElement('span');n.id='captureMissingNote';n.textContent=CAPTURE_SHORT[missing]+' capture not published';n.title='This capture is not on the public site yet (privacy review pending); showing the default capture.';n.style.cssText='white-space:nowrap;color:#ffe495;font:12px Arial';capturePicker.after(n);const u=new URL(location.href);u.searchParams.delete('missing');history.replaceState(history.state,'',u);}}
-for(const o of [...capturePicker.options])captureAvailable(o.value).then(ok=>{if(ok)return;
+/* a listed capture is probed by its own photo manifest (the open floor, else its default floor) */
+function capturePhotoManifest(date){if(configCapture&&configCapture.date===date)return configCapture.photo;const h=hostedCaptures.find(c=>c.date===date);return h?h.floors[h.defaultFloor].photo:captureSelection('?capture='+encodeURIComponent(date)).photo;}
+function captureAvailable(date){return fetch(capturePhotoManifest(date),{method:'HEAD',cache:'no-store'}).then(r=>r.ok,()=>false);}
+{const missing=new URLSearchParams(location.search).get('missing'),short=missing&&(CAPTURE_SHORT[missing]||hostedCaptures.find(c=>c.date===missing)?.short);if(short){const n=document.createElement('span');n.id='captureMissingNote';n.textContent=short+' capture not published';n.title='This capture is not on the public site yet; showing the default capture.';n.style.cssText='white-space:nowrap;color:#ffe495;font:12px Arial';capturePicker.after(n);const u=new URL(location.href);u.searchParams.delete('missing');history.replaceState(history.state,'',u);}}
+for(const o of [...capturePicker.options])captureAvailable(o.value).then(ok=>{if(ok||o.dataset.local)return;
  if(o.value!==capture.date){o.remove();return;}
  if(!new URLSearchParams(location.search).has('capture'))return;   /* already the default: never loop */
  const u=new URL(location.href);u.searchParams.delete('capture');u.searchParams.delete('floors');u.searchParams.delete('registration');u.searchParams.set('missing',o.value);location.replace(u);});
@@ -356,16 +441,21 @@ let gaussianSource=capture.gaussian,gaussianPreview=false,gaussianNote='',gaussi
 {const o=['localhost','127.0.0.1'].includes(location.hostname)?new URLSearchParams(location.search).get('manifest'):null;if(o&&/^[\w.\/-]+\.json$/.test(o)&&!o.includes('..')){gaussianSource={kind:'manifest',path:o};gaussianPreview=true;}}
 const splatOption=mode.querySelector('[value=splat]');splatOption.textContent=gaussianOptionLabel({...capture,gaussian:gaussianSource});
 if(!gaussianSource)splatOption.title=capture.gaussianLevel1Only?'The Gaussian covers Level 1 only':capture.gaussianLocalOnly?'No Gaussian published for this capture':'No Gaussian for this capture';
-function scanNoteText(){
+/* a local capture keeps its label in the status line in every mode */
+function scanNoteText(){const n=scanNoteBase();return capture.local?['Local capture',n].filter(Boolean).join(' · '):n;}
+function scanNoteBase(){
  if(gaussianFailed)return 'Gaussian unavailable \u00b7 showing 360\u00b0 photos';
  if(capture.splatRefused)return (capture.gaussianLevel1Only?'The Gaussian covers Level 1 only':'No Gaussian for '+CAPTURE_SHORT[capture.date])+' \u00b7 showing 360\u00b0 photos';
  if(photoMode)return '';
  return [view==='overlay'?'Gaussian \u00b7 experimental appearance, not surveyed':'',gaussianPreview?'local preview manifest':'',gaussianNote?CAPTURE_SHORT[capture.date]+' '+gaussianNote:''].filter(Boolean).join(' \u00b7 ');
 }
 function startSplat(){mode.value='splat';photoMode=false;scanReady=false;frames[0].src=splatSource(gaussianSource,capture.date);epoch++;applyStyle();roles();}
-if(gaussianSource)fetch(gaussianSource.path,{cache:'no-store'}).then(r=>{if(!r.ok)throw Error('missing');return r.json()}).then(m=>{
- if(gaussianSource.kind==='zones')gaussianNote=gaussianZoneSummary(m).note;
+/* a local capture may name a fallback index (its zone index behind a cells index): used only when the first does not validate */
+const readGaussian=src=>fetch(src.path,{cache:'no-store'}).then(r=>{if(!r.ok)throw Error('missing');return r.json()}).then(m=>{
+ if(src.kind==='zones')gaussianNote=gaussianZoneSummary(m).note;
  else if(m.status!=='experimental-trained'||m.frame!=='scan-y-up-metres')throw Error('unsupported manifest');
+ gaussianSource=src;});
+if(gaussianSource)readGaussian(gaussianSource).catch(e=>{if(!capture.gaussianFallback)throw e;return readGaussian(capture.gaussianFallback);}).then(()=>{
  splatOption.disabled=false;splatOption.title='Experimental appearance layer, not surveyed geometry'+(gaussianNote?' \u00b7 '+gaussianNote:'');
  if(capture.display==='splat')startSplat();
 }).catch(()=>{splatOption.title='Gaussian unavailable for this capture';if(capture.display==='splat'){gaussianFailed=true;frames[0].src=photoSource;roles();}});
