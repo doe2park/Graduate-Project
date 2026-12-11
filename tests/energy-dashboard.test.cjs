@@ -180,3 +180,14 @@ test('snapshot generation time (naive UTC) is shown as an instant',()=>{
  assert.equal(c.utcInstant('2026-10-16 20:05:11'),Date.parse('2026-10-16T20:05:11Z'));
  assert.equal(c.utcInstant('nope'),null);assert.equal(c.utcInstant(undefined),null);
 });
+test('shared kW scale: bands split at 300 kW lie each in one class of the 3D pins; default bands unchanged',()=>{
+ const e=require('node:fs').readFileSync('plan-models/campus-energy.js','utf8'),k={};vm.createContext(k);vm.runInContext(e.slice(e.indexOf('function kwClass'),e.indexOf('\n',e.indexOf('function kwClass'))),k);
+ const kws=[0,49.9,50,99.9,100,199.9,200,300,300.1,1000],r=c.demandBands(kws.map(kw=>({kw})),true);
+ assert.equal(JSON.stringify(r.map(b=>b.label)),JSON.stringify(['0–<50 kW','50–<100 kW','100–<200 kW','200–300 kW','>300 kW']));assert.equal(r.map(b=>b.count).join(),'2,2,2,2,2');
+ for(const kw of kws){const i=kw<50?0:kw<100?1:kw<200?2:kw<=300?3:4;assert.equal(r[i].cls,k.kwClass(kw),String(kw))}
+ assert.equal(c.demandBands(kws.map(kw=>({kw}))).map(b=>b.count).join(),'2,2,2,4');
+});
+test('shared bar code is skipped with ?bar=classic: the module only runs when SiteBar is active',()=>{
+ assert.match(html,/const SB=window\.SiteBar;\nif\(SB&&SB\.active\)\{/);
+ const bar=require('node:fs').readFileSync('plan-models/site-bar.js','utf8');assert.match(bar,/get\('bar'\) === 'classic'/);assert.match(bar,/active: false, classic: true/);
+});

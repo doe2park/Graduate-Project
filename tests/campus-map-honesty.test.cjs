@@ -194,3 +194,24 @@ test('old map address forwards to the 3D campus energy layer; legacy copy uses p
   assert.ok(stub.length<4000);
   assert.doesNotMatch(source,/(href=["']|fetch\(')(campus-energy-dashboard|grimes-performance|data\/)/);
   assert.match(source,/return '\.\.\/campus-twin\/\?'/)});
+// ---- shared latest-reading block (3D card and energy dashboard) ----
+function loadReading(){const ctx={console,Date,Number,Math,Intl,String,Object,Array,isFinite,isNaN,parseInt,parseFloat};vm.createContext(ctx);
+  vm.runInContext(blockOf(energySrc,'/* MAP DATA HELPERS */','/* END MAP DATA HELPERS */')+blockOf(energySrc,'/* ENERGY LAYER','/* END ENERGY LAYER */')+blockOf(energySrc,'/* READING BLOCK','/* END READING BLOCK */'),ctx);return ctx}
+test('reading block: same words as the 3D card, escaped, no guess when stale',()=>{const c=loadReading();
+  const b168=new Array(168).fill(50);b168[0*24+11]=40;const base={buildings:{x:{baseline168:b168,n_hours:800}}};
+  const feed={buildings:{x:{name:'X <Hall>',kw:146,timestamp:'2026-09-07 11:45:00'},old:{name:'Old',kw:500,timestamp:'2026-09-05 11:00:00'},s:{name:'S',kw:null,electricity_channels:[{kw:4}]}}};
+  const html=c.readingBlockHtml(c.energyCard('x',feed,{},base,NOON_PT,true),feed.buildings.x,{href:'a.html?b=x&c="1"',text:'Open in dashboard'});
+  assert.match(html,/Electricity · UC Berkeley BMO feed \(legacy\)/);assert.match(html,/<b>146<\/b><span class="eunit">kW<\/span><span class="ebadge live">LIVE<\/span>/);
+  assert.match(html,/Medium · 100–300 kW/);assert.match(html,/Reading time<\/span><span class="v">2026-09-07 11:45 PT · 15 min ago/);
+  assert.match(html,/\+265%<\/b><span>above what&#39;s typical for a Monday 11 AM \(typical ≈ 40\.0 kW\)/);
+  assert.match(html,/<a class="ejump" href="a\.html\?b=x&amp;c=&quot;1&quot;">Open in dashboard →<\/a>/);
+  const old=c.readingBlockHtml(c.energyCard('old',feed,{},base,NOON_PT,true),feed.buildings.old,null);
+  assert.match(old,/<b>—<\/b><span class="eunit">No live reading/);assert.match(old,/Last reading 500 kW at 2026-09-05 11:00 PT \(2d ago\): older than 24 h/);assert.doesNotMatch(old,/ejump|typical/);
+  assert.match(c.readingBlockHtml(c.energyCard('s',feed,{},base,NOON_PT,true),feed.buildings.s,null),/separate electric channels/);
+  assert.equal(c.rowClass(feed.buildings.x,NOON_PT),'mid');assert.equal(c.rowClass(feed.buildings.old,NOON_PT),'na');assert.equal(c.rowClass(feed.buildings.s,NOON_PT),'na');
+  assert.equal(c.rowClass({kw:300.5,timestamp:'2026-09-07 11:45:00'},NOON_PT),'hi');assert.equal(c.rowClass({kw:99,timestamp:'bad'},NOON_PT),'na')});
+test('3D card and dashboard build the reading block with the one shared function',()=>{
+  const viewer=fs.readFileSync(path.join(root,'plan-models/viewer.js'),'utf8'),dash=fs.readFileSync(path.join(root,'campus-energy-dashboard.html'),'utf8');
+  assert.match(viewer,/E\.readingBlockHtml\(c, live,/);assert.doesNotMatch(viewer,/class: 'ehero'/);
+  assert.match(dash,/import \* as E from '\.\/plan-models\/campus-energy\.js'/);assert.match(dash,/E\.readingBlockHtml\(c,b,/);assert.match(dash,/E\.energyCard\(id,data,hist,base,/);
+  for(const f of ['plan-models/index.html','campus-energy-dashboard.html'])assert.match(fs.readFileSync(path.join(root,f),'utf8'),/site-bar\.js" data-page="(3d|dash)"/,f)});

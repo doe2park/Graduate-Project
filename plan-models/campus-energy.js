@@ -1,4 +1,5 @@
 // Campus energy layer for the campus view (viewer.js loads it with import() in ?view=campus only). Data and wording, no three.js.
+// The energy dashboard (../campus-energy-dashboard.html) imports it too, for the shared reading block and the kW colour classes.
 // The MAP DATA HELPERS block below is a verbatim copy of the one in legacy/grimes-campus-map-arcgis.html: the 3D card reads a building
 // exactly as the retired map did (Pacific timestamps, LIVE / LATEST ladder, "No reading in this window"). tests/campus-map-honesty.test.cjs
 // checks that both copies are identical and unit-tests them.
@@ -206,5 +207,36 @@ function campusNow(feed,now){
     rs:isFinite(newest)?readingState(total,new Date(newest).toISOString(),now):null,top:top.slice(0,5),generatedAt:feed&&feed.generated_at||null};
 }
 /* END ENERGY LAYER */
+
+/* READING BLOCK (tests/campus-map-honesty.test.cjs runs this block too)
+   The "latest reading" block, word for word the same on the 3D card and on the energy dashboard: both pages build it here from
+   energyCard() and show it with plan-models/site-bar.css (.ereading). live = the building's row of campus_energy.json;
+   link = {href, text} for the jump to the other page, or null. Markup is escaped text and class names only. */
+function readingBlockHtml(c,live,link){
+  var out='<div class="ereading"><div class="sub">Electricity · '+escHtml(ENERGY_SOURCE)+'</div>';
+  var when=c.observed?c.observed.day+' '+c.observed.hhmm+' PT':null;
+  if(!c.stale){
+    var k=ENERGY_CLASSES.filter(function(x){return x.k===c.cls})[0];
+    out+='<div class="ehero"><i class="edot '+c.cls+'"></i><b>'+escHtml(c.rs.value)+'</b><span class="eunit">kW</span><span class="ebadge '+c.rs.state+'">'+escHtml(c.rs.badge)+'</span><span class="ecls">'+escHtml(k.label+' · '+k.range)+'</span></div>';
+    out+='<div class="pt"><span class="k">Reading time</span><span class="v">'+escHtml([when,c.rs.ageMs!=null?ageText(c.rs.ageMs):null].filter(Boolean).join(' · ')||'time unknown')+'</span></div>';
+    if(c.typical)out+='<div class="etyp '+c.typical.dir+'"><b>'+escHtml(c.typical.sym)+'</b><span>'+escHtml(c.typical.summary+' (typical ≈ '+fmtKw(c.typical.typicalKw)+' kW)')+'</span>'+(c.typical.tierNote?'<em>'+escHtml(c.typical.tierNote)+'</em>':'')+'</div>';
+    else out+='<div class="enote">No typical value for this hour in the baseline file.</div>';
+  }else{
+    out+='<div class="ehero na"><i class="edot na"></i><b>—</b><span class="eunit">No live reading</span></div>';
+    if(c.inFeed&&c.rs.kw!=null)out+='<div class="enote">'+escHtml('Last reading '+c.rs.value+' kW'+(when?' at '+when:'')+(c.rs.ageMs!=null?' ('+ageText(c.rs.ageMs)+')':'')+': older than 24 h, so it is not shown as current.')+'</div>';
+    else out+='<div class="enote">'+escHtml(c.absent||'No reading in this window.')+'</div>';
+    if(live&&Array.isArray(live.electricity_channels)&&live.electricity_channels.some(function(x){return typeof x.kw==='number'&&isFinite(x.kw)}))
+      out+='<div class="enote">The feed reports this building as separate electric channels, not one total: see the dashboard for individual channels.</div>';
+  }
+  if(link&&link.href)out+='<a class="ejump" href="'+escHtml(link.href)+'">'+escHtml(link.text)+' →</a>';
+  return out+'</div>';
+}
+// Class of a feed row for colouring (pins, dashboard bars and dots): the energyCard rule, grey when missing, of unknown time or older than 24 h.
+function rowClass(row,now){
+  var rs=readingState(row?row.kw:null,row?row.timestamp:null,now);
+  return rs.state==='missing'||rs.state==='unknown'||!(rs.ageMs<=STALE_MS)?'na':kwClass(rs.kw);
+}
+/* END READING BLOCK */
 export { escHtml, bmoTimestamp, ptParts, ageText, fmtKw, readingState, timedSeries, spanLabel, meterTopology, homesEquivalent,
-  ENERGY_DATA_BASE, ENERGY_SOURCE, ENERGY_SOURCE_NOTE, STALE_MS, ENERGY_CLASSES, kwClass, baselineAt, vsTypical, last24h, sparkSvg, energyCard, campusNow };
+  ENERGY_DATA_BASE, ENERGY_SOURCE, ENERGY_SOURCE_NOTE, STALE_MS, ENERGY_CLASSES, kwClass, baselineAt, vsTypical, last24h, sparkSvg, energyCard, campusNow,
+  readingBlockHtml, rowClass };

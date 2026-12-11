@@ -6,6 +6,7 @@
 <title>Plan-derived building viewer</title>
 <link rel="icon" href="data:,">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="site-bar.css">
 <style>
 :root{
   --gold:#FDB515;--bg:#060a12;--text:#e0e7f1;--dim:#6b7fa0;
@@ -276,21 +277,8 @@ body:not(.campus) .conly{display:none !important}
 @keyframes epulse{0%{transform:scale(.75);opacity:.9}100%{transform:scale(1.35);opacity:0}}
 @media(prefers-reduced-motion:reduce){.epin.top::after{animation:none;opacity:.8}}
 body.entering .epin{opacity:0}
-.edot{display:inline-block;width:9px;height:9px;border-radius:50%;background:#787878;flex:none}
-.edot.lo{background:#34d399}.edot.mid{background:#FDB515}.edot.hi{background:#f87171}.edot.ring{background:none;border:2px solid #94a3b8;width:11px;height:11px}
+.edot.ring{background:none;border:2px solid #94a3b8;width:11px;height:11px}
 #right .ecard{margin-top:10px;padding-top:4px;border-top:1px solid rgba(34,211,238,.18)}
-#right .ehero{display:flex;align-items:baseline;flex-wrap:wrap;gap:6px;margin:4px 0 4px}
-#right .ehero b{font:700 22px/1 var(--mono);color:#fff}
-#right .ehero.na b{color:#64748b}
-#right .ehero .eunit{font:600 11px/1 var(--mono);color:#94a3b8}
-#right .ehero .edot{width:10px;height:10px;align-self:center}
-#right .ebadge{font:700 8.5px/1 var(--mono);padding:3px 5px;border-radius:3px;background:rgba(148,163,184,.14);color:#94a3b8;letter-spacing:.4px}
-#right .ebadge.live{background:rgba(52,211,153,.15);color:#34d399}
-#right .ecls{flex-basis:100%;font:500 10px/1.3 var(--mono);color:#64748b}
-#right .etyp{display:flex;gap:7px;align-items:baseline;margin:6px 0 2px;padding:6px 8px;border-left:2px solid rgba(148,163,184,.4);background:rgba(148,163,184,.05);border-radius:3px;font:500 11px/1.4 var(--font);color:#cbd5e1}
-#right .etyp b{font:700 12px/1 var(--mono);color:#94a3b8;white-space:nowrap}
-#right .etyp.up b{color:#fb923c}#right .etyp.down b{color:#34d399}
-#right .etyp em{margin-left:auto;font-size:9.5px;color:#64748b;white-space:nowrap}
 #right .enote,#energySec .enote{font:10px/1.45 var(--mono);color:#7d8ba3;margin-top:4px}
 #right .espark{margin-top:8px}
 #right .esh,#right .esa{display:flex;justify-content:space-between;font:9.5px/1.3 var(--mono);color:#64748b}
@@ -364,6 +352,7 @@ body.entering .epin{opacity:0}
   <div class="tb-spacer"></div>
   <span id="statusChip" title="">loading...</span>
 </div>
+<script src="site-bar.js" data-page="3d" data-root=".."></script>
 <div id="main">
   <nav id="leftRail" aria-label="Panel">
     <button id="railPanel" type="button" aria-label="Panel" aria-expanded="false" title="Panel: rooms, levels, layers, view"><svg viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M9.5 4.5v15"/></svg></button>
