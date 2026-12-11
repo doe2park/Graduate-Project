@@ -88,6 +88,7 @@ body{font-size:13px;line-height:1.5}a{text-underline-offset:3px}button,input,sel
 <div id="notice" class="notice" role="status" hidden></div>
 <div id="loading" class="loading">Loading BMO observations…</div>
 <div id="app" hidden>
+<p id="default-note" class="notice default-note" role="status" hidden></p>
 <section id="site-reading" class="panel site-reading" aria-label="Latest reading" hidden></section>
 <section id="stats" class="stats" aria-label="Selected building summary"></section>
 <section class="panel"><div class="panel-heading"><div><h2 id="trend-title">Demand — Trend</h2><p id="trend-description"></p></div><span id="chart-mode" class="badge">Building / feeder context</span></div><section class="filters" aria-label="Observation filters">
@@ -166,10 +167,13 @@ const fmt=v=>finite(v)?v.toLocaleString('en-US',{maximumFractionDigits:1}):'—'
 const timeLabel=t=>new Intl.DateTimeFormat('en-US',{timeZone:'America/Los_Angeles',month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZoneName:'short'}).format(t);
 let data=null,hist={},historyAvailable=false,normalized={},charts={},hours=168,selected='grimes',comparison='',busy=false,archiveHistory={},archiveCache=new Map(),archiveDays=null,archiveLoading=false,archiveFailed=0,archiveRequested=0,dayIndex=null,dayCache=new Map(),dayHistory={},dayLoading=false,dayFailed=0,dayFirst=null,dayUnavailable=false;
 let mapOrigin = '', mapCamera = '';
+// The building asked for (?b=). Without one, or with one that has no row in campus_energy.json, the page shows its default building
+// (Grimes) and says so above the reading (defaultNote), so the default is never taken for the building chosen on the 3D campus.
+let askedFor = '', showingDefault = true;
 if (typeof location !== 'undefined') {
   const query = new URLSearchParams(location.search);
   const validId = id => id && /^[a-z0-9_-]{1,40}$/i.test(id);
-  if (validId(query.get('b'))) selected = query.get('b');
+  if (validId(query.get('b'))) { selected = askedFor = query.get('b'); showingDefault = false; }
   const raw = query.get('cam') || '';
   const coords = raw.split(',').map(Number);
   if (validId(query.get('from')) && raw.length < 200 && /^[0-9.,+-]+$/.test(raw) &&
@@ -202,7 +206,13 @@ function stat(label,value,note){return '<div class="stat"><div class="stat-label
 function trendData(points){return connectedSamples(points)}
 const number1=v=>finite(v)?v.toLocaleString('en-US',{minimumFractionDigits:1,maximumFractionDigits:1}):'—';
 function periodName(){return ({24:'Last 24 hours',168:'Last 7 days',720:'Last 30 days',2160:'Last 90 days',0:'All archived records'})[hours]}
+function defaultNote(){const el=$('default-note');if(!el)return;const b=data&&data.buildings[selected];
+ if(!showingDefault||!b){el.hidden=true;el.textContent='';return}
+ const asked=askedFor&&askedFor!==selected?(campusNames.get(askedFor)||askedFor):'';
+ el.textContent=(asked?asked+' has no row in the energy feed (campus_energy.json), so this page shows '+b.name+', its default building, instead.':'No building was chosen, so this page shows '+b.name+', its default building.')+' Choose a building to see its own readings.';
+ el.hidden=false}
 function chooseBuilding(id) {
+  showingDefault = false;
   selected = id;
   $('building').value = id;
   if (comparison === id) { comparison = ''; $('compare').value = ''; }
@@ -244,7 +254,7 @@ for (const field of ['building','compare']) {
 }
 $('picker-query').addEventListener('input',filterPicker);
 function render(){
- if(!data)return;const b=data.buildings[selected];if(selected==='grimes'&&!b.meters_configured)b.meters_configured=['3','76','77'];const points=selectedPoints(selected),summary=summarize(points),facts=sampling(points),status=freshness(b,Date.now()),long=hours===0||hours>168,weekly=hours===0||hours>720,binName=weekly?'Weekly':'Daily';
+ if(!data)return;defaultNote();const b=data.buildings[selected];if(selected==='grimes'&&!b.meters_configured)b.meters_configured=['3','76','77'];const points=selectedPoints(selected),summary=summarize(points),facts=sampling(points),status=freshness(b,Date.now()),long=hours===0||hours>168,weekly=hours===0||hours>720,binName=weekly?'Weekly':'Daily';
  $('reading-brief').innerHTML='<div class="reading-line"><strong>'+esc(b.name)+'</strong><span class="badge">'+(selected==='soda'?'Individual channels':esc(status.label))+'</span><span>'+esc(b.timestamp|| (selected==='soda'?'Per-channel times below':'Time unavailable'))+(b.timestamp?' Pacific':'')+'</span><span>'+(selected==='soda'?'Device #250 · '+(b.electricity_channels||[]).filter(c=>finite(c.kw)).length+' of 2 channels with readings':esc(meterCoverage(b).label)+' · IDs '+esc(b.meter?.split('+').join(', ')||'none'))+'</span>'+(view3d(selected)?'<a class="view3d" href="'+esc(view3d(selected))+'">View on map</a>':'')+'</div>'+(selected==='soda'?'<div class="channel-values">'+(b.electricity_channels||[]).map((c,i)=>'<div><div>Electric Main '+(i+1)+'</div><div class="hero-number">'+number1(c.kw)+' <span>kW</span></div><div class="hero-caption">'+esc(c.timestamp||'Time unavailable')+' Pacific</div><a href="'+esc(c.source||DATA_URL)+'">Channel source</a></div>').join('')+'</div>':'')+'<details class="hero-provenance"><summary>Meter details &amp; units</summary><p>Device IDs identify configured BMO endpoints. '+(selected==='grimes'?'Grimes: #3 roof, #76 480/277V and #77 208/120V. ':'')+'The aggregate timestamp comes from the last responding device; synchronized feeder coverage awaits validation. kW is power at observation time. Measured daily kWh requires interval energy or verified meter-counter deltas.</p></details>';
  $('pick-building').textContent = b.name;
  $('pick-compare').textContent = data.buildings[comparison]?.name || 'No comparison';
@@ -301,7 +311,7 @@ async function loadPacificDays(){
  }catch(e){dayIndex=null;dayUnavailable=!dayFirst}
  finally{dayLoading=false;render();if(hours!==scope&&hours!==24)loadPacificDays()}
 }
-async function load(){if(busy)return;busy=true;load3dLinks();$('refresh').disabled=true;try{const responses=await Promise.allSettled([fetch(DATA_URL+'?t='+Date.now()).then(r=>{if(!r.ok)throw Error('Snapshot HTTP '+r.status);return r.json()}),fetch(HIST_URL+'?t='+Date.now()).then(r=>{if(!r.ok)throw Error('History HTTP '+r.status);return r.json()})]);if(responses[0].status!=='fulfilled')throw responses[0].reason;const next=responses[0].value;if(!next.buildings||!Object.keys(next.buildings).length)throw Error('Snapshot has no building inventory');data=next;historyAvailable=responses[1].status==='fulfilled';hist=historyAvailable?responses[1].value:{};normalized=Object.fromEntries(Object.keys(data.buildings).map(id=>[id,series(hist[id])]));if(!Object.hasOwn(data.buildings,selected))selected=Object.hasOwn(data.buildings,'grimes')?'grimes':Object.keys(data.buildings)[0];if(!data.buildings[comparison])comparison='';const options=Object.entries(data.buildings).sort((a,b)=>a[1].name.localeCompare(b[1].name)).map(([id,b])=>'<option value="'+esc(id)+'">'+esc(b.name)+'</option>').join('');$('building').innerHTML=options;$('compare').innerHTML='<option value="">No comparison</option>'+options;$('building').value=selected;$('compare').value=comparison;{const gen=utcInstant(data.generated_at);$('updated').textContent='Snapshot: '+(gen===null?'time unavailable':timeLabel(gen))+' · Checked '+timeLabel(Date.now())}$('app').hidden=false;$('loading').hidden=true;const warning=typeof Chart==='undefined'?'Chart library unavailable. Exact observations, filters and export remain available.':!historyAvailable?'History request failed. Snapshot readings are shown; refresh to retry.':'';$('notice').textContent=warning;$('notice').hidden=!warning;$('notice').className='notice';renderCampus();render();dayIndex=null;loadPacificDays()}catch(e){$('loading').hidden=true;$('notice').hidden=false;$('notice').className='notice error';$('notice').textContent='Could not refresh published data. '+(data?'Previously loaded readings remain visible; their observation times are unchanged. ':'')+'Use Refresh data to retry.';if(data)render()}finally{busy=false;$('refresh').disabled=false}}
+async function load(){if(busy)return;busy=true;load3dLinks();$('refresh').disabled=true;try{const responses=await Promise.allSettled([fetch(DATA_URL+'?t='+Date.now()).then(r=>{if(!r.ok)throw Error('Snapshot HTTP '+r.status);return r.json()}),fetch(HIST_URL+'?t='+Date.now()).then(r=>{if(!r.ok)throw Error('History HTTP '+r.status);return r.json()})]);if(responses[0].status!=='fulfilled')throw responses[0].reason;const next=responses[0].value;if(!next.buildings||!Object.keys(next.buildings).length)throw Error('Snapshot has no building inventory');data=next;historyAvailable=responses[1].status==='fulfilled';hist=historyAvailable?responses[1].value:{};normalized=Object.fromEntries(Object.keys(data.buildings).map(id=>[id,series(hist[id])]));if(!Object.hasOwn(data.buildings,selected)){selected=Object.hasOwn(data.buildings,'grimes')?'grimes':Object.keys(data.buildings)[0];showingDefault=true}if(!data.buildings[comparison])comparison='';const options=Object.entries(data.buildings).sort((a,b)=>a[1].name.localeCompare(b[1].name)).map(([id,b])=>'<option value="'+esc(id)+'">'+esc(b.name)+'</option>').join('');$('building').innerHTML=options;$('compare').innerHTML='<option value="">No comparison</option>'+options;$('building').value=selected;$('compare').value=comparison;{const gen=utcInstant(data.generated_at);$('updated').textContent='Snapshot: '+(gen===null?'time unavailable':timeLabel(gen))+' · Checked '+timeLabel(Date.now())}$('app').hidden=false;$('loading').hidden=true;const warning=typeof Chart==='undefined'?'Chart library unavailable. Exact observations, filters and export remain available.':!historyAvailable?'History request failed. Snapshot readings are shown; refresh to retry.':'';$('notice').textContent=warning;$('notice').hidden=!warning;$('notice').className='notice';renderCampus();render();dayIndex=null;loadPacificDays()}catch(e){$('loading').hidden=true;$('notice').hidden=false;$('notice').className='notice error';$('notice').textContent='Could not refresh published data. '+(data?'Previously loaded readings remain visible; their observation times are unchanged. ':'')+'Use Refresh data to retry.';if(data)render()}finally{busy=false;$('refresh').disabled=false}}
 $('building').addEventListener('change',e=>chooseBuilding(e.target.value));$('compare').addEventListener('change',e=>{comparison=e.target.value===selected?'':e.target.value;$('compare').value=comparison;render()});document.querySelectorAll('[data-hours]').forEach(button=>button.addEventListener('click',()=>{hours=Number(button.dataset.hours);document.querySelectorAll('[data-hours]').forEach(b=>b.setAttribute('aria-pressed',String(b===button)));$('archive-status').hidden=hours>0&&hours<=168;render();loadPacificDays();if(hours===0||hours>168)loadArchives()}));$('search').addEventListener('input',renderInventory);$('inventory').addEventListener('click',e=>{const button=e.target.closest('[data-building]');if(button){chooseBuilding(button.dataset.building);(matchMedia('(max-width:768px)').matches?$('pick-building'):$('building')).focus()}});$('refresh').addEventListener('click',load);$('export').addEventListener('click',()=>{let csv=exportCSV(selected,data.buildings[selected],selectedPoints(selected));if(comparison)csv+='\r\n'+exportCSV(comparison,data.buildings[comparison],selectedPoints(comparison),false);const url=URL.createObjectURL(new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='campus-observations-'+selected+(comparison?'-'+comparison:'')+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)});
 load();setInterval(load,60000);
 </script>
@@ -326,7 +336,7 @@ if(SB&&SB.active){
     if(key!==listKey){listKey=key;SB.setBuildings(Object.entries(data.buildings).map(([k,x])=>({id:k,name:x.name})))}
     SB.setCurrent(id);
     const c=E.energyCard(id,data,hist,base,Date.now(),true),href=to3d(id),box=document.getElementById('site-reading');
-    box.innerHTML='<h2>'+E.escHtml(b.name)+'</h2>'+E.readingBlockHtml(c,b,href?{href,text:'Show in 3D campus'}:null);
+    box.innerHTML='<h2>'+E.escHtml(b.name)+(showingDefault?' <small class="default-tag">(default)</small>':'')+'</h2>'+E.readingBlockHtml(c,b,href?{href,text:'Show in 3D campus'}:null);
     box.hidden=false;
   }};
   SB.configure({

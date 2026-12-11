@@ -1467,6 +1467,8 @@ function rebuildMasses() {  // masses only (the terrain base and shadow receiver
 const nbShells = { group: new THREE.Group(), list: [], hides: new Set(), started: false, done: false };
 let onShellLoaded = null;  // set by the building-selection code (labels, pending selection)
 let energyPickAt = null, energyPlace = null, energyOfLidar = null, energyBlockFor = null;  // set by the campus energy layer (campus view)
+let noteBuilding = null;  // set by the energy section: the building chosen last, which the dashboard links carry
+const prefetched = new Map();  // building id -> background download of its page's files (prefetchSoon)
 nbShells.group.name = 'neighbour-shells';
 ctx.group.add(nbShells.group);
 const NB_MASS_OVERLAP = 0.5;  // a mass is replaced when at least this share of its footprint lies inside the shell's footprint
@@ -3138,7 +3140,13 @@ beforeRender = () => {
     if (L !== 'lo' && L !== 'trunk' && vis) near++;
   }
   lt.lodHidden = hid; lt.lodNear = near;
-  if (ch) renderer.shadowMap.needsUpdate = true;
+  // a LOD switch changes the tree shadows: while the camera moves the shadow map is redrawn once the view rests (200 ms after the last
+  // switch), not on the frame of every switch, so zooming through the LOD distances does not stall on a full shadow pass each time
+  // (a phone GPU redraws the whole 2048 px map for it). Until then the switched chunks keep their previous shadow.
+  if (ch && (tween || performance.now() - lastMotion < 140)) {
+    clearTimeout(lt.shadowT);
+    lt.shadowT = setTimeout(() => { renderer.shadowMap.needsUpdate = true; requestRender(); }, 200);
+  } else if (ch) renderer.shadowMap.needsUpdate = true;
 };
 function rebuildOsmTrees() {  // the OSM tree points again, now without those inside the lidar tree square
   for (const o of [...ctx.dyn.children]) if (o.userData.trees) {
@@ -5954,6 +5962,7 @@ function showBuildingCard(id) {
   card.append(h('div', { class: 'bcard-line', text: line }));
   card.append(h('button', { class: 'open-btn', type: 'button', text: b.external ? 'Open the BIM viewer' : 'Open', onclick: () => openBuilding(id) }));
   if (energyBlockFor) { const eb = energyBlockFor(id); if (eb) card.append(eb); }
+  if (noteBuilding) noteBuilding({ reg: id });
   delete card.dataset.energy;
   const more = h('details', { class: 'bcard-more' }, h('summary', { text: 'About this model' }));
   for (const t of notes) more.append(h('div', { class: 'bcard-note', text: t }));
@@ -5973,7 +5982,20 @@ function selectBuilding(id, opts = {}) {
   applyTints();
   showBuildingCard(id);
   if (opts.fly) flyToBuilding(id);
+  prefetchSoon(id);
   return true;
+}
+// Campus view, desktop: a plan building whose card stays open for a moment is likely to be opened next, so its files go into the HTTP
+// cache in the background (as the Grimes walk fetches the next cells while one builds): one building at a time, not on phones or with
+// Save-Data, not while the lidar buildings still load. Opening it then reuses that download (enterFromCampus). (prefetched: declared above)
+function prefetchSoon(id) {
+  const b = regById.get(id);
+  if (!campusMode || isPhone || !b || b.external || prefetched.has(id) || (navigator.connection && navigator.connection.saveData)) return;
+  setTimeout(() => {
+    if (bsel.id !== id || prefetched.has(id) || entering.id || [...prefetched.values()].some(st => !st.done)) return;
+    if (['loading', 'not started'].includes(lidar.status)) return;
+    prefetched.set(id, prefetchBuilding(b));
+  }, 1200);
 }
 function clearBuilding() {
   bsel.id = null;
@@ -6314,7 +6336,7 @@ function enterFromCampus(id) {
   if (walk.active || plan.on) return false;
   const from = camToGeo();
   try { history.replaceState({ ...(history.state || {}), flyFrom: from, cam: from }, ''); } catch (e) { /* rate limited */ }
-  Object.assign(entering, { id, phase: 'fly', t0: performance.now(), pre: b.external ? null : prefetchBuilding(b), flownMs: null, waitedMs: null, depart: null });
+  Object.assign(entering, { id, phase: 'fly', t0: performance.now(), pre: b.external ? null : prefetched.get(id) || prefetchBuilding(b), flownMs: null, waitedMs: null, depart: null });
   clearBuilding(); setHover(null);
   document.body.classList.add('entering'); document.body.classList.remove('panel-open');
   controls.enabled = false; creep = null;
@@ -6567,7 +6589,9 @@ if (campusMode) {
 // reading rules as the retired ArcGIS map (campus-energy.js holds its helper block verbatim). One HTML pin per building of
 // campus-energy-buildings.json that is drawn here, on its roof: colour = the old map's three classes, grey = no reading in the last
 // 24 h; ring = the five largest users now. On with ?layer=energy (the old map's address forwards here with it) or the panel switch;
-// ?bldg=<energy id> opens that building's card. Nothing is fetched while it is off; while on, the files are read again every 10 min.
+// ?bldg=<energy id> opens that building's card. While it is off, the three files are read once, only when a card of a metered building
+// opens (a click, the search, the bar's picker); while on, they are read again every 10 min. The small building list
+// (campus-energy-buildings.json) is read once after the first frames in every campus view: it maps a clicked building to its feed id.
 const en = { on: false, status: 'off', list: null, byId: new Map(), byReg: new Map(), byOsm: new Map(), E: null, feed: null, hist: null, base: null,
   pins: new Map(), loadedAt: null, timer: 0, poll: 0, focusWanted: campusMode ? params.get('bldg') : null, top: [] };
 const regUrl = k => registry[k] ? new URL(registry[k], registryUrl).href : null;
@@ -6589,23 +6613,57 @@ function noteDashLeave(id) {  // Back from the dashboard returns to this buildin
   here.searchParams.set('cam', fmtCam(cam));
   history.replaceState({...history.state, cam}, '', here);
 }
-function energyShown() {  // energy id of the open card (an energy card, or a registry building's card mapped to its feed id)
-  const card = $('right');
-  if (!card.classList.contains('show')) return null;
-  if (card.dataset.energy) return card.dataset.energy;
-  const b = card.dataset.building;
-  return b ? ((en.byReg.get(b) || {}).id || b) : null;
+function dashAnchor(a) {  // a link to the dashboard: carries the chosen building (cur) and this view, read when the link is used
+  const upd = () => { const u = dashLink(cur.id); if (u) a.href = u; };
+  for (const ev of ['pointerdown', 'focus', 'mouseenter', 'contextmenu']) a.addEventListener(ev, upd);
+  a.addEventListener('click', e => { upd(); if (a.target !== '_blank' && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.button) noteDashLeave(cur.id); });
+  return a;
 }
+// The building chosen last in 3D (a plan building or Grimes, a lidar roof, a pin, a search result, the bar's picker): the bar shows it and
+// every dashboard link of this page (bar tab, panel link, card link) carries it, read when the link is used. id = its id in
+// campus-energy-buildings.json (the dashboard's ?b), or null for a building that is not on that list: the link then opens the dashboard
+// without a building, and the dashboard says that it shows its default building. Closing a card keeps the choice; nothing else falls
+// back to an earlier building, so a dashboard of one building is never reached from a click on another.
+const cur = { id: null, name: null, seq: 0 };
+function setCur(id, name) {
+  cur.id = id || null; cur.name = name || (id && en.byId.get(id) ? en.byId.get(id).name : null); cur.seq++;
+  if (siteBar) siteBar.setCurrent(cur.id);
+  const tip = cur.id ? 'Energy dashboard: ' + (cur.name || cur.id) + (en.feed && !en.feed.buildings[cur.id] ? ' (not in the energy feed: the dashboard says so)' : '')
+    : cur.name ? cur.name + ' is not on the energy building list: the dashboard opens on its default building' : 'Energy dashboard (no building chosen: it opens on its default building)';
+  const tab = document.querySelector('#siteBar .sb-tab[data-tab="dash"]');
+  if (tab) tab.title = tip;
+  if ($('enDash')) $('enDash').title = tip;
+}
+function energyListLoad() {  // campus-energy-buildings.json (22 kB), once: energy id <-> registry building / lidar building
+  if (!en.listP) en.listP = (async () => {
+    const j = registry.campusEnergyBuildings ? await fetchJson(regUrl('campusEnergyBuildings'), true).catch(() => null) : null;
+    if (en.list) return;
+    en.list = j && Array.isArray(j.buildings) ? j.buildings : [];
+    for (const r of en.list) { en.byId.set(r.id, r); if (r.reg) en.byReg.set(r.reg, r); if (r.osm) en.byOsm.set(r.osm, r); }
+    if (cur.id && !cur.name) setCur(cur.id);
+  })();
+  return en.listP;
+}
+const idleThen = (f, ms) => window.requestIdleCallback ? requestIdleCallback(() => f(), { timeout: ms }) : setTimeout(f, Math.min(ms, 300));
+const energyEnsure = () => { if (!en.feed && en.status !== 'loading') energyLoad(); };  // a card wants a reading: the files once
+function noteReg(reg) {  // a plan building's (or Grimes') card opened
+  const b = regById.get(reg), seq = cur.seq + 1;
+  setCur(en.byReg.has(reg) ? en.byReg.get(reg).id : null, b ? b.name : reg);
+  if (!en.list) energyListLoad().then(() => { if (cur.seq === seq) { setCur(en.byReg.has(reg) ? en.byReg.get(reg).id : null, b ? b.name : reg); energyCardRefresh(); } });
+}
+function noteOsm(osm) {  // a lidar building (click or search) that is not on the energy list: no card, and the card of another one closes
+  const card = $('right');
+  if (card.classList.contains('show')) { if (bsel.id) clearBuilding(); else { card.classList.remove('show'); delete card.dataset.energy; requestRender(); } }
+  const nm = lidar.names ? nameOf(osm) : null;
+  setCur(null, nm ? nm.name : (lidar.shown.find(x => x.id === osm) || {}).name || 'This building');
+}
+noteBuilding = o => { if (o.reg) noteReg(o.reg); };
 async function energyLoad() {
   if (en.status === 'loading') return;
   en.status = 'loading'; energyPanel();
   try {
     if (!en.E) en.E = await import('./campus-energy.js');
-    if (!en.list) {
-      const j = registry.campusEnergyBuildings ? await fetchJson(regUrl('campusEnergyBuildings'), true).catch(() => null) : null;
-      en.list = j && Array.isArray(j.buildings) ? j.buildings : [];
-      for (const r of en.list) { en.byId.set(r.id, r); if (r.reg) en.byReg.set(r.reg, r); if (r.osm) en.byOsm.set(r.osm, r); }
-    }
+    await energyListLoad();
     const get = f => fetch(en.E.ENERGY_DATA_BASE + f + '?t=' + Date.now()).then(r => r.ok ? r.json() : null).catch(() => null);
     const [feed, hist, base] = await Promise.all([get('campus_energy.json'), get('campus_energy_history.json'), get('energy_baseline.json')]);
     if (feed && feed.buildings) { en.feed = feed; en.hist = hist || en.hist; en.base = base || en.base; en.loadedAt = Date.now(); en.status = 'loaded';
@@ -6645,10 +6703,19 @@ function energyAnchor(r) {
   return new THREE.Vector3(b.centre[0], top + 1, b.centre[1]);
 }
 function energyRow(id) { return en.E && en.feed ? en.E.energyCard(id, en.feed, en.hist, en.base, Date.now(), en.byId.get(id) && en.byId.get(id).onFeedRoster) : null; }
+// What a pin needs (class, stale, latest reading): the same rules as energyRow (readingState, rowClass = energyCard's class) without the
+// card's 24 h history series, which a pin does not show (it parsed every history timestamp of every building at each refresh)
+function energyPinRow(id, now) {
+  if (!en.E || !en.feed) return null;
+  if (!en.E.rowClass) return energyRow(id);  // an older cached campus-energy.js
+  const live = en.feed.buildings[id], cls = en.E.rowClass(live, now);
+  return { cls, stale: cls === 'na', rs: en.E.readingState(live ? live.kw : null, live ? live.timestamp : null, now) };
+}
 function energyPins() {  // create / recolour the pins; anchors are filled in as the buildings arrive
   if (!en.list || !en.E) return;
   const camp = en.feed ? en.E.campusNow(en.feed, Date.now()) : null;
   en.top = camp ? camp.top.map(t => t.id) : [];
+  const now = Date.now();
   for (const r of en.list) {
     if (!en.feed?.buildings[r.id]) {  // pins only for feed buildings (not-drawn ones at their approximate location)
       const P0 = en.pins.get(r.id); if (P0) P0.inFeed = false; continue; }
@@ -6671,7 +6738,7 @@ function energyPins() {  // create / recolour the pins; anchors are filled in as
       en.pins.set(r.id, P);
     }
     P.inFeed = true;
-    const c = energyRow(r.id);
+    const c = energyPinRow(r.id, now);
     P.el.className = 'epin ' + (r.no3d ? 'approx ' : '') + (c ? c.cls : 'na') + (en.top.includes(r.id) && c && !c.stale ? ' top' : '');
     P.label = r.name + (r.no3d ? ' · Approximate location' : '') + ' · ' + (!c ? 'loading' : c.stale ? (c.rs.kw != null ? 'no live reading (last ' + c.rs.value + ' kW, ' + c.rs.text.replace(/^LATEST · /, '') + ')' : 'no reading') : c.rs.value + ' kW · ' + c.rs.text);
     P.el.title = P.label;
@@ -6696,7 +6763,6 @@ energyPlace = taken => {  // Keep the selected pin first. Other visible anchors 
   const show = en.on && en.pins.size && !walk.active && !plan.on && !browse.active;
   const w = pane.clientWidth, hh = pane.clientHeight, R = isPhone ? 8 : 7, items = [], placed = [];
   const card = $('right'), open = card.classList.contains('show') ? (card.dataset.energy || (card.dataset.building && en.byReg.get(card.dataset.building) || {}).id) : null;
-  if (siteBar) siteBar.setCurrent(energyShown());
   const hide = P => {
     if (!P.shown) return;
     P.el.style.display = 'none';
@@ -6747,9 +6813,10 @@ function openPinGroup(ids) {
   })));
   dialog.showModal();
 }
-// the building of a click on a lidar roof / landmark, when it is a metered building (registry shells keep their own card)
+// the building of a click on a lidar roof / landmark (registry shells keep their own card): a building of the energy list opens its
+// energy card, with the layer on or off; any other named lidar building becomes the chosen building without a card
 energyPickAt = (cx, cy) => {
-  if (!en.on || !en.list || !ctx.group.visible || !lidar.group.visible || walk.active) return null;
+  if (!campusMode || !ctx.group.visible || !lidar.group.visible || walk.active) return null;
   const r = canvas.getBoundingClientRect();
   mouse.set((cx - r.left) / r.width * 2 - 1, -((cy - r.top) / r.height) * 2 + 1);
   ray.setFromCamera(mouse, camera);
@@ -6761,13 +6828,16 @@ energyPickAt = (cx, cy) => {
   let osm = null;
   if (hit.object.userData.lidar) { const b = lidarBuildingAt(hit); osm = b && b.id; }
   else if (hit.object.userData.landmark) { const m = lm.list.find(x => x.slug === hit.object.userData.landmark); osm = m && m.replaces.find(i => en.byOsm.has(i)); }
-  const row = osm && en.byOsm.get(osm);
-  if (!row) return null;
+  if (hit.object.userData.landmark && !osm) { const m = lm.list.find(x => x.slug === hit.object.userData.landmark); osm = m && m.replaces[0]; }
+  if (!osm) return null;
+  if (!en.list) { energyListLoad().then(() => energyOfLidar(osm)); return null; }  // list not in yet (first second): opens when it is
+  const row = en.byOsm.get(osm);
+  if (!row) { noteOsm(osm); return null; }
   showEnergyCard(row.id);
   return '@energy:' + row.id;
 };
-energyOfLidar = osm => { if (en.on && en.byOsm.has(osm)) showEnergyCard(en.byOsm.get(osm).id); };
-energyBlockFor = reg => en.on && en.byReg.has(reg) ? energyBlock(en.byReg.get(reg).id) : null;
+energyOfLidar = osm => energyListLoad().then(() => { if (en.byOsm.has(osm)) showEnergyCard(en.byOsm.get(osm).id); else noteOsm(osm); });
+energyBlockFor = reg => campusMode && en.byReg.has(reg) ? (energyEnsure(), energyBlock(en.byReg.get(reg).id)) : null;
 function energyFocus(id, fly) {
   const r = en.byId.get(id);
   if (r && r.reg) {
@@ -6827,7 +6897,8 @@ function showEnergyCard(id) {
   delete card.dataset.building;
   card.dataset.energy = id;
   card.classList.add('show');
-  if (siteBar) siteBar.setCurrent(id);
+  setCur(id, name);
+  energyEnsure();
   requestRender();
 }
 function energyCardRefresh() {
@@ -6841,8 +6912,9 @@ function energyPanel() {  // switch, legend, "Campus right now", top users, note
   if (!body) return;
   body.hidden = !en.on;
   $('energyOn').checked = en.on;
+  if ($('energyChip')) $('energyChip').setAttribute('aria-pressed', String(en.on));
   const dash = dashUrl(null);
-  $('enDash').hidden = !dash; if (dash) $('enDash').href = dash;
+  $('enDash').hidden = !dash; if (dash) $('enDash').href = dashLink(cur.id);
   if (!en.on) return;
   const E = en.E;
   $('enLegend').replaceChildren(...(E ? E.ENERGY_CLASSES : []).map(k => h('span', { class: 'el' }, h('i', { class: 'edot ' + k.k }), k.label + (k.range ? ' ' + k.range : ''))),
@@ -6855,7 +6927,7 @@ function energyPanel() {  // switch, legend, "Campus right now", top users, note
     h('div', { class: 'enbig' }, h('b', { text: Math.round(c.totalKw).toLocaleString('en-US') }), ' kW'),
     h('div', { class: 'enote', text: c.reporting + ' of ' + c.listed + ' feed buildings with a reading' + (c.rs ? ' · ' + (c.rs.state === 'live' ? 'LIVE' : c.rs.text) : '') }));
   top.replaceChildren(h('div', { class: 'enh', text: 'Top users now' }), ...c.top.map((t, i) => {
-    const r = en.byId.get(t.id), cr = energyRow(t.id);
+    const r = en.byId.get(t.id), cr = energyPinRow(t.id, Date.now());
     return h('div', { class: 'etop', role: 'button', tabindex: '0', onclick: () => energyFocus(t.id, true) },
       h('span', { class: 'n', text: (i + 1) + '.' }), h('i', { class: 'edot ' + (cr ? cr.cls : 'na') }), h('span', { class: 'nm', text: r ? r.name : t.name }),
       h('span', { class: 'kw', text: (cr && !cr.stale ? cr.rs.value : '—') + ' kW' }), r && r.no3d ? h('small', { text: 'Approx. location' }) : !r ? h('small', { text: 'not listed' }) : null);
@@ -6867,13 +6939,14 @@ function energyPanel() {  // switch, legend, "Campus right now", top users, note
     h('div', { text: 'Source: ' + E.ENERGY_SOURCE + ' (campus_energy.json, campus_energy_history.json, energy_baseline.json on the data branch, read when the layer is on and every 10 minutes). ' + E.ENERGY_SOURCE_NOTE }),
     h('div', { text: 'Pins: ' + drawn + ' feed buildings on their roofs here, matched through the old campus map list (lidar roof shape or plan model, not surveyed). Feed buildings without a linked roof: ' + (notDrawn.join(', ') || 'none') + '. Where coordinates are available, a hollow pin shows the approximate location.' }),
     h('div', { text: 'A reading older than 24 h is grey: "No live reading". "Typical" is the hour-of-week median of the baseline file, as on the old map. Total = sum of the latest readings, which can be of different times.' }),
-    h('div', { text: 'Meter topology, forecast, water and steam, LEED and LCA panels: ' }, dash ? h('a', { href: dash, target: '_blank', rel: 'noopener', text: 'energy dashboard' }) : null, legacy ? ' · ' : null, legacy ? h('a', { href: legacy, target: '_blank', rel: 'noopener', text: 'legacy 2D map' }) : null));
+    h('div', { text: 'Meter topology, forecast, water and steam, LEED and LCA panels: ' }, dash ? dashAnchor(h('a', { href: dashLink(cur.id), target: '_blank', rel: 'noopener', text: 'energy dashboard' })) : null, legacy ? ' · ' : null, legacy ? h('a', { href: legacy, target: '_blank', rel: 'noopener', text: 'legacy 2D map' }) : null));
 }
-function energySet(on) {
+function energySet(on, boot) {
   if (!campusMode) return;
   en.on = !!on;
   clearInterval(en.timer);
-  if (en.on) { if (!en.feed) energyLoad(); else { energyPins(); energyAnchorsPoll(); } en.timer = setInterval(energyLoad, 600000); }
+  // on at page load (?layer=energy, ?bldg=): the files are read when the main thread is first idle, after the campus geometry has started
+  if (en.on) { if (!en.feed) { if (boot) idleThen(energyLoad, 1500); else energyLoad(); } else { energyPins(); energyAnchorsPoll(); } en.timer = setInterval(energyLoad, 600000); }
   else { const card = $('right'); if (card.dataset.energy) { card.classList.remove('show'); delete card.dataset.energy; } }
   energyPanel(); energyCardRefresh();
   try { const u = new URL(location.href); if (en.on) u.searchParams.set('layer', 'energy'); else u.searchParams.delete('layer'); history.replaceState(history.state, '', u); } catch (e) { /* rate limited */ }
@@ -6883,20 +6956,23 @@ function energySet(on) {
 if (siteBar) {
   const grimes = regById.get('grimes');
   siteBar.configure({
-    href: (tab, id) => tab === 'dash' ? dashLink(id) || undefined
+    href: tab => tab === 'dash' ? dashLink(cur.id) || undefined  // the chosen building (cur), also when the bar's list has no row for it
       : tab === 'grimes' && grimes && grimes.viewerUrl ? new URL(grimes.viewerUrl, registryUrl).href : undefined,
-    beforeLeave: (tab, id) => { if (tab === 'dash') noteDashLeave(id); },
+    beforeLeave: tab => { if (tab === 'dash') noteDashLeave(cur.id); },
     onPick: id => {
       if (!campusMode) { location.assign(new URL('../campus-twin/?layer=energy&bldg=' + encodeURIComponent(id), registryUrl).href); return; }
       if (en.feed) { if (!en.on) energySet(true); energyFocus(id, true); }
       else { en.focusWanted = id; if (!en.on) energySet(true); }
     }
   });
-  siteBar.setCurrent(campusMode ? params.get('bldg') : entry.id);
 }
+if (campusMode) setCur(en.focusWanted); else noteReg(entry.id);
+if ($('enDash')) dashAnchor($('enDash'));
+if (campusMode) setTimeout(() => idleThen(energyListLoad, 1500), 900);  // after the first frames: the map of clicked buildings to feed ids
 if (campusMode && $('energyOn')) {
   $('energyOn').addEventListener('change', () => energySet($('energyOn').checked));
-  energySet(params.get('layer') === 'energy' || !!en.focusWanted);
+  if ($('energyChip')) { $('energyChip').hidden = false; $('energyChip').addEventListener('click', () => energySet(!en.on)); }
+  energySet(params.get('layer') === 'energy' || !!en.focusWanted, true);
 }
 $('czOn').addEventListener('change', () => setConstruction($('czOn').checked));
 setTimeout(() => czStart().catch(e => { cz.status = 'failed'; console.info('construction zones not checked:', e && e.message); }), 1200);  // after the first frames; never blocks

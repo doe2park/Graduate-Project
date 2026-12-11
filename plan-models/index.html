@@ -302,8 +302,14 @@ body.entering .epin{opacity:0}
 #energySec .enote a,#energySec #enNote a{color:var(--cyan)}
 #enNote>div{margin-top:4px}
 #enDash{text-decoration:none}
+/* phones, campus view: one tap shows / hides the energy pins (the panel switch sits behind "Panel" there) */
+#energyChip{display:none;position:absolute;left:10px;top:10px;z-index:20;align-items:center;gap:6px;font:600 12px/1 var(--font);color:#e0e7f1;background:rgba(8,12,24,.88);border:1px solid var(--border);border-radius:999px;padding:8px 12px;min-height:34px}
+#energyChip i{width:9px;height:9px;border-radius:50%;background:conic-gradient(#34d399 0 33%,#fbbf24 0 66%,#f87171 0)}
+#energyChip[aria-pressed="true"]{border-color:var(--gold);color:var(--gold)}
+body.walking #energyChip,body.browsing #energyChip,body.entering #energyChip,body.planning #energyChip{display:none !important}
 @media(max-width:820px){.epin{width:16px;height:16px}}
 @media(max-width:820px){
+  #energyChip:not([hidden]){display:flex}
   #panelToggle{display:inline-block}
   #left{position:fixed;top:48px;bottom:0;left:0;width:min(88vw,300px);transform:translateX(-102%);transition:transform .2s}
   body.panel-open #left{transform:none}
@@ -448,6 +454,7 @@ body.entering .epin{opacity:0}
     <div id="hoverTip" hidden></div>
     <div id="hint">drag: orbit · right-drag: move · wheel: zoom to pointer · Alt: fine · click: select · Esc: clear</div>
     <div id="right"></div>
+    <button id="energyChip" type="button" aria-pressed="false" title="Latest electricity demand per building (UC Berkeley BMO feed)" hidden><i aria-hidden="true"></i>Energy use</button>
     <div id="attrib" hidden></div>
     <div id="planHud" hidden>
       <div class="ph-row">

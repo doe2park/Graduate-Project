@@ -61,6 +61,13 @@ demand" switch) puts a pin on the roof of each building of the energy feed:
   plan models. Feed buildings with coordinates and no linked model use hollow pins at
   approximate locations; places the energy feed does not report get no pin. Overlapping pins offer a building picker and the selected
   building takes priority. All pin locations are approximate.
+- **Layer off:** a click on (or search for) a building of that list still opens its card;
+  the three files are then read once. On phones an "Energy use" chip on the map turns
+  the pins on and off.
+- **Dashboard links:** the bar tab, the panel's "dashboard" link and the card's "Open in
+  dashboard" all carry the building chosen last in 3D (`?b=<id>`). A building that is not
+  on the list sends no `?b`; the dashboard then says that it shows its default building
+  (Grimes), and the same when `?b` has no row in `campus_energy.json`.
 
 ## Files
 
