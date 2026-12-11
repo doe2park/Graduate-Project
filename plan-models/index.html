@@ -265,6 +265,13 @@ body:not(.campus) .conly{display:none !important}
 .epin.lo{background:#34d399;color:#34d399}.epin.mid{background:#FDB515;color:#FDB515}.epin.hi{background:#f87171;color:#f87171}
 .epin.top::after{content:'';position:absolute;inset:-7px;border-radius:50%;border:2px solid currentColor;opacity:.9;animation:epulse 2.6s ease-out infinite}
 .epin.sel{border-color:#fff;box-shadow:0 0 0 3px rgba(253,181,21,.9),0 1px 3px rgba(0,0,0,.55)}
+.epin.approx,.edot.approx{background:#0a1220;border:2px dashed currentColor}
+.epin.approx{background:transparent;box-shadow:0 0 0 1px #142030,inset 0 0 0 1px #142030}
+.epin.sel{z-index:5}.epin.sel::before{content:attr(data-name);position:absolute;bottom:calc(100% + 4px);left:50%;transform:translateX(-50%);width:max-content;max-width:155px;padding:3px 6px;background:#0a1423;color:#fff;font:600 11px/1.25 var(--font);border-radius:3px;pointer-events:none}
+.pin-count:not(:empty){position:absolute;left:8px;top:5px;z-index:1;background:#172537;border:1px solid #92a7ba;border-radius:8px;padding:0 3px;color:white;font:600 10px/14px var(--font)}
+#pin-group{margin:auto;padding:16px;max-width:min(320px,90vw);max-height:70vh;background:#101b2a;border:1px solid #496071;border-radius:8px;color:white}
+#pin-group::backdrop{background:#02071090}#pin-group h2{font:600 16px var(--font);margin-bottom:8px}
+#pin-group button{display:block;width:100%;text-align:left;border:0;border-bottom:1px solid #334155;background:transparent;color:#dbeafe;font:14px var(--font);padding:10px;cursor:pointer}
 .epin:hover,.epin:focus-visible{outline:none;box-shadow:0 0 0 3px rgba(34,211,238,.7)}
 @keyframes epulse{0%{transform:scale(.75);opacity:.9}100%{transform:scale(1.35);opacity:0}}
 @media(prefers-reduced-motion:reduce){.epin.top::after{animation:none;opacity:.8}}
@@ -445,6 +452,10 @@ body.entering .epin{opacity:0}
     <canvas id="c" tabindex="0"></canvas>
     <div id="loading"><div class="spinner"></div><div class="msg">Loading...</div><div class="bar"><i id="bar"></i></div><div class="sub" id="loadSub"></div></div>
     <div id="labels"></div>
+    <dialog id="pin-group" aria-labelledby="pin-group-title">
+      <h2 id="pin-group-title">Buildings at this location</h2>
+      <div id="pin-options"></div><form method="dialog"><button>Close</button></form>
+    </dialog>
     <div id="hoverTip" hidden></div>
     <div id="hint">drag: orbit · right-drag: move · wheel: zoom to pointer · Alt: fine · click: select · Esc: clear</div>
     <div id="right"></div>
