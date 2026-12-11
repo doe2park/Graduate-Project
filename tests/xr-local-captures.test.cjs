@@ -93,8 +93,8 @@ test('scan-xr hosted config: 29 Nov floors, provisional label, lobby start on Le
  for(const d of [...PUBLISHED,'2026-12-24',null])assert.equal(c.hostedCfg(d,'?capture=2026-11-29'),null,String(d));
  const lc=vm.createContext({state:{hiRes:false}});vm.runInContext("var photoDir=c=>state.hiRes||(c?.local&&!c.mobile)?'':'mobile/';",lc);assert.equal(lc.photoDir(l1),'mobile/','hosted packages have the 2K mobile/ photos')});
 
-test('scan-xr hosted listing follows the headset rule for provisional captures; the capture button cycles every listed date',()=>{
- assert.equal(hostedBlock('').hostedListed(new URLSearchParams('')).length,0,'not listed by default (provisional)');
+test('scan-xr always lists the hosted 29 Nov capture (owner, 11 Dec 2026); the capture button cycles every listed date',()=>{
+ assert.equal(hostedBlock('').hostedListed(new URLSearchParams('')).length,1,'listed by default');
  assert.equal(hostedBlock('?captures=all').hostedListed(new URLSearchParams('?captures=all')).length,1);
  const c=hostedBlock('?capture=2026-11-29');assert.deepEqual(c.hostedListed(new URLSearchParams('?capture=2026-11-29')).map(x=>x.date),['2026-11-29']);
  const list=['2026-05-06','2026-10-18','2026-11-29'];assert.equal(c.nextListed('2026-10-18',list),'2026-11-29');assert.equal(c.nextListed('2026-11-29',list),'2026-05-06');

@@ -292,7 +292,7 @@ let capture=null,reg=null,stations=[],manifestURL=null,active=-1,stationBim=[0,0
 let availableCaptures=null;
 async function probeCaptures(){const ok=await Promise.all(X.CAPTURE_ORDER.map(d=>fetch(scanAssetURL(X.captureConfig(d).photo),{method:'HEAD',cache:'no-store'}).then(r=>r.ok,()=>false)));
  availableCaptures=X.CAPTURE_ORDER.filter((d,i)=>ok[i]);if(X.headsetCaptures)availableCaptures=X.headsetCaptures(availableCaptures,q);for(const o of [...$('capture').options])if(!availableCaptures.includes(o.value))o.remove();
- /* hosted captures: provisional, so listed like the other provisional dates (?captures=all, or named in ?capture=), and only when their photo manifest loads */
+ /* hosted captures: always listed (owner, 11 Dec 2026), labelled provisional, and only when their photo manifest loads */
  const hosted=hostedListed(q),hok=await Promise.all(hosted.map(c=>fetch(c.photo,{method:'HEAD',cache:'no-store'}).then(r=>r.ok,()=>false)));
  for(const [i,c] of hosted.entries())if(hok[i]&&!availableCaptures.includes(c.date)&&!(localCap&&localCap.date===c.date)){availableCaptures.push(c.date);$('capture').add(new Option(c.short+' · provisional',c.date));}
  if(localCap){availableCaptures=[localCap.date,...availableCaptures];const o=new Option(localCap.label,localCap.date);$('capture').prepend(o);}
@@ -304,7 +304,7 @@ const hostedXR=HostedCaptures.normalizeHostedCaptures(HostedCaptures.HOSTED_CAPT
 /* the capture config of a hosted date: the floor named in this link's ?floors= when the link opened that date, else its default floor */
 function hostedCfg(date,search){if(!date||!hostedXR.some(c=>c.date===date))return null;const u=new URLSearchParams(search);if(u.get('capture')!==date)u.delete('floors');u.set('capture',date);
  return HostedCaptures.xrCaptureConfig(HostedCaptures.hostedCaptureSelection('?'+u,hostedXR,X.CAPTURE_ORDER));}
-function hostedListed(params){const all=params.get('captures')==='all',want=params.get('capture');return hostedXR.filter(c=>all||c.date===want).map(c=>hostedCfg(c.date,location.search));}
+function hostedListed(params){return hostedXR.map(c=>hostedCfg(c.date,location.search));}   /* owner, 11 Dec 2026: the 29 Nov capture is always offered */
 /* the capture button cycles every listed date in the order of the menu (built-in dates, then hosted ones) */
 function nextListed(date,list){const l=Array.isArray(list)&&list.length?list:X.CAPTURE_ORDER,i=l.indexOf(date);return l[(i+1)%l.length];}
 /* END HOSTED CAPTURES */
