@@ -189,13 +189,13 @@ const cellDrawOrder=(cells,x,y,z,occ=null)=>cells.map(c=>({c,d:cellOrderDistance
    not loaded), as {id,level}, or null. release: loaded cells no longer planned at all (out of range). shrink: loaded
    cells planned at a lighter level; they are released only when a load needs the room, then reloaded lighter.
    Both lists are farthest first. */
-function nextCellWork(cells,plan,resident,x,y,z,skip=null,dist=cellDistance){   /* skip: ids not to load now (a recent failure) */
- const near=cells.map(c=>({c,d:dist(c,x,y,z)})).sort((a,b)=>a.d-b.d);let load=null;const release=[],shrink=[];
+function nextCellWork(cells,plan,resident,x,y,z,skip=null,dist=cellDistance,ahead=0){   /* skip: ids not to load now (a recent failure); ahead: also list the next loads after `load` (upcoming), for download prefetch */
+ const near=cells.map(c=>({c,d:dist(c,x,y,z)})).sort((a,b)=>a.d-b.d);let load=null;const release=[],shrink=[],upcoming=[];
  for(const {c} of near){const want=plan.get(c.id),have=resident.get(c.id);
   if(want===undefined){if(have!==undefined)release.push(c.id);continue;}
-  if(have===undefined||want<have){if(!load&&!(skip&&skip.has(c.id)))load={id:c.id,level:want};}
+  if(have===undefined||want<have){if(skip&&skip.has(c.id))continue;if(!load)load={id:c.id,level:want};else if(upcoming.length<ahead)upcoming.push({id:c.id,level:want});}
   else if(want>have)shrink.push(c.id);}
- return {load,release:release.reverse(),shrink:shrink.reverse()};
+ return {load,release:release.reverse(),shrink:shrink.reverse(),upcoming};
 }
 /* END CELL LOGIC */
 try{
@@ -283,7 +283,7 @@ try{
  });
  window.addEventListener('resize',()=>{if(!innerWidth||!innerHeight)return;camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);redraw();});
  renderer.domElement.addEventListener('webglcontextlost',e=>{e.preventDefault();fail(Error('Graphics context lost · reload or use a smaller export'));});
- async function loadScene(v,url,progressive=false){await v.addSplatScene(url,{showLoadingUI:false,progressiveLoad:progressive,splatAlphaRemovalThreshold:1});
+ async function loadScene(v,url,progressive=false,format){await v.addSplatScene(url,{showLoadingUI:false,progressiveLoad:progressive,splatAlphaRemovalThreshold:1,format});
   while(progressive&&v.isLoadingOrUnloading())await new Promise(r=>setTimeout(r,40));   /* progressive: the promise settles at the first section */
  const n=v.splatMesh.getSplatCount();if(!n)throw Error('Gaussian PLY contains no visible splats');return n;}
  const zoneLabel=document.getElementById('zoneLabel'),readyText=()=>`${count.toLocaleString()} trained splats${mobile&&manifest.mobileFile?' · Reduced mobile export':''}`;
@@ -291,10 +291,18 @@ try{
  /* CELLS MODE runtime. One GaussianSplats3D viewer per resident cell: adding or dropping a cell builds or frees only that
     cell (the library rebuilds every scene of a viewer when one is added, which is what froze the zone swaps). At most one
     cell loads at a time with a gap between loads, nearest needed cell first, so each main-thread build is short and the
-    cells around the camera are in place before it gets there. Every frame the resident cells are drawn far to near. */
+    cells around the camera are in place before it gets there. Every frame the resident cells are drawn far to near.
+    Downloads are not serialised with the builds (2026-12-11): the bytes of the next planned cells (CELL_PREFETCH, phones 1)
+    are fetched in parallel while the current one builds, and a build then reads its prefetched bytes. ?cellprefetch=0 = old. */
  const CELL_PROGRESSIVE=params.get('cellload')==='progressive';   /* the library's progressive build cuts each main-thread task but took about a second per 256 kB section here, so a cell needed tens of seconds: cells are kept small (150k) and built whole instead */
  const budgetParam=Number(params.get('cellbudget'));   /* ?cellbudget=2.5 (million splats, 0.3-6) to trade detail for frame rate */
  const CELL_BUDGET=budgetParam>=.3&&budgetParam<=6?Math.round(budgetParam*1e6):mobile?1000000:3000000,CELL_TOP=mobile?1:0,CELL_GAP=100,CELL_STILL=400,CELL_WAIT=3000,CELL_URGENT=9,CELL_MAX=mobile?16:90;/* weighted m: closer missing or upgrading cells load even while moving *//* splats resident; best level (phones: no full detail); ms between loads */
+ const CELL_PREFETCH=params.get('cellprefetch')==='0'?0:mobile?1:3,cellBytes=new Map();   /* url -> {p: Promise<Blob>, done} */
+ function prefetchCell(url){if(cellBytes.has(url))return;const e={done:false};e.p=fetch(url).then(r=>{if(!r.ok)throw Error('cell '+r.status);return r.blob();}).finally(()=>{e.done=true;});e.p.catch(()=>cellBytes.delete(url));cellBytes.set(url,e);}
+ function prefetchCells(loads){if(!CELL_PREFETCH)return;const want=new Set();for(const w of loads){if(!w)continue;const u=cellById.get(w.id)?.levels[w.level]?.url;if(u)want.add(u);}
+  for(const [u,e] of cellBytes)if(e.done&&!want.has(u))cellBytes.delete(u);   /* plan moved on: drop finished bytes nobody needs now */
+  let inflight=0;for(const e of cellBytes.values())if(!e.done)inflight++;
+  for(const u of want){if(inflight>=CELL_PREFETCH)break;if(cellBytes.has(u)||(cellLoading&&cellById.get(cellLoading.id).levels[cellLoading.level].url===u))continue;prefetchCell(u);inflight++;}}
  let cellLoading=null,cellLastLoad=0,cellNear=null,cellLabelKey='',cellMoved=0,cellPose='',cellOrder=[],cellOrderKey='',cellOcc=null;const cellFailed=new Map(),cellTiming={update:0,render:0},cellHidden=new Set();
  if(cellIndex)window.splatCellViewer=id=>residentCells.get(id)?.viewer||null;   /* diagnosis */
  if(cellIndex)window.splatHideCells=ids=>{cellHidden.clear();for(const id of ids||[])cellHidden.add(id);cellDirty=true;return [...cellHidden];};   /* diagnosis: draw without these cells *//* main-thread ms per frame, moving averages */
@@ -312,7 +320,9 @@ try{
   /* A progressive build waits for a sort after each section, and the library sorts only when the camera moves: keep
      sorting the loading viewer meanwhile, or a still camera stalls the load (it is not drawn until it is complete). */
   const pump=setInterval(()=>{if(v.initialized&&!v.sortRunning&&v.runAfterNextSort?.length&&!v.isDisposingOrDisposed())v.runSplatSort(true,true);},20);
-  try{const n=await loadScene(v,lv.url,CELL_PROGRESSIVE);
+  const pre=cellBytes.get(lv.url);let src=lv.url,blobURL=null;cellBytes.delete(lv.url);
+  if(pre){try{blobURL=URL.createObjectURL(await pre.p);src=blobURL;}catch{}}   /* prefetched bytes: no second download */
+  try{const n=await loadScene(v,src,CELL_PROGRESSIVE,blobURL?(/\.ply$/i.test(lv.url)?GS.SceneFormat.Ply:GS.SceneFormat.KSplat):undefined);
    /* compile its shader off the main thread (parallel shader compile) before the first draw: a new program variant (the
       first view viewer, with per-scene opacity) otherwise compiled on the frame it first appeared (measured 849 ms) */
    if(renderer.compileAsync&&v.splatMesh?.material)await renderer.compileAsync(v.splatMesh,camera).catch(()=>{});
@@ -323,7 +333,7 @@ try{
    const old=residentCells.get(id);residentCells.set(id,{level,viewer:v,count:n,opacity:unit.view?(old?old.opacity:0):1});   /* a new view chunk fades in */
    if(unit.view)setViewOpacity(residentCells.get(id));old?.viewer.dispose().catch(()=>{});loadedZones++;cellDirty=true;}
   catch(e){v.dispose().catch(()=>{});cellFailed.set(id,performance.now()+15000);if(state!=='ready')throw e;}
-  finally{clearInterval(pump);cellLoading=null;cellLastLoad=performance.now();}
+  finally{clearInterval(pump);if(blobURL)URL.revokeObjectURL(blobURL);cellLoading=null;cellLastLoad=performance.now();}
  }
  function cellTick(now){
   const p=camera.position,levels=cellLevels();
@@ -339,8 +349,9 @@ try{
   const activeViewsIn=units.every(u=>!u.view||u.zone!==activeZone||!lastPlan.has(u.id)||residentCells.get(u.id)?.opacity>=1);if(prevCellsIn&&activeViewsIn)prevZone=null;
   const dist=(c,x,y,z)=>viewPlanDistance(c,cellOrderDistance(c,x,y,z,cellOcc,1),activeZone,nextZone,prevZone,soonZone),plan=planCells(units,p.x,p.y,p.z,CELL_BUDGET,CELL_TOP,levels,CELL_RANGES,dist,CELL_MAX);lastPlan=plan;if(pendingZone!==null)pendingPlanned=true;
   const skip=new Set([...cellFailed].filter(([,until])=>until>now).map(([id])=>id));
-  const work=nextCellWork(units,plan,levels,p.x,p.y,p.z,skip,dist);
+  const work=nextCellWork(units,plan,levels,p.x,p.y,p.z,skip,dist,CELL_PREFETCH);
   for(const id of work.release)releaseCell(id);
+  prefetchCells([work.load,...work.upcoming]);   /* network only: the builds below stay one at a time */
   if(!work.load||cellLoading||now-cellLastLoad<CELL_GAP)return;
   /* A cell build blocks the main thread briefly. Cells needed soon load at once; the others
      (CELL_URGENT) wait until the camera has been still for CELL_STILL ms, or CELL_WAIT ms have passed, so walking stays smooth. */
@@ -383,7 +394,7 @@ try{
  if(cellIndex?.occupancy){const o=cellIndex.occupancy;   /* optional: without it the order is by plain station distance */
   try{const r=await fetch(o.url);if(r.ok){const bits=new Uint8Array(await r.arrayBuffer());if(bits.length*8>=o.shape[0]*o.shape[1]*o.shape[2])cellOcc={...o,bits};}}catch{}}
  if(cellIndex){renderer.autoClear=false;   /* the cells are composed into one frame */
-  const p=camera.position,levels=new Map(),dist=(c,x,y,z)=>cellOrderDistance(c,x,y,z,cellOcc,1),plan=planCells(cellIndex.cells,p.x,p.y,p.z,CELL_BUDGET,CELL_TOP,levels,CELL_RANGES,dist),first=nextCellWork(cellIndex.cells,plan,levels,p.x,p.y,p.z,null,dist).load;   /* views follow once the camera zone is known */
+  const p=camera.position,levels=new Map(),dist=(c,x,y,z)=>cellOrderDistance(c,x,y,z,cellOcc,1),plan=planCells(cellIndex.cells,p.x,p.y,p.z,CELL_BUDGET,CELL_TOP,levels,CELL_RANGES,dist),first=nextCellWork(cellIndex.cells,plan,levels,p.x,p.y,p.z,null,dist).load;   /* views follow once the camera zone is known; no prefetch before the first cell: it would share the link and delay the first frame */   /* views follow once the camera zone is known */
   await loadCell(first.id,first.level);if(!residentCells.size)throw Error('Gaussian cell unavailable');cellLabel();
  }
  else{count=await loadScene(viewer,assetURL.href);loadedZones=zoneEntries?1:0;}

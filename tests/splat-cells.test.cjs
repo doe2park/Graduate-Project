@@ -152,3 +152,17 @@ test('the cells runtime keeps the existing modes intact',()=>{
  for(const d of fs.readdirSync(f)){const p=path.join(f,d,'index.json');if(!/^\d{8}T\d{6}$/.test(d)||!fs.existsSync(p))continue;   // exported sets only
   const n=logic().normalizeCellIndex(JSON.parse(fs.readFileSync(p,'utf8')),'http://127.0.0.1:8790/work/gaussian-building/2026-11-29/cells/'+d+'/index.json');
   assert.ok(n.cells.length>1);for(const c of n.cells)assert.ok(c.levels.length===3);for(const v of n.views)assert.ok(v.view&&v.levels.length>=1);}});
+
+/* DOWNLOAD PREFETCH (2026-12-11): the next planned cells download in parallel, builds stay one at a time */
+test('next work can list the loads after the first (for download prefetch); default lists none',()=>{const {nextCellWork}=logic();
+ const cells=[ready('a',0,0,1),ready('b',5,0,1),ready('c',20,0,1),ready('d',50,0,1)];
+ const plan=new Map([['a',0],['b',0],['c',1],['d',2]]),res=new Map([['a',0]]);
+ assert.equal(JSON.stringify(nextCellWork(cells,plan,res,0,1,0).upcoming),'[]');
+ const w=nextCellWork(cells,plan,res,0,1,0,null,undefined,2);assert.equal(w.load.id,'b');assert.equal(JSON.stringify(w.upcoming),JSON.stringify([{id:'c',level:1},{id:'d',level:2}]));
+ assert.equal(JSON.stringify(nextCellWork(cells,plan,res,0,1,0,new Set(['c']),undefined,2).upcoming),JSON.stringify([{id:'d',level:2}]),'a failed cell is not prefetched')});
+test('prefetch wiring: desktop 3 / phones 1 downloads ahead, ?cellprefetch=0 off, one build at a time, nothing before the first cell',()=>{
+ const src=require('node:fs').readFileSync(require('node:path').join(__dirname,'../scan-splat.html'),'utf8');
+ assert.match(src,/const CELL_PREFETCH=params\.get\('cellprefetch'\)==='0'\?0:mobile\?1:3,cellBytes=new Map\(\);/);
+ assert.match(src,/prefetchCells\(\[work\.load,\.\.\.work\.upcoming\]\);[^\n]*\n  if\(!work\.load\|\|cellLoading\|\|now-cellLastLoad<CELL_GAP\)return;/,'prefetch before the one-build gate');
+ assert.match(src,/GS\.SceneFormat\.KSplat/);assert.match(src,/URL\.revokeObjectURL\(blobURL\)/);
+ assert.match(src,/first=nextCellWork\(cellIndex\.cells,plan,levels,p\.x,p\.y,p\.z,null,dist\)\.load;/)});
