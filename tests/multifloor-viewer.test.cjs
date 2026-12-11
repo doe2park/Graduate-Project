@@ -46,7 +46,8 @@ test('local multi-floor package (if built) is labelled provisional, keeps Level 
 test('one-floor view (?floors=L2 / L3) is Oct 18 only, on every host, and points into the published per-floor packages',()=>{const c=floorBlock();
  for(const host of ['127.0.0.1','localhost','doe2park.github.io','pages.emu'])for(const f of ['L2','L3']){const s=c.sel('?capture=2026-10-18&floors='+f,host,{date:'2026-10-18'});
   assert.equal(s.photo,c.per[f]);assert.equal(s.photo,'scan-assets/captures/2026-10-18/floors/'+f+'/panoramas/manifest.json');assert.equal(s.floors,f);assert.equal(s.published,true);
-  assert.ok(fs.existsSync(path.join(__dirname,'..',s.photo)),s.photo);assert.equal(c.sel('?capture=2026-09-17&floors='+f,host,{date:'2026-09-17'}),null)}
+  if(fs.existsSync(path.join(__dirname,'..','scan-assets')))assert.ok(fs.existsSync(path.join(__dirname,'..',s.photo)),s.photo);   // scan-assets/ is absent in a fresh clone (served from grimes-scans)
+ assert.equal(c.sel('?capture=2026-09-17&floors='+f,host,{date:'2026-09-17'}),null)}
  assert.equal(c.sel('?capture=2026-10-18&floors=L1','localhost',{date:'2026-10-18'}),null);assert.equal(c.sel('?capture=2026-10-18&floors=toString','doe2park.github.io',{date:'2026-10-18'}),null);
  assert.equal(c.sel('?capture=2026-10-18&floors=all','localhost',{date:'2026-10-18'}).floors,'all');assert.equal(c.sel('?capture=2026-10-18&floors=all','doe2park.github.io',{date:'2026-10-18'}),null);
  for(const p of Object.values(c.per))assert.doesNotMatch(p,/capture-local/);

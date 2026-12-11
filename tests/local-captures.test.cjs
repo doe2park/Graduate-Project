@@ -111,7 +111,7 @@ test('hosted paths: exactly the sibling-site prefixes; local paths: still only c
 test('wiring: hosted options join the picker newest first on every host; the probe uses the listed capture\'s own manifest; localhost local file first',()=>{
  assert.match(src,/for\(const c of hostedCaptures\)capturePicker\.add\(new Option\(c\.label,c\.date\),\[\.\.\.capturePicker\.options\]\.find\(o=>o\.value<c\.date\)\|\|null\);/);
  assert.match(src,/const configCapture=localCaptureSelection\([^;]*\)\|\|hostedCaptureSelection\(location\.search,hostedCaptures,Object\.keys\(CAPTURE_SHORT\)\);/);
- assert.match(src,/function captureAvailable\(date\)\{return fetch\(capturePhotoManifest\(date\)/);
+ assert.match(src,/function captureAvailable\(date\)\{return fetch\(scanAssetURL\(capturePhotoManifest\(date\)\)/);
  assert.match(src,/n\.textContent=loc\?'LOCAL · provisional, not surveyed':'Insta360 X5 walk · provisional, not surveyed'/);
  assert.match(src,/if\(!o\)capturePicker\.add\(new Option\(c\.label,c\.date\),0\);else\{o\.textContent=c\.label;o\.dataset\.local='1';\}/);
  assert.match(src,/captureAvailable\(o\.value\)\.then\(ok=>\{if\(ok\|\|o\.dataset\.local\)return;/)});

@@ -5,6 +5,9 @@ import hashlib, json, math, sys, unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+# scan-assets/ is served from the grimes-scans / grimes-scan-media sites (2026-12-10) and is absent in a fresh clone or CI;
+# tests that read the real capture files there are skipped without it.
+NEEDS_SCANS = unittest.skipUnless((ROOT / 'scan-assets').is_dir(), 'scan-assets/ not in this checkout (served from grimes-scans / grimes-scan-media)')
 sys.path.insert(0, str(ROOT / 'scripts'))
 import build_capture_update as B
 
@@ -29,6 +32,7 @@ class RouteRule(unittest.TestCase):
         self.assertEqual([(g['from'], g['to']) for g in gaps], [(1, 2), (2, 3)])
         self.assertEqual([x['neighbors'] for x in s], [[1], [0], [], [4], [3]])
 
+    @NEEDS_SCANS
     def test_rule_reproduces_sep17_edges(self):
         _, m = load('2026-09-17'); s = [{'position': x['position'], 'neighbors': []} for x in m['stations']]
         edges, gaps = B.route(s)

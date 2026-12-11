@@ -30,6 +30,7 @@ const TYPES = {html: 'text/html', js: 'text/javascript', mjs: 'text/javascript',
     if (!fs.existsSync(f)) return r.fulfill({status: 404, body: 'not found'});
     r.fulfill({status: 200, body: fs.readFileSync(f), contentType: TYPES[path.extname(f).slice(1)] || 'application/octet-stream'});
   });
+  await context.route(/^https:\/\/doe2park\.github\.io\/grimes-scan(-media)?\/.*\.(jpe?g|webp|png)(\?.*)?$/i, r => r.abort());   // capture photos come from the scan sites since 2026-12-10
   const page = await context.newPage(), errors = [];
   page.on('request', q => { if (q.url().startsWith(SERVER)) toLaptop.push(q.method() + ' ' + new URL(q.url()).pathname); });
   page.on('pageerror', e => errors.push('pageerror: ' + e.message));

@@ -82,7 +82,7 @@ Desktop Explorer defaults to all ten BIM layers, and the full model draws progre
 | `tests/bim-explorer-deployment.test.mjs` | Deployment/source contract tests |
 | `bim-explorer-assets/` | Catalog, small examples, vendor decoders and build manifest |
 | `buildings/grimes/` | Canonical GLBs and identity sidecars |
-| `scan-assets/` | Published capture packages, panoramas, earlier meshes and published Gaussian scenes |
+| `scan-assets/` | Published capture packages, panoramas, earlier meshes and published Gaussian scenes. Since 2026-12-10 not tracked here: served from the public sites `doe2park/grimes-scans` (meshes, `captures/`, `mobile/`) and `doe2park/grimes-scan-media` (`gaussian/`, `panoramas/`), resolved by `twin/scan-assets.js`; the local folder stays for scripts |
 | `scan-compare.html`, `scan-photo.html`, `scan-bim.html`, `scan-splat.html` | Scan/BIM comparison and its panes (single-HTML pages) |
 | `scan-xr.html`, `mr/`, `vr/` | Headset pages and their short entry addresses |
 | `twin/xr-core.js`, `twin/mr-align.js`, `twin/xr-spatial-tier.mjs`, `twin/overlay-visibility.js` | Headset logic kept testable outside the page: stations, alignment, spatial batching, visibility |

@@ -1,4 +1,5 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const SCANS={skip:!require('node:fs').existsSync(require('node:path').join(__dirname,'../scan-assets'))&&'scan-assets/ not in this checkout (served from grimes-scans / grimes-scan-media)'};
 const src=fs.readFileSync(require('node:path').join(__dirname,'../scan-compare.html'),'utf8');
 function select(q){const block=src.match(/\/\* CAPTURE SELECTION \*\/([\s\S]*?)\/\* END CAPTURE SELECTION \*\//);assert.ok(block,'dated capture selection exists');const c={URLSearchParams};vm.createContext(c);vm.runInContext(block[1],c);return c.captureSelection(q)}
 test('latest capture selects its own photos, mesh and provisional registration',()=>{const c=select('');assert.equal(c.date,'2026-10-18');assert.match(c.photo,/2026-10-18/);assert.match(c.registration,/2026-10-18/);assert.match(c.mesh,/capture=2026-10-18/);assert.equal(c.provisional,true)});
@@ -8,7 +9,7 @@ test('unrecognized capture values cannot inject asset paths',()=>{assert.equal(s
 test('Oct 18 capture selects its own photos and provisional registration; May and Sep unchanged',()=>{const c=select('?capture=2026-10-18');assert.equal(c.date,'2026-10-18');assert.equal(c.photo,'scan-assets/captures/2026-10-18/panoramas/manifest.json');assert.equal(c.registration,'scan-assets/captures/2026-10-18/registration.json');assert.equal(c.provisional,true);assert.equal(select('?capture=2026-09-17').photo,'scan-assets/captures/2026-09-17/panoramas/manifest.json');assert.equal(select('?capture=2026-05-06').provisional,false)});
 test('Oct 18 Gaussian is its own zone index, never the May scene',()=>{const c=select('?mode=splat&capture=2026-10-18');assert.equal(c.date,'2026-10-18');assert.equal(c.display,'splat');assert.equal(c.gaussian.kind,'zones');assert.equal(c.gaussian.path,'scan-assets/gaussian/2026-10-18/zones/index.json');assert.doesNotMatch(c.gaussian.path,/2026-05-06/)});
 test('capture picker lists every selectable date, Oct and Sep labelled provisional',()=>{const opts=[...src.match(/<select id="captureDate"[^>]*>([\s\S]*?)<\/select>/)[1].matchAll(/<option value="([^"]+)">([^<]+)<\/option>/g)].map(m=>[m[1],m[2]]);assert.deepEqual(opts.map(o=>o[0]),['2026-10-18','2026-09-17','2026-05-06']);for(const [d,l] of opts){assert.equal(select('?capture='+d).date,d);if(d!=='2026-05-06')assert.match(l,/Provisional/)}});
-test('every provisional capture package exists with project-frame-provisional status',()=>{const fsp=require('node:path');for(const d of ['2026-09-17','2026-10-18']){const c=select('?capture='+d),r=JSON.parse(fs.readFileSync(fsp.join(__dirname,'..',c.registration),'utf8')),m=JSON.parse(fs.readFileSync(fsp.join(__dirname,'..',c.photo),'utf8'));assert.equal(r.status,'project-frame-provisional');assert.equal(m.captureDate,d);assert.equal(m.exportedStations,m.stations.length)}});
+test('every provisional capture package exists with project-frame-provisional status',SCANS,()=>{const fsp=require('node:path');for(const d of ['2026-09-17','2026-10-18']){const c=select('?capture='+d),r=JSON.parse(fs.readFileSync(fsp.join(__dirname,'..',c.registration),'utf8')),m=JSON.parse(fs.readFileSync(fsp.join(__dirname,'..',c.photo),'utf8'));assert.equal(r.status,'project-frame-provisional');assert.equal(m.captureDate,d);assert.equal(m.exportedStations,m.stations.length)}});
 
 /* capture-aware Gaussian (2026-10-19) */
 function block(){const m=src.match(/\/\* CAPTURE SELECTION \*\/([\s\S]*?)\/\* END CAPTURE SELECTION \*\//);const c={URLSearchParams};vm.createContext(c);vm.runInContext(m[1]+';this.gaussianOptionLabel=gaussianOptionLabel;this.gaussianZoneSummary=gaussianZoneSummary;',c);return c}
@@ -51,7 +52,7 @@ test('Oct 18 Gaussian zones are offered on every host; May and Sep unchanged',()
  assert.match(src,/const capture=captureForHost\(captureSelection\(location\.search\),location\.hostname\)/)});
 test('published Oct 18 zone index leaves out zone B (seated people)',()=>{const p=require('node:path'),f=p.join(__dirname,'../scan-assets/gaussian/2026-10-18/zones/index.json');if(!fs.existsSync(f))return;
  const idx=JSON.parse(fs.readFileSync(f,'utf8'));assert.deepEqual(idx.zones.map(z=>z.id),['l1-a','l1-c','l1-d']);assert.match(idx.privacy,/Zone B is not published/);assert.doesNotMatch(idx.privacy,/fully anonymi[sz]ed/)});
-test('the published Oct 18 package records the manual review and approval, never "fully anonymised"',()=>{const p=require('node:path'),d=p.join(__dirname,'../scan-assets/captures/2026-10-18');
+test('the published Oct 18 package records the manual review and approval, never "fully anonymised"',SCANS,()=>{const p=require('node:path'),d=p.join(__dirname,'../scan-assets/captures/2026-10-18');
  const m=JSON.parse(fs.readFileSync(p.join(d,'panoramas/manifest.json'),'utf8')),pr=JSON.parse(fs.readFileSync(p.join(d,'provenance.json'),'utf8')).privacy;
  assert.match(m.privacy,/manual contact-sheet review/);assert.match(m.privacy,/2026-10-28/);assert.match(m.privacy,/not a claim of full anonymisation/);assert.doesNotMatch(m.privacy,/review required before publishing/);
  assert.equal(pr.manualReview.status,'done');assert.equal(pr.manualReview.publishApproved,'2026-10-28');assert.match(pr.manualReview.method,/automatic blur \+ manual contact-sheet review/);
@@ -66,13 +67,14 @@ test('public hosts: ?capture=2026-10-18&floors=L2|L3 open the published floor pa
   assert.equal(cap.splatRefused,extra==='&mode=splat');assert.equal(cap.gaussianLevel1Only,true);
   assert.equal(cap.date,'2026-10-18');assert.equal(cap.gaussian,null);assert.equal(cap.display,'photo');assert.equal(cap.registration,'scan-assets/captures/2026-10-18/registration.json');
   assert.equal(fl.photo,'scan-assets/captures/2026-10-18/floors/'+f+'/panoramas/manifest.json');assert.equal(fl.floors,f);
+  if(SCANS.skip)continue;   // the package file itself is checked only where scan-assets/ is on disk
   const m=JSON.parse(fs.readFileSync(p.join(__dirname,'..',fl.photo),'utf8'));assert.equal(m.level,f);assert.equal(m.status,'published-provisional');assert.equal(m.exportedStations,m.stations.length)}
  for(const host of ['doe2park.github.io','pages.emu']){assert.equal(c.multiFloorSelection('?capture=2026-10-18&floors=all',host,c.captureSelection('?capture=2026-10-18')),null);
   assert.equal(c.multiFloorSelection('?capture=2026-09-17&floors=L2',host,c.captureSelection('?capture=2026-09-17')),null)}
  {const l1=c.captureSelection('?capture=2026-10-18&mode=splat');assert.equal(c.captureForFloors(l1,null),l1);assert.equal(c.captureForFloors(l1,{floors:'all'}),l1);}
  assert.match(src,/Object\.assign\(capture,captureForFloors\(capture,floorsPreview\),\{photo:floorsPreview\.photo\}\)/);
  assert.equal(c.captureSelection('?capture=2026-10-18&floors=L3').photo,'scan-assets/captures/2026-10-18/panoramas/manifest.json','captureSelection ignores floors')});
-test('the published floor packages record the privacy method and owner approval, never "fully anonymised", and an honest placement',()=>{const p=require('node:path');
+test('the published floor packages record the privacy method and owner approval, never "fully anonymised", and an honest placement',SCANS,()=>{const p=require('node:path');
  for(const f of ['L2','L3']){const d=p.join(__dirname,'../scan-assets/captures/2026-10-18/floors',f),m=JSON.parse(fs.readFileSync(p.join(d,'panoramas/manifest.json'),'utf8')),pr=JSON.parse(fs.readFileSync(p.join(d,'provenance.json'),'utf8'));
   assert.match(m.privacy,/^automatic blur \(strict\) \+ manual blur boxes after manual review of every image; publishing approved by the owner on 2026-10-28; not a claim of full anonymisation/);
   assert.equal(pr.privacy.manualReview.status,'done');assert.equal(pr.privacy.manualReview.publishApproved,'2026-10-28');assert.equal(pr.sourceVideo,'VID_20261018_153400_00_477.insv');

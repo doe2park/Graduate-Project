@@ -18,7 +18,7 @@ const distance=(a,b)=>Math.hypot(...a.map((v,i)=>v-b[i]));
   const page=await browser.newPage(mobile?{viewport:{width:390,height:844},isMobile:true,hasTouch:true,deviceScaleFactor:2}:{viewport:{width:1440,height:1000}}),errors=[];
   page.on('pageerror',error=>errors.push(error.message));
   const manifestURL=new URL(manifestPath,base+'/');
-  await page.route(url=>url.pathname==='/scan-assets/gaussian/2026-05-06/viewer.json',route=>route.fulfill({json:{...manifest,file:new URL(manifest.file,manifestURL).pathname,...(manifest.mobileFile?{mobileFile:new URL(manifest.mobileFile,manifestURL).pathname}:{})}}));
+  await page.route(url=>['/scan-assets/gaussian/2026-05-06/viewer.json','/grimes-scan-media/gaussian/2026-05-06/viewer.json'].includes(url.pathname),route=>route.fulfill({json:{...manifest,file:new URL(manifest.file,manifestURL).href,...(manifest.mobileFile?{mobileFile:new URL(manifest.mobileFile,manifestURL).href}:{})}}));
   await page.goto(base+'/scan-compare.html?mode=splat');
   await page.waitForFunction(()=>document.querySelector('#scanMode').value==='splat');
   const splat=page.frames().find(f=>f.url().includes('scan-splat')),bim=page.frames().find(f=>f.url().includes('pane=bim'));

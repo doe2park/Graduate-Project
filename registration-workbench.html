@@ -17,7 +17,7 @@ body[data-mode="heading"] .landmark-only,body[data-mode="landmarks"] .heading-on
 @media(max-width:1000px){main{grid-template-columns:1fr 1fr;grid-template-rows:1fr auto}aside{grid-column:1/-1;max-height:45vh}}
 </style>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/"}}</script>
-<script src="registration-core.js?v=1"></script></head><body data-mode="landmarks">
+<script src="twin/scan-assets.js"></script><script src="registration-core.js?v=1"></script></head><body data-mode="landmarks">
 <header><h1>Registration workbench</h1>
 <label>Capture <select id="capture"><option value="2026-09-17">Sep 17, 2026</option><option value="2026-05-06">May 6, 2026</option></select></label>
 <span role="group" aria-label="Mode"><button id="modeLandmarks" aria-pressed="true">1 · Landmark pairs</button> <button id="modeHeading" aria-pressed="false">2 · Photo heading</button></span>
@@ -82,9 +82,9 @@ const draco=new DRACOLoader().setDecoderPath('https://www.gstatic.com/draco/vers
 let baseline=null,manifest=null;const scanMeshes=[],bimMeshes=[],scanRoot=new THREE.Group(),bimRoot=new THREE.Group();scanRoot.rotation.x=-Math.PI/2;L.scene.add(scanRoot);
 bimRoot.rotation.y=Math.PI;bimRoot.position.fromArray(EQUIP_OFFSET);R.scene.add(bimRoot);
 async function loadAll(){
- [baseline,manifest]=await Promise.all([fetch(cfg.baseline).then(r=>r.json()),fetch(cfg.manifest).then(r=>r.json())]);
+ [baseline,manifest]=await Promise.all([fetch(scanAssetURL(cfg.baseline)).then(r=>r.json()),fetch(scanAssetURL(cfg.manifest)).then(r=>r.json())]);
  for(const [i,s] of manifest.stations.entries()){const o=document.createElement('option');o.value=i;o.textContent=(i+1)+' · '+s.id;$('station').appendChild(o);}
- for(const [i,p] of cfg.mesh.entries()){status(`Loading scan mesh ${i+1}/${cfg.mesh.length}…`);const g=await loader.loadAsync(p);g.scene.traverse(o=>{if(o.isMesh){const m=o.material;o.material=new THREE.MeshBasicMaterial({map:m.map,side:THREE.DoubleSide});m.dispose();scanMeshes.push(o);}});scanRoot.add(g.scene);}
+ for(const [i,p] of cfg.mesh.entries()){status(`Loading scan mesh ${i+1}/${cfg.mesh.length}…`);const g=await loader.loadAsync(scanAssetURL(p));g.scene.traverse(o=>{if(o.isMesh){const m=o.material;o.material=new THREE.MeshBasicMaterial({map:m.map,side:THREE.DoubleSide});m.dispose();scanMeshes.push(o);}});scanRoot.add(g.scene);}
  scanRoot.updateMatrixWorld(true);const sb=new THREE.Box3().setFromObject(scanRoot),sc=sb.getCenter(new THREE.Vector3());L.controls.target.copy(sc);L.camera.position.copy(sc).add(new THREE.Vector3(0,45,25));L.controls.update();L.dirty=true;
  for(const [i,p] of BIM_LAYERS.entries()){status(`Loading BIM layer ${i+1}/${BIM_LAYERS.length}…`);const g=await loader.loadAsync(p);const light=/lighting/.test(p);g.scene.traverse(o=>{if(o.isMesh){for(const m of Array.isArray(o.material)?o.material:[o.material])m?.dispose();o.material=light?BIM_MAT.lighting:BIM_MAT.arch;o.userData.layer=light?'lighting':'arch';bimMeshes.push(o);}});bimRoot.add(g.scene);}
  bimRoot.updateMatrixWorld(true);syncBim();status('Ready · '+capture+' · baseline '+baseline.status);updateCli();
@@ -152,7 +152,7 @@ function stationQuaternion(s,offsetDeg){const q=new THREE.Quaternion().copy(axis
 const offsetOf=s=>headingStore[s.id]?.offset||0;
 async function showStation(i){
  stationIndex=Math.max(0,Math.min(manifest.stations.length-1,i));$('station').value=stationIndex;const s=manifest.stations[stationIndex];headingPicks=[];renderHeadingPicks();
- const tex=await texLoader.loadAsync(new URL('mobile/'+s.file,new URL(cfg.manifest,location.href)).href);tex.colorSpace=THREE.SRGBColorSpace;stationTex?.dispose();stationTex=tex;sphere.material.map=tex;sphere.material.needsUpdate=true;
+ const tex=await texLoader.loadAsync(new URL('mobile/'+s.file,new URL(scanAssetURL(cfg.manifest),location.href)).href);tex.colorSpace=THREE.SRGBColorSpace;stationTex?.dispose();stationTex=tex;sphere.material.map=tex;sphere.material.needsUpdate=true;
  const p=RC.apply(currentReg(),s.position);sphere.position.fromArray(p);R.camera.position.fromArray(p);const fwd=new THREE.Vector3(0,0,-1);R.controls.target.copy(R.camera.position).addScaledVector(fwd,.01);R.controls.update();
  $('headingSlider').value=offsetOf(s);applyHeading();
 }

@@ -77,7 +77,7 @@ The separate **Cupix-independent September raw-video pilot** uses Insta360 Studi
 | `viewer-src/bim-explorer/` | Modular source for the public BIM explorer; rebuild the committed root HTML after edits |
 | `bim-explorer-assets/` | Source catalog, small examples and Draco decoders for the explorer |
 | `buildings/grimes/` | BIM geometry and element-property sidecars |
-| `scan-assets/` | Published scan meshes, photos and capture manifests |
+| `scan-assets/` | Published scan meshes, photos and capture manifests. Not in git since 2026-12-10 (GitHub Pages 1 GB limit): served byte-identical from [grimes-scans](https://doe2park.github.io/grimes-scans/) (meshes, `captures/`, `mobile/`) and [grimes-scan-media](https://doe2park.github.io/grimes-scan-media/) (`gaussian/`, `panoramas/`); pages map `scan-assets/...` paths with `twin/scan-assets.js` (`?scans=local` on a dev host reads the local folder) |
 | `alignment-analysis/accepted-registration.json` | May registration record |
 | `scripts/` and `tests/` | Processing, provenance and validation tools |
 | `docs/` | Methods, evidence, limitations and collaboration guidance |

@@ -27,7 +27,7 @@ const URL_ = BASE + '/scan-xr.html?mode=ar&place=demo&sensors=demo&scene=air&lay
     try { HTMLMediaElement.prototype.play = function () { return Promise.resolve(); }; } catch (e) {}
     for (const k of ['AudioContext', 'webkitAudioContext', 'OfflineAudioContext']) { try { Object.defineProperty(window, k, {value: undefined, configurable: false}); } catch (e) {} }
   });
-  await context.route(/\.(jpe?g|webp|png)(\?.*)?$/i, r => r.request().url().includes('/scan-assets/') || r.request().url().includes('/scans/') ? r.abort() : r.continue());
+  await context.route(/\.(jpe?g|webp|png)(\?.*)?$/i, r => r.request().url().includes('/scan-assets/') || r.request().url().includes('/scans/') || r.request().url().includes('/grimes-scan') ? r.abort() : r.continue());
   const page = await context.newPage(), errors = [];
   page.on('pageerror', e => errors.push('pageerror: ' + e.message));
   page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource|ERR_FAILED|net::/.test(m.text())) errors.push('console: ' + m.text()); });

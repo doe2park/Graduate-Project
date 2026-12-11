@@ -4,12 +4,16 @@
 const {test} = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
 const {pathToFileURL} = require('node:url');
 const X = require('../twin/xr-core.js'), RC = require('../registration-core.js'), EC = require('../twin/element-cards.js');
-const root = path.join(__dirname, '..'), read = f => fs.readFileSync(path.join(root, f), 'utf8'), json = f => JSON.parse(read(f));
+const root = path.join(__dirname, '..'), read = f => fs.readFileSync(path.join(root, f), 'utf8');
+/* scan-assets/ is served from the grimes-scans / grimes-scan-media sites (2026-12-10) and is not in a fresh clone or CI:
+   its files read as null there and the tests that need them are skipped (SCANS). */
+const HAVE_SCANS = fs.existsSync(path.join(root, 'scan-assets')), SCANS = {skip: !HAVE_SCANS && 'scan-assets/ not in this checkout (served from grimes-scans / grimes-scan-media)'};
+const json = f => (!HAVE_SCANS && f.startsWith('scan-assets/')) ? null : JSON.parse(read(f));
 const near = (a, b, eps = 1e-9) => a.forEach((v, k) => assert.ok(Math.abs(v - b[k]) < eps, `${a} vs ${b}`));
 const MAY = json('alignment-analysis/accepted-registration.json'), SEP = json('scan-assets/captures/2026-09-17/registration.json'), OCT = json('scan-assets/captures/2026-10-18/registration.json');
 const MANIFESTS = {may: json('scan-assets/panoramas/manifest.json'), sep: json('scan-assets/captures/2026-09-17/panoramas/manifest.json')};
 
-test('captures: May 6 default + accepted registration, Sep 17 provisional; paths match scan-compare captureSelection', () => {
+test('captures: May 6 default + accepted registration, Sep 17 provisional; paths match scan-compare captureSelection', SCANS, () => {
   const html = read('scan-compare.html'), fn = html.match(/function captureSelection\(search\)\{[\s\S]*?\n\}/);
   assert.ok(fn, 'scan-compare captureSelection exists');
   const sel = vm.runInNewContext(fn[0] + ';captureSelection', {URLSearchParams});
@@ -42,7 +46,7 @@ test('captures: May 6 default + accepted registration, Sep 17 provisional; paths
   assert.equal(X.validRegistration({rotationYDegrees: 1, translation: [0, 0, 0], scale: 1.01}), false);
 });
 
-test('BIM root group = exact inverse of registration-core apply (so BIM lands where the web overlay puts it)', () => {
+test('BIM root group = exact inverse of registration-core apply (so BIM lands where the web overlay puts it)', SCANS, () => {
   for (const reg of [MAY, SEP, {rotationYDegrees: -137.25, translation: [3, -1, 9], scale: 1}]) {
     const tf = X.bimRootTransform(reg);
     for (const p of [[0, 0, 0], [-35.2, 5.1, -25], [12.3, 6.1, -4.2], [55, 11, 41]]) {
@@ -53,7 +57,7 @@ test('BIM root group = exact inverse of registration-core apply (so BIM lands wh
   }
 });
 
-test('placement consistency with scan-compare convert(): same camera-relative direction to every BIM point', () => {
+test('placement consistency with scan-compare convert(): same camera-relative direction to every BIM point', SCANS, () => {
   const html = read('scan-compare.html'), fn = html.match(/function convert\(p,from\)\{[\s\S]*?\n\}/);
   assert.ok(fn, 'scan-compare convert exists');
   for (const reg of [MAY, SEP]) {
@@ -83,7 +87,7 @@ test('photo sphere orientation matches scan-photo stationOrientation (Three.js)'
   }
 });
 
-test('neighbour navigation = scan-photo chooseWalkNeighbor on both real manifests', () => {
+test('neighbour navigation = scan-photo chooseWalkNeighbor on both real manifests', SCANS, () => {
   const fn = read('scan-photo.html').match(/function chooseWalkNeighbor\([\s\S]*?\n}/), ref = vm.runInNewContext(fn[0] + ';chooseWalkNeighbor');
   let moves = 0;
   for (const m of Object.values(MANIFESTS)) for (let i = 0; i < m.stations.length; i++) for (let k = 0; k < 16; k++) {
@@ -268,7 +272,7 @@ test('point-and-go: floor spot -> nearest station, cone ≤ 30° / ≤ 15 m, det
   assert.match(X.targetLabel({ok: false, reason: 'Point toward a captured position'}), /Point toward/);
 });
 
-test('point-and-go on the real May 6 manifest: from the default station every far station in view is reachable by pointing', () => {
+test('point-and-go on the real May 6 manifest: from the default station every far station in view is reachable by pointing', SCANS, () => {
   const m = MANIFESTS.may, s = m.stations, i0 = s.findIndex(x => x.id === m.defaultStation), here = s[i0].position, route = X.routeDistances(s, i0);
   assert.ok(route.filter(Number.isFinite).length > 50, 'station graph connected');
   const o = [here[0], here[1] - .4, here[2]];
@@ -334,7 +338,7 @@ test('scan-xr.html wiring: shared scripts, pinned three, overlay layer set, no e
 const MAY_G = json('scan-assets/gaussian/2026-05-06/viewer.json');
 const OCT_G_PATH = 'work/gaussian/2026-10-18/l1-a/20261019T074640Z/package/viewer.json';
 
-test('Gaussian manifest: frame/status checks, mobile file in XR, full on desktop, SH0 in XR, budgets', () => {
+test('Gaussian manifest: frame/status checks, mobile file in XR, full on desktop, SH0 in XR, budgets', SCANS, () => {
   const xr = X.gaussianAsset(MAY_G, {xr: true}), desk = X.gaussianAsset(MAY_G, {xr: false});
   assert.deepEqual([xr.ok, xr.file, xr.count, xr.mobile, xr.shDegree], [true, 'mobile.ply', 350000, true, 0]);
   assert.deepEqual([desk.ok, desk.file, desk.count, desk.mobile, desk.shDegree], [true, 'trained.ksplat', 1000000, false, 2]);
@@ -362,7 +366,7 @@ test('?gaussian= override: dev hosts only (loopback + RFC1918), never the public
     'work/.hidden/viewer.json', '.git/config.json', 'work//viewer.json', 'viewer.js', 'a\\b.json', 'a b.json', '', null, 'x'.repeat(400) + '.json']) assert.equal(X.gaussianOverride('localhost', v), null, String(v));
   // the page wires exactly this helper and never trusts the raw parameter
   const html = read('scan-xr.html');
-  assert.ok(html.includes("X.gaussianOverride(location.hostname,q.get('gaussian'))") && html.includes("if(url.origin!==location.origin)throw Error('Use a same-origin Gaussian manifest')"));
+  assert.ok(html.includes("X.gaussianOverride(location.hostname,q.get('gaussian'))") && html.includes("if(!ScanAssets.trusted(url,location.origin))throw Error('Use a same-origin Gaussian manifest')"));
 });
 
 test('scene mode toggling: May published, Sep none (stays Photo with a reason), Oct 18 published zones, local override = one manifest', () => {
@@ -384,7 +388,7 @@ test('scene mode toggling: May published, Sep none (stays Photo with a reason), 
   assert.deepEqual(X.resolveScene('photo', 'May 6, 2026', may), {scene: 'photo', note: null});
 });
 
-test('Gaussian labels: date, zone, experimental appearance not surveyed, provisional for Oct, local preview', () => {
+test('Gaussian labels: date, zone, experimental appearance not surveyed, provisional for Oct, local preview', SCANS, () => {
   const may = X.gaussianLabel(MAY_G, X.captureConfig('2026-05-06'));
   assert.equal(may, 'Gaussian · May 6, 2026 · whole capture · experimental appearance, not surveyed');
   const oct = X.gaussianLabel({capture: '2026-10-18', zone: {id: 'l1-a', name: 'Zone A'}}, X.captureConfig('2026-10-18'), {local: true});
@@ -393,7 +397,7 @@ test('Gaussian labels: date, zone, experimental appearance not surveyed, provisi
   assert.deepEqual(X.gaussianStations({zone: {stations: ['c', 'a']}}, st), [0, 2]); assert.deepEqual(X.gaussianStations(MAY_G, st), [0, 1, 2]);
 });
 
-test('teleport: floor-plane hit below the eye, distance / station / zone limits, landing keeps eye height', () => {
+test('teleport: floor-plane hit below the eye, distance / station / zone limits, landing keeps eye height', SCANS, () => {
   const eye = [0, 6, 0], down = d => { const a = d * Math.PI / 180; return [0, -Math.sin(a), -Math.cos(a)]; };
   near(X.floorHit(eye, [0, -1, 0], 4.5), [0, 4.5, 0]);
   const h = X.floorHit(eye, down(30), 4.5); near(h, [0, 4.5, -1.5 / Math.tan(Math.PI / 6)], 1e-9);
@@ -465,7 +469,7 @@ test('headset quality: Quest 3 / 3S default to scale 1.0 + foveation 0.2, Quest 
 
 /* ── Oct 18 Gaussian zones in XR (2026-11-07) ── published index lists A, C, D only; one zone resident at a time. */
 const ZDIR = 'scan-assets/gaussian/2026-10-18/zones/', OCT_IX = json(ZDIR + 'index.json');
-const OCT_ST = json('scan-assets/captures/2026-10-18/panoramas/manifest.json').stations;
+const OCT_ST = (json('scan-assets/captures/2026-10-18/panoramas/manifest.json') || {}).stations;
 const octZones = () => { const ix = X.gaussianZoneIndex(OCT_IX); assert.equal(ix.ok, true, ix.error); for (const z of ix.zones) z.stations = json(ZDIR + z.manifest).zone.stations; return ix; };
 
 test('XR Gaussian per capture = scan-compare CAPTURE_GAUSSIAN (same data contract, every host)', () => {
@@ -477,7 +481,7 @@ test('XR Gaussian per capture = scan-compare CAPTURE_GAUSSIAN (same data contrac
   assert.ok(!/isDevHost\([^)]*\)\s*&&\s*X\.gaussianFor/.test(read('scan-xr.html')), 'XR does not gate the published zones by host');
 });
 
-test('zone index: published A, C, D only (no zone B), honest labels, malformed or unsafe indexes refused', () => {
+test('zone index: published A, C, D only (no zone B), honest labels, malformed or unsafe indexes refused', SCANS, () => {
   const ix = X.gaussianZoneIndex(OCT_IX);
   assert.equal(ix.ok, true); assert.equal(ix.capture, '2026-10-18'); assert.equal(ix.defaultZone, 'l1-a');
   assert.deepEqual(ix.zones.map(z => z.id), ['l1-a', 'l1-c', 'l1-d']); assert.ok(!ix.zones.some(z => z.id === 'l1-b'), 'zone B is never listed');
@@ -499,7 +503,7 @@ test('zone index: published A, C, D only (no zone B), honest labels, malformed o
   }
 });
 
-test('zone choice from position: covering zone per station, B area = outside (current zone kept), hysteresis on overlap, one zone per answer', () => {
+test('zone choice from position: covering zone per station, B area = outside (current zone kept), hysteresis on overlap, one zone per answer', SCANS, () => {
   const ix = octZones(), at = id => OCT_ST.find(s => s.id === id).position;
   // each zone's own initial station is covered by that zone
   for (const z of ix.zones) { const init = json(ZDIR + z.manifest).provenance.initialStation, r = X.gaussianZoneFor(ix.zones, OCT_ST, at(init)); assert.deepEqual([r.zone, r.outside], [z.id, false], z.id); }
@@ -540,7 +544,7 @@ test('zone choice from position: covering zone per station, B area = outside (cu
   assert.deepEqual(X.gaussianZoneFor([], OCT_ST, [0, 0, 0], {current: 'x'}), {zone: 'x', outside: false, station: -1, candidates: []});
 });
 
-test('zone labels: loaded zone, published zones, experimental + provisional, outside note says "not published", no "May 6 only"', () => {
+test('zone labels: loaded zone, published zones, experimental + provisional, outside note says "not published", no "May 6 only"', SCANS, () => {
   const ix = octZones(), m = json(ZDIR + 'l1-c/viewer.json');
   assert.equal(X.gaussianLabel(m, X.captureConfig('2026-10-18'), {published: ix.zones}),
     'Gaussian · Oct 18, 2026 · Zone C loaded (published zones A, C, D) · experimental appearance, not surveyed · provisional alignment');
@@ -555,7 +559,7 @@ test('scan-xr.html zone wiring: index validated, one DropInViewer resident (old 
   const load = html.slice(html.indexOf('async function loadGaussian(src){'), html.indexOf('function hideGaussian()'));
   assert.ok(load.indexOf('await disposeGaussian()') >= 0 && load.indexOf('await disposeGaussian()') < load.indexOf('new GS.DropInViewer('), 'dispose before constructing the next scene');
   assert.ok(html.includes('const ix=X.gaussianZoneIndex(await fetchJson(url.href));if(!ix.ok)throw Error(ix.error);'));
-  assert.ok(html.includes("if(url.origin!==location.origin)throw Error('Use a same-origin Gaussian zones index')"));
+  assert.ok(html.includes("if(!ScanAssets.trusted(url,location.origin))throw Error('Use a same-origin Gaussian zones index')"));
   assert.ok(html.includes('X.gaussianZoneFor(gauss.zones.zones,stations,viewPos,{current:gauss.zoneId})'));
   assert.ok(/else if\(gauss\.scene==='gaussian'&&gauss\.zones\)syncZone\(\);/.test(html), 'station jumps re-check the zone');
   assert.ok(html.includes(' if(gauss.zones)syncZone();\n return t;}'), 'teleports re-check the zone');
@@ -564,7 +568,7 @@ test('scan-xr.html zone wiring: index validated, one DropInViewer resident (old 
   assert.ok(!/l1-b/.test(html) && !/l1-b/.test(read('twin/xr-core.js')), 'no zone B path anywhere in the XR code');
 });
 
-test('outside the published zones: splats hidden (zone kept, still one viewer), the station 360 photo shown, splats back inside a zone', () => {
+test('outside the published zones: splats hidden (zone kept, still one viewer), the station 360 photo shown, splats back inside a zone', SCANS, () => {
   const html = read('scan-xr.html');
   const open = html.slice(html.indexOf('async function openStation('), html.indexOf('/* Put the tracked head exactly on the capture station'));
   assert.ok(open.includes("fb=gMode&&!!gauss.zones&&X.gaussianZoneFor(gauss.zones.zones,stations,s.position,{current:gauss.zoneId}).outside,usePhoto=!gMode||fb"), 'decided from the target station before loading');

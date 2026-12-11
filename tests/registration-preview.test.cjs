@@ -1,4 +1,5 @@
 /* scan-compare ?registration= preview of a candidate registration (workbench / ICP output). */
+const SCANS={skip:!require('node:fs').existsSync(require('node:path').join(__dirname,'../scan-assets'))&&'scan-assets/ not in this checkout (served from grimes-scans / grimes-scan-media)'};
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
 const src=fs.readFileSync(path.join(__dirname,'../scan-compare.html'),'utf8'),photo=fs.readFileSync(path.join(__dirname,'../scan-photo.html'),'utf8');
 const RegistrationCore=require('../registration-core.js');
@@ -16,7 +17,7 @@ test('compare page loads the shared core, validates against the selected capture
  assert.match(src,/'project-frame-provisional':'geometry-registered'/,'default status gate unchanged')});
 test('photo pane applies bounded per-station heading offsets about +Y and exposes them for inspection',()=>{
  assert.match(photo,/grimes-heading-offsets/);assert.match(photo,/Math\.abs\(v\)<=180/);assert.match(photo,/setFromAxisAngle\(new THREE\.Vector3\(0,1,0\),d\*Math\.PI\/180\)\.multiply\(q\)/);assert.match(photo,/headingOffset:/)});
-test('the shipped September ICP candidate validates for September only',()=>{
+test('the shipped September ICP candidate validates for September only',SCANS,()=>{
  const c=JSON.parse(fs.readFileSync(path.join(__dirname,'../scan-assets/captures/2026-09-17/registration-candidates/2026-10-14-icp-arch.json'),'utf8'));
  assert.equal(RegistrationCore.validateRegistration(c,'2026-09-17').ok,true);assert.equal(RegistrationCore.validateRegistration(c,'2026-05-06').ok,false);
  assert.equal(c.status,'icp-refined-unsurveyed');assert.match(c.scope,/not surveyed/)});

@@ -201,8 +201,8 @@ def publish_checklist(capture, preset, mask_nadir, registration_status, zone=Non
               '      Registered: still not independently surveyed geometry.'),
              '  [ ] Labels: result is an experimental appearance layer; metrics are held-out stations from the',
              '      same reconstruction, not controlled across captures and not geometry accuracy.',
-             (f'  [ ] Size: files go to scan-assets/gaussian/{capture}/zones/{zone}/ and zones/index.json (tracked in the repo, public once pushed).'
-              if zone else f'  [ ] Size: files go to scan-assets/gaussian/{capture}/ (tracked in the repo, public once pushed).')]
+             (f'  [ ] Size: files go to scan-assets/gaussian/{capture}/zones/{zone}/ and zones/index.json (local folder; public only once copied to the grimes-scan-media site repo and pushed).'
+              if zone else f'  [ ] Size: files go to scan-assets/gaussian/{capture}/ (local folder; public only once copied to the grimes-scan-media site repo and pushed).')]
     if zone:
         lines.append('  [ ] Zone: only this zone is replaced; check its seams against neighbouring zones before publishing them.')
     return '\n'.join(lines)

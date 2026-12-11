@@ -8,6 +8,9 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+# scan-assets/ is served from the grimes-scans / grimes-scan-media sites (2026-12-10) and is absent in a fresh clone or CI;
+# tests that read the real capture files there are skipped without it.
+NEEDS_SCANS = unittest.skipUnless((ROOT / 'scan-assets').is_dir(), 'scan-assets/ not in this checkout (served from grimes-scans / grimes-scan-media)')
 sys.path.insert(0, str(ROOT / 'scripts'))
 import get_brush
 import prepare_gaussian_dataset as prep
@@ -36,6 +39,7 @@ class PresetTests(unittest.TestCase):
         self.assertEqual((sep['centerId'], sep['radius'], sep['size'], sep['pointCount'], sep['seedUpAxis']),
                          ('pano_103114745', 60, 768, 150000, 'z'))
 
+    @NEEDS_SCANS
     def test_shipped_presets_point_at_existing_inputs(self):
         for preset in pipe.load_presets()['captures'].values():
             for rel in [preset['manifest'], preset['registration'], *preset['seedGlbs']]:
@@ -87,6 +91,7 @@ class CliTests(unittest.TestCase):
                 pipe.validate_args(args(publish=True, yes=True), self.presets, tmp)
             pipe.validate_args(args(publish=True, yes=True, overwrite=True), self.presets, tmp)
 
+    @NEEDS_SCANS
     def test_published_may_folder_is_protected_by_default(self):
         with self.assertRaises(pipe.CliError):
             pipe.validate_args(args(capture='2026-05-06', publish=True, yes=True), self.presets)

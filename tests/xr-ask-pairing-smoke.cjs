@@ -46,6 +46,7 @@ const stop = s => new Promise(res => { if (!s || s.p.exitCode != null) return re
     if (!fs.existsSync(f)) return r.fulfill({status: 404, body: 'not found'});
     r.fulfill({status: 200, body: fs.readFileSync(f), contentType: TYPES[path.extname(f).slice(1)] || 'application/octet-stream'});
   });
+  await context.route(/^https:\/\/doe2park\.github\.io\/grimes-scan(-media)?\/.*\.(jpe?g|webp|png)(\?.*)?$/i, r => r.abort());   // capture photos come from the scan sites since 2026-12-10
   const seenAtGithub = [];
   await context.route(/^https:\/\/(api\.github\.com|raw\.githubusercontent\.com)\//, r => {
     seenAtGithub.push({url: r.request().url(), headers: r.request().headers()});

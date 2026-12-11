@@ -59,10 +59,16 @@ def a(href, text, cls=""):
     return f'<a{c} href="{html.escape(href)}" target="_blank" rel="noopener">{html.escape(text)}</a>'
 
 
+def local_scans(path):
+    """scan-assets/ paths are served from the public scan sites by default (twin/scan-assets.js, 2026-12-10);
+    &scans=local keeps these local test links on the local files (local-only zones)."""
+    return "&scans=local" if path.startswith("scan-assets/") else ""
+
+
 def splat_url(kind, path, date=None):
     if kind == "zones":
-        return f"{BASE}/scan-splat.html?zones={quote(path, safe='')}" + (f"&capture={date}" if date else "")
-    return f"{BASE}/scan-splat.html?manifest={quote(path, safe='')}"
+        return f"{BASE}/scan-splat.html?zones={quote(path, safe='')}" + (f"&capture={date}" if date else "") + local_scans(path)
+    return f"{BASE}/scan-splat.html?manifest={quote(path, safe='')}" + local_scans(path)
 
 
 def section_web(dates, gauss):
@@ -106,8 +112,8 @@ def section_gaussian(gauss):
 def section_other():
     pairs = [
         (f"{BASE}/campus-energy-dashboard.html", "campus-energy-dashboard.html (live data)"),
-        (f"{BASE}/scan-photo.html?manifest={quote('scan-assets/captures/2026-10-18/panoramas/manifest.json', safe='')}", "scan-photo.html · Oct 18 panoramas"),
-        (f"{BASE}/scan-photo.html?manifest={quote('scan-assets/panoramas/manifest.json', safe='')}", "scan-photo.html · May 6 panoramas"),
+        (f"{BASE}/scan-photo.html?manifest={quote('scan-assets/captures/2026-10-18/panoramas/manifest.json', safe='')}&scans=local", "scan-photo.html · Oct 18 panoramas"),
+        (f"{BASE}/scan-photo.html?manifest={quote('scan-assets/panoramas/manifest.json', safe='')}&scans=local", "scan-photo.html · May 6 panoramas"),
         (f"{BASE}/scan-bim.html?pane=scan&capture=2026-10-18", "scan-bim.html · scan mesh pane (Oct 18)"),
         (f"{BASE}/scan-bim.html?pane=bim", "scan-bim.html · BIM pane"),
         (f"{BASE}/scan-bim.html?pane=bim&overlay=1", "scan-bim.html · BIM pane, overlay mode"),

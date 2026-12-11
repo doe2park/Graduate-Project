@@ -12,6 +12,9 @@ from pathlib import Path
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
+# scan-assets/ is served from the grimes-scans / grimes-scan-media sites (2026-12-10) and is absent in a fresh clone or CI;
+# tests that read the real capture files there are skipped without it.
+NEEDS_SCANS = unittest.skipUnless((ROOT / 'scan-assets').is_dir(), 'scan-assets/ not in this checkout (served from grimes-scans / grimes-scan-media)')
 sys.path.insert(0, str(ROOT / 'scripts'))
 import gaussian_zones as gz
 import plan_gaussian_zones as plan
@@ -49,9 +52,11 @@ class PlanningTests(unittest.TestCase):
         self.pos = np.array([s['position'] for s in self.stations])
         self.adj = plan.build_graph(self.stations)
 
+    @NEEDS_SCANS
     def test_walk_graph_is_connected(self):
         self.assertEqual(len(plan.components(self.adj)), 1)
 
+    @NEEDS_SCANS
     def test_real_capture_zones_are_connected_partition_with_all_stations_covered(self):
         zones = plan.plan_zones(self.stations, 4, 3.0, seed=1)
         self.assertEqual(len(zones), 4)
@@ -64,6 +69,7 @@ class PlanningTests(unittest.TestCase):
         sizes = [len(z['core']) for z in zones]
         self.assertLessEqual(max(sizes) - min(sizes), 8)  # similar station counts
 
+    @NEEDS_SCANS
     def test_overlap_rule_adds_exactly_the_stations_within_reach(self):
         for overlap in (0.0, 3.0, 6.0):
             for z in plan.plan_zones(self.stations, 4, overlap, seed=1):
@@ -75,6 +81,7 @@ class PlanningTests(unittest.TestCase):
         zero = plan.plan_zones(self.stations, 4, 0.0, seed=1)
         self.assertEqual([z['core'] for z in zero], [z['train'] for z in zero])
 
+    @NEEDS_SCANS
     def test_deterministic_for_a_seed_and_valid_for_others(self):
         a = plan.plan_zones(self.stations, 4, 3.0, seed=7)
         b = plan.plan_zones(self.stations, 4, 3.0, seed=7)
@@ -83,6 +90,7 @@ class PlanningTests(unittest.TestCase):
             for z in plan.plan_zones(self.stations, 4, 3.0, seed=seed):
                 self.assertTrue(plan.is_connected(self.adj, z['core']))
 
+    @NEEDS_SCANS
     def test_other_zone_counts_and_synthetic_grid(self):
         stations = grid_stations()
         for k in (1, 2, 3, 5):
@@ -95,6 +103,7 @@ class PlanningTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             plan.plan_zones(stations, 2, -1)
 
+    @NEEDS_SCANS
     def test_disconnected_walk_graph_is_bridged(self):
         far = [{'id': f'x{i}', 'position': [100.0 + i * 3, 6.0, 0.0], 'neighbors': []} for i in range(6)]
         near = [{'id': f'y{i}', 'position': [i * 3.0, 6.0, 0.0], 'neighbors': []} for i in range(6)]
@@ -110,18 +119,21 @@ class EntryAndMergeTests(unittest.TestCase):
     def entry(self, **kw):
         return plan.build_entry(self.stations, self.plan, 'grimes', 'L1', 'm.json', 3.0, **kw)
 
+    @NEEDS_SCANS
     def test_entry_validates_against_manifest_and_uses_floor_prefixed_ids(self):
         doc = {'schema': 1, 'captures': {SEP: self.entry()}}
         gz.validate_zones(doc, {SEP: {s['id'] for s in self.stations}})
         self.assertEqual([z['id'] for z in doc['captures'][SEP]['zones']], ['l1-a', 'l1-b', 'l1-c', 'l1-d'])
         self.assertEqual({z['status'] for z in doc['captures'][SEP]['zones']}, {'unassigned'})
 
+    @NEEDS_SCANS
     def test_second_floor_is_just_another_capture_entry(self):
         l2 = plan.build_entry(self.stations, self.plan, 'grimes', 'L2', 'm2.json', 3.0)
         doc = {'schema': 1, 'captures': {SEP: self.entry(), '2026-12-01': l2}}
         gz.validate_zones(doc)
         self.assertEqual(l2['zones'][0]['id'], 'l2-a')
 
+    @NEEDS_SCANS
     def test_merge_refuses_silent_overwrite_and_preserves_owner_status_name(self):
         doc = {'schema': 1, 'captures': {SEP: self.entry()}}
         with self.assertRaises(gz.ZoneError):
@@ -131,6 +143,7 @@ class EntryAndMergeTests(unittest.TestCase):
         z = merged['captures'][SEP]['zones'][1]
         self.assertEqual((z['owner'], z['status'], z['name']), ('alice', 'claimed', 'Auditorium (likely)'))
 
+    @NEEDS_SCANS
     def test_merge_refuses_to_drop_a_claimed_zone(self):
         doc = {'schema': 1, 'captures': {SEP: self.entry()}}
         doc['captures'][SEP]['zones'][3].update(owner='bob', status='training')
@@ -139,6 +152,7 @@ class EntryAndMergeTests(unittest.TestCase):
         with self.assertRaises(gz.ZoneError):
             plan.merge_into(doc, SEP, three, replace=True)
 
+    @NEEDS_SCANS
     def test_replace_warns_when_a_claimed_zone_changes(self):
         old = self.entry()
         old['zones'][0].update(owner='carol', status='claimed')
@@ -149,6 +163,7 @@ class EntryAndMergeTests(unittest.TestCase):
 
 
 class SchemaTests(unittest.TestCase):
+    @NEEDS_SCANS
     def test_shipped_file_is_valid_for_the_real_manifest(self):
         doc = gz.load_zones()
         ids = {s['id'] for s in real_stations()}
@@ -208,6 +223,7 @@ class SchemaTests(unittest.TestCase):
             with self.assertRaises(gz.ZoneError):
                 gz.parse_station_list(bad)
 
+    @NEEDS_SCANS
     def test_zone_geometry(self):
         stations = real_stations()
         zone = gz.get_zone(gz.load_zones(), SEP, 'l1-c')
@@ -229,6 +245,7 @@ class PlannerCliTests(unittest.TestCase):
             code = plan.main(['--capture', SEP, '--no-map', *extra])
         return code, out.getvalue(), err.getvalue()
 
+    @NEEDS_SCANS
     def test_writes_then_refuses_then_replace_keeps_owner(self):
         with tempfile.TemporaryDirectory() as tmp:
             zf = Path(tmp) / 'zones.json'
@@ -245,6 +262,7 @@ class PlannerCliTests(unittest.TestCase):
             self.assertEqual(json.loads(zf.read_text())['captures'][SEP]['zones'][3]['owner'], 'dana')
             self.assertEqual(self.run_cli('--zones-file', str(zf), '--replace', '--zones', '3')[0], 2)  # would drop claimed zone
 
+    @NEEDS_SCANS
     def test_dry_run_writes_nothing_and_output_is_deterministic(self):
         with tempfile.TemporaryDirectory() as tmp:
             zf = Path(tmp) / 'zones.json'
@@ -268,6 +286,7 @@ class PlannerCliTests(unittest.TestCase):
             self.assertEqual((entry['floor'], entry['building']), ('B1', 'grimes'))
             self.assertEqual([z['id'] for z in entry['zones']], ['b1-a', 'b1-b'])
 
+    @NEEDS_SCANS
     def test_map_png_is_small(self):
         try:
             import matplotlib  # noqa: F401
@@ -360,6 +379,7 @@ class PipelineZoneCliTests(unittest.TestCase):
         self.assertEqual(self.call('--dry-run')[0], 2)  # capture required
         self.assertEqual(self.call('--capture', SEP, '--zone', 'l1-a', '--publish')[0], 2)  # needs --yes
 
+    @NEEDS_SCANS
     def test_zone_dry_run_resolves_stations_and_output_paths(self):
         code, out, _ = self.call('--capture', SEP, '--zone', 'l1-c', '--dry-run')
         self.assertEqual(code, 0)
@@ -371,6 +391,7 @@ class PipelineZoneCliTests(unittest.TestCase):
         self.assertTrue(info[0]['publishTo'].endswith('scan-assets/gaussian/2026-09-17/zones/l1-c'))
         self.assertIn(info[0]['centerId'], zone['core'])
 
+    @NEEDS_SCANS
     def test_all_zones_dry_run_lists_each_zone(self):
         code, out, _ = self.call('--capture', SEP, '--all-zones', '--dry-run', '--mask-nadir')
         self.assertEqual(code, 0)
@@ -420,6 +441,7 @@ class PipelineZoneHelperTests(unittest.TestCase):
         self.geometry['floor'] = 'L1'
         self.base = pipe.build_settings(self.preset, self.presets['quick'])
 
+    @NEEDS_SCANS
     def test_zone_settings_train_exactly_the_zone_and_record_bounds(self):
         s = pipe.zone_settings(self.base, self.zone, self.geometry, self.presets['quick'], False)
         self.assertEqual(s['prepare']['stations'], self.zone['stations'])
@@ -428,6 +450,7 @@ class PipelineZoneHelperTests(unittest.TestCase):
         self.assertEqual(s['zone']['bounds'], self.geometry['bounds'])
         self.assertNotIn('stations', self.base['prepare'])  # base settings untouched
 
+    @NEEDS_SCANS
     def test_publish_writes_zone_folder_and_merges_index(self):
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
@@ -456,6 +479,7 @@ class PipelineZoneHelperTests(unittest.TestCase):
             pipe.publish(pkg, SEP, self.preset, root, True, True, False, zone=self.zone, geometry=self.geometry)
             self.assertEqual(len(json.loads((root / SEP / 'zones' / 'index.json').read_text())['zones']), 2)
 
+    @NEEDS_SCANS
     def test_find_run_resumes_unfinished_and_skips_finished_runs_with_same_settings(self):
         settings = pipe.zone_settings(self.base, self.zone, self.geometry, self.presets['quick'], False)
         with tempfile.TemporaryDirectory() as tmp:
@@ -473,6 +497,7 @@ class PipelineZoneHelperTests(unittest.TestCase):
             changed['train']['steps'] = 10
             self.assertEqual(pipe.find_run(root, SEP, 'l1-c', changed), (None, False))
 
+    @NEEDS_SCANS
     def test_timing_table_reports_minutes_per_zone(self):
         text = pipe.format_timing_table([('l1-a', 'done', {'prepare': 60.0, 'train': 1800.0}), ('l1-b', 'skipped', {})])
         self.assertIn('l1-a', text)
@@ -480,6 +505,7 @@ class PipelineZoneHelperTests(unittest.TestCase):
         self.assertIn('31.0', text)
         self.assertIn('skipped', text)
 
+    @NEEDS_SCANS
     def test_zone_run_dir_and_preview_latest_run(self):
         self.assertEqual(pipe.zone_run_dir('/w', SEP, 'l1-a'), Path('/w') / SEP / 'l1-a')
         self.assertEqual(pipe.zone_run_dir('/w', SEP), Path('/w') / SEP)
@@ -494,6 +520,7 @@ class PipelineZoneHelperTests(unittest.TestCase):
 class ZoneIndexLabelTests(unittest.TestCase):
     """Published zone indexes carry honesty labels (2026-10-19) without changing the schema."""
 
+    @NEEDS_SCANS
     def test_publish_labels_index_and_manifest(self):
         preset = pipe.load_presets()['captures'][SEP]
         doc = gz.load_zones()

@@ -363,7 +363,7 @@ async function mrBackdropSmoke(browser,base,now){
   await page.screenshot({path:path.join(OUT,'mr-desktop-backdrop.png')});
   assert.deepEqual(errors.filter(e=>!/favicon/.test(e)&&!(process.env.XR_SMOKE_NO_OCT18==='1'&&/net::ERR_FAILED/.test(e))),[]);await ctx.close();}
  // 2) photo unavailable -> dark gradient + floor grid, not pure black
- {const {ctx,page,errors}=await mk(p=>p.route('**/scan-assets/panoramas/mobile/**',r=>r.abort()));
+ {const {ctx,page,errors}=await mk(p=>p.route(/\/(scan-assets|grimes-scan-media)\/panoramas\/mobile\//,r=>r.abort()));
   await page.goto(base+'/scan-xr.html?mode=ar&place=demo&sensors=demo&layers=duct,plumbing');
   await page.waitForFunction(()=>{const i=window.xrInspection?.();return i?.mr?.phase==='demo'&&i.sensors?.ready;},null,{timeout:240000,polling:500});
   await bdWait(page,'fallback');await page.waitForTimeout(400);const i=await page.evaluate(()=>xrInspection());

@@ -11,7 +11,7 @@ body.touch{--tb-h:44px}
 #movePad{position:absolute;bottom:8px;right:8px;display:flex;gap:4px;z-index:2}#movePad button{min-width:var(--tb-h);height:var(--tb-h);padding:0 6px;border:1px solid var(--tb-border);border-radius:var(--tb-radius);background:var(--tb-bg);font:700 13px Arial}
 @media(max-width:520px){#movePad{max-width:150px;flex-wrap:wrap;justify-content:flex-end}}
 </style>
-<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js","@mkkellogg/gaussian-splats-3d":"https://cdn.jsdelivr.net/npm/@mkkellogg/gaussian-splats-3d@0.4.7/build/gaussian-splats-3d.module.js"}}</script>
+<script src="twin/scan-assets.js"></script><script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js","@mkkellogg/gaussian-splats-3d":"https://cdn.jsdelivr.net/npm/@mkkellogg/gaussian-splats-3d@0.4.7/build/gaussian-splats-3d.module.js"}}</script>
 </head><body data-state="loading">
 <div id="tools"><span id="experiment">EXPERIMENT · May 6 capture</span><span id="zoneLabel" role="status"></span><span id="loading" role="status">Loading reconstruction…</span><button id="reset" disabled>Reset view</button><button id="retry" onclick="location.reload()">Retry</button></div>
 <div id="movePad" aria-label="Move camera"><button data-move="left" aria-label="Move left">←</button><button data-move="forward" aria-label="Move forward">↑</button><button data-move="back" aria-label="Move backward">↓</button><button data-move="right" aria-label="Move right">→</button><button data-move="up" aria-label="Move up">+Y</button><button data-move="down" aria-label="Move down">−Y</button></div>
@@ -204,7 +204,7 @@ try{
  let deviceWindow=window;try{if(top.location.origin===location.origin)deviceWindow=top;}catch{}
  mobile=deviceWindow.matchMedia('(max-width:768px), (pointer:coarse)').matches;document.body.classList.toggle('touch',mobile);
  async function readManifest(url){
-  if(url.origin!==location.origin)throw Error('Use a same-origin reconstruction manifest');
+  if(!ScanAssets.trusted(url,location.origin))throw Error('Use a same-origin reconstruction manifest');
   const response=await fetch(url);if(!response.ok)throw Error('Gaussian reconstruction unavailable · manifest not found');const m=await response.json();
   if(m.frame!=='scan-y-up-metres')throw Error('Unsupported coordinate frame · expected scan-y-up-metres');
   if(m.status!=='experimental-trained')throw Error('This viewer requires an experimental-trained reconstruction');
@@ -212,7 +212,7 @@ try{
   if(typeof m.file!=='string')throw Error('Reconstruction PLY file is missing');
   const file=mobile&&m.mobileFile?m.mobileFile:m.file;
   if(typeof file!=='string')throw Error('Reconstruction PLY file is missing');
-  const assetURL=new URL(file,url);if(assetURL.origin!==location.origin||!(/\.(ply|ksplat)$/i).test(assetURL.pathname))throw Error('Use a same-origin Gaussian PLY or KSplat asset');
+  const assetURL=new URL(file,url);if(!ScanAssets.trusted(assetURL,location.origin)||!(/\.(ply|ksplat)$/i).test(assetURL.pathname))throw Error('Use a same-origin Gaussian PLY or KSplat asset');
   const selectedCount=mobile&&m.mobileFile?m.mobileSplatCount:m.splatCount;
   if(!Number.isSafeInteger(selectedCount)||selectedCount<1)throw Error('Reconstruction needs a positive Gaussian count');
   if(selectedCount>(mobile?1000000:3000000))throw Error('Reconstruction exceeds this device’s splat budget · use a smaller export');
@@ -224,8 +224,8 @@ try{
  async function loadZoneIndex(){
   const explicit=params.get('zones');if(!explicit&&params.get('manifest'))return null;
   if(!explicit&&!ZONED_CAPTURES.includes(captureParam))return null;   /* only zoned captures have an index: no 404 probe for the single-scene May 6 capture */
-  const url=new URL(explicit||`scan-assets/gaussian/${captureParam||'2026-05-06'}/zones/index.json`,location.href);
-  if(url.origin!==location.origin)throw Error('Use a same-origin zones index');
+  const url=new URL(scanAssetURL(explicit||`scan-assets/gaussian/${captureParam||'2026-05-06'}/zones/index.json`),location.href);
+  if(!ScanAssets.trusted(url,location.origin))throw Error('Use a same-origin zones index');
   let json=null;try{const r=await fetch(url);if(r.ok)json=await r.json();}catch(e){if(explicit)throw Error('Zones index unavailable');}
   if(!json){if(explicit)throw Error('Zones index not found');return null;}
   if(json.layout==='cells')return {cellIndex:normalizeCellIndex(json,url.href)};   /* opt-in by index content: zone indexes have no layout */
@@ -240,7 +240,7 @@ try{
   if(cellIndex.scope){const st=document.getElementById('status');st.append(document.createElement('br'),cellIndex.scope);}
  }
  else if(zoneIndex){zoneEntries=zoneIndex.zones;zoneHysteresis=zoneIndex.hysteresis;currentZoneId=zoneIndex.defaultZone;manifestURL=new URL(zoneEntries.find(z=>z.id===currentZoneId).manifestURL);document.body.dataset.zones='on';document.getElementById('experiment').textContent='EXPERIMENT · '+(zoneIndex.capture||'zoned')+' capture';if(zoneIndex.scope){const st=document.getElementById('status');st.append(document.createElement('br'),zoneIndex.scope);}}
- else {let rel=params.get('manifest')||'scan-assets/gaussian/2026-05-06/viewer.json';if(!params.get('manifest')&&captureParam)rel=`scan-assets/gaussian/${captureParam}/viewer.json`;manifestURL=new URL(rel,location.href);}
+ else {let rel=params.get('manifest')||'scan-assets/gaussian/2026-05-06/viewer.json';if(!params.get('manifest')&&captureParam)rel=`scan-assets/gaussian/${captureParam}/viewer.json`;manifestURL=new URL(scanAssetURL(rel),location.href);}
  if(!cellIndex){first=await readManifest(manifestURL);manifest=first.manifest;selectedFile=first.file;assetURL=first.assetURL;}
  /* capture keys may carry a suffix after the date (2026-10-18-upper, 2026-11-29-x5-hall): without it the label kept the May 6 default */
  if(!zoneIndex&&!cellIndex&&typeof manifest.capture==='string'&&/^\d{4}-\d{2}-\d{2}(-[A-Za-z0-9-]{1,40})?$/.test(manifest.capture))document.getElementById('experiment').textContent='EXPERIMENT · '+manifest.capture+' capture';
