@@ -447,11 +447,15 @@ const groundP = entry.ground === false ? Promise.resolve(null) : (async () => { 
 const earlyTjP = entry.terrain === false ? Promise.resolve(null) : fetchJson(rel(typeof entry.terrain === 'string' ? entry.terrain : 'terrain.json'), true).catch(() => null);
 const dracoLoader = new DRACOLoader().setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/libs/draco/gltf/');
 const shellLoader = () => new GLTFLoader().setDRACOLoader(dracoLoader);  // only Draco-compressed shells (Grimes) fetch the decoder
-let glbBytes = 0;
+let glbBytes = 0, glbTotalBad = false;
 const gltfP = new GLTFLoader().loadAsync(rel(mainGlb), ev => {  // started now: the GLB downloads while the JSON is parsed
   glbBytes = ev.loaded;
-  if (ev.total) { $('bar').style.width = (100 * ev.loaded / ev.total).toFixed(1) + '%'; }
-  $('loadSub').textContent = ev.total ? `${fmtMB(ev.loaded)} / ${fmtMB(ev.total)} MB` : `${fmtMB(ev.loaded)} MB`;
+  // GitHub Pages gzips responses: ev.total is the compressed Content-Length while ev.loaded counts
+  // decoded bytes, so loaded can pass total. Only show "x / y" while it is a true fraction.
+  if (ev.total > 0 && ev.loaded > ev.total) glbTotalBad = true;  // once wrong, stay with the plain count
+  const known = ev.total > 0 && !glbTotalBad;
+  $('bar').style.width = known ? (100 * ev.loaded / ev.total).toFixed(1) + '%' : (ev.total ? '100%' : $('bar').style.width);
+  $('loadSub').textContent = known ? `${fmtMB(ev.loaded)} / ${fmtMB(ev.total)} MB` : `${fmtMB(ev.loaded)} MB`;
 });
 gltfP.catch(() => {});  // handled below
 let sidecar, config;
@@ -6575,7 +6579,17 @@ async function energyLoad() {
     if (feed && feed.buildings) { en.feed = feed; en.hist = hist || en.hist; en.base = base || en.base; en.loadedAt = Date.now(); en.status = 'loaded'; }
     else en.status = en.feed ? 'loaded' : 'failed';  // a failed refresh keeps the readings already shown, with their own times
   } catch (e) { console.info('energy layer not loaded:', e && e.message); en.status = en.feed ? 'loaded' : 'failed'; }
-  energyPins(); energyPanel(); energyCardRefresh(); energyAnchorsPoll();
+  energyAdopt(); energyPins(); energyPanel(); energyCardRefresh(); energyAnchorsPoll();
+}
+function energyAdopt() {  // (idempotent) feed buildings missing from the old map list: match by exact current name in the 3D name table
+  if (!en.feed || !lidar.names) return;
+  for (const [id, f] of Object.entries(en.feed.buildings)) {
+    if (en.byId.has(id) || !f || !f.name) continue;
+    const want = normName(f.name), hits = Object.keys(lidar.names).filter(k => { const r = nameOf(k); return r && normName(r.name) === want; });
+    if (hits.length !== 1) continue;  // none or ambiguous: stays "not listed"
+    const r = { id, name: f.name, onFeedRoster: true, osm: hits[0], match: 'feed name -> ' + nameOf(hits[0]).name + ' (exact name, added in the viewer)' };
+    en.list.push(r); en.byId.set(id, r); en.byOsm.set(r.osm, r);
+  }
 }
 function energyAnchor(r) {  // roof-top point of the building as drawn here (null: not drawn, or not loaded yet)
   if (r.reg) {
@@ -6618,6 +6632,7 @@ function energyPins() {  // create / recolour the pins; anchors are filled in as
 function energyAnchorsPoll() {  // lidar buildings, landmarks and shells arrive after the first frame: fill / raise the anchors until all settled
   clearTimeout(en.poll);
   if (!en.list) return;
+  if (en.feed && lidar.names && !en.adopted) { en.adopted = true; const n = en.list.length; energyAdopt(); if (en.list.length !== n) { energyPins(); energyPanel(); } }
   let missing = 0;
   for (const [id, P] of en.pins) { P.anchor = energyAnchor(en.byId.get(id)); if (!P.anchor) missing++; }
   if (en.focusWanted && !['loading', 'not started'].includes(lidar.status)) { const id = en.focusWanted; en.focusWanted = null; energyFocus(id, true); }
