@@ -281,6 +281,7 @@ const fillLight = new THREE.DirectionalLight(0xc8d8ff, 0.4);
 fillLight.position.set(-70, 60, -80);
 scene.add(fillLight);
 
+let gsTick = null, gsNoAO = false;  // set only by the opt-in Gaussian test (?view=campus&gs=grimes): after each drawn frame; AO off while splats show
 let composer = null, gtao = null, aoFailed = false;
 const noAO = [];  // translucent / helper objects that must not enter the AO normal-depth pass
 let aoHide = null;  // optional hook: leaves objects out of the AO normal-depth pass (the lidar trees now stay out of it always, via noAO)
@@ -312,7 +313,7 @@ function getComposer() {
   composer.addPass(new OutputPass());
   return composer;
 }
-function aoActive() { return rs.ao && !isPhone && !aoFailed && !plan.on; }  // plan view: flat drawing, no ambient occlusion
+function aoActive() { return rs.ao && !isPhone && !aoFailed && !plan.on && !gsNoAO; }  // plan view: flat drawing, no ambient occlusion; gsNoAO: Gaussian test splats on screen
 // Shader programs of a newly loaded group, compiled before the group is first drawn: compileAsync lets the driver compile them off the main
 // thread (KHR_parallel_shader_compile) and resolves when they are ready, so the first frame that shows the group does not wait for them.
 // Both variants: the plain frame (to the screen) and, where the view rests with ambient occlusion, the composer's render target.
@@ -391,6 +392,7 @@ function frame(t) {
       if (aoActive()) { clearTimeout(settleT); settleT = setTimeout(requestRender, 170); }  // draw the AO frame once the motion stops
     }
     if (afterRender) afterRender();
+    if (gsTick) gsTick();
     if (plan.on) placePlanLabels();
     if (browse.active) placeBrowseLabels();
   }
@@ -6986,6 +6988,107 @@ if (!campusMode) {
   else if (params.has('plan')) enterPlan(normLevel(params.get('plan')) ?? undefined);  // ?plan=L2 (or ?plan=2, ?plan=1: soloed / main level) opens the drawing
 }
 settleHandoff();
+
+// ---- opt-in feasibility test: Grimes as a Gaussian splat model in the campus view ---------------------------------------------------
+// ?view=campus&gs=grimes[&gsl=lite|mid|full] (default lite). Without the flag nothing below runs: frame() only finds gsTick null and
+// aoActive() gsNoAO false. Test data: the 29 Nov 2026 Insta360 X5 walk, an INTERIOR capture (cells index on the same-origin
+// /grimes-walk/ site; 105 cells, one level of all of them in one GaussianSplats3D 0.4.7 DropInViewer, the build scan-splat.html uses).
+// Near-only: fetched when the camera comes within GS_NEAR_M of the Grimes shell box (or Grimes is selected), hidden beyond GS_FAR_M and
+// disposed after GS_UNLOAD_MS far away. While the splats show, the grimes-exterior shell is hidden (the capture is the inside) and AO
+// is off (the AO normal pass and the output tone mapping would draw the splats wrongly). Placement chain (provisional, not surveyed):
+// scan frame = Grimes BIM viewer frame (identity registration of the 29 Nov capture, twin/hosted-captures.js)
+// -> APS master frame of grimes-exterior.glb: m = rotY(pi) (v - EQUIP_OFFSET), the inverse of grimes-bim-viewer.html's placement
+// -> campus scene through the shell's own wrapper matrix (context.json origin + rotationDeg, terrain dy).
+if (campusMode && params.get('gs') === 'grimes') {
+  const GS_LIB = 'https://cdn.jsdelivr.net/npm/@mkkellogg/gaussian-splats-3d@0.4.7/build/gaussian-splats-3d.module.js';
+  const GS_INDEX = '/grimes-walk/work/gaussian-building/2026-11-29/cells/20261203T124018/index.json';
+  const GS_NEAR_M = 130, GS_FAR_M = 190, GS_UNLOAD_MS = 8000;
+  const EQ = [-35.28, -97.16, 28.60];  // grimes-bim-viewer.html EQUIP_OFFSET (viewer = rotY(pi) master + EQ)
+  const level = ['lite', 'mid', 'full'].includes(params.get('gsl')) ? params.get('gsl') : 'lite';
+  const gs = { level, state: 'idle', shown: false, splats: 0, cells: 0, bytes: 0, tTrigger: null, tLoaded: null, tFirstFrame: null,
+    loads: 0, unloads: 0, error: null, distM: null, farSince: null, dv: null, sortWatch: 0 };
+  const note = h('div', { style: 'position:absolute;left:8px;bottom:8px;z-index:5;max-width:min(92%,460px);padding:5px 9px;border-radius:8px;'
+    + 'background:rgba(10,15,26,.82);border:1px solid rgba(251,191,36,.45);color:#fde68a;font:11px/1.35 system-ui,Arial,sans-serif;pointer-events:none' });
+  pane.append(note);
+  const say = () => {
+    const what = gs.state === 'shown' ? `${gs.splats.toLocaleString('en-US')} splats in ${gs.cells} cells, ${(gs.bytes / 1e6).toFixed(1)} MB`
+      : gs.state === 'loading' ? 'loading…' : gs.state === 'error' ? 'failed: ' + gs.error : gs.state === 'hidden' ? 'loaded, hidden (camera far)' : 'waits until the camera is near Grimes';
+    note.textContent = `Gaussian test · Grimes · ${level} · ${what} · interior test capture (29 Nov 2026), provisional placement, not surveyed`;
+  };
+  say();
+  const grimesRec = () => nbShells.list.find(s => s.id === 'grimes' && s.status === 'loaded');
+  const toMaster = new THREE.Matrix4().set(-1, 0, 0, EQ[0], 0, 1, 0, -EQ[1], 0, 0, -1, EQ[2], 0, 0, 0, 1);
+  let GS = null;
+  async function load(rec) {
+    gs.state = 'loading'; gs.tTrigger = performance.now(); gs.tLoaded = gs.tFirstFrame = null; gs.loads++; say();
+    try {
+      GS = GS || await import(GS_LIB);
+      const indexUrl = new URL(GS_INDEX, location.href);
+      const index = await fetchJson(indexUrl);
+      if (!index || index.layout !== 'cells' || index.frame !== 'scan-y-up-metres' || !Array.isArray(index.cells)) throw new Error('unsupported index');
+      const picks = index.cells.map(c => c.levels.find(l => l.name === level)).filter(Boolean);
+      const dv = new GS.DropInViewer({ sharedMemoryForWorkers: false, gpuAcceleratedSort: false, integerBasedSort: false, halfPrecisionCovariancesOnGPU: true,
+        sphericalHarmonicsDegree: 0, inMemoryCompressionLevel: 1, freeIntermediateSplatData: true, dynamicScene: false,
+        sceneRevealMode: GS.SceneRevealMode.Instant, sceneFadeInRateMultiplier: 1 / .003, logLevel: GS.LogLevel.None });
+      gs.dv = dv;
+      await dv.addSplatScenes(picks.map(l => ({ path: new URL(l.file, indexUrl).href, splatAlphaRemovalThreshold: 1 })), false);
+      if (gs.dv !== dv) return;
+      rec.wrap.updateMatrixWorld(true);
+      dv.matrixAutoUpdate = false;
+      dv.matrix.copy(rec.wrap.matrixWorld).multiply(toMaster);
+      dv.updateMatrixWorld(true);
+      dv.name = 'gaussian-test:grimes';
+      scene.add(dv);
+      gs.cells = picks.length; gs.splats = picks.reduce((s, l) => s + l.splatCount, 0); gs.bytes = picks.reduce((s, l) => s + l.bytes, 0);
+      gs.tLoaded = performance.now(); gs.state = 'hidden';
+      apply(rec);
+    } catch (e) { gs.state = 'error'; gs.error = (e && e.message) || String(e); console.warn('Gaussian test:', e); say(); }
+  }
+  function apply(rec) {
+    const on = gs.near && !!gs.dv && gs.state !== 'loading' && gs.state !== 'error';
+    if (gs.dv) gs.dv.visible = on;
+    if (on !== gs.shown) {
+      gs.shown = on; gsNoAO = on; rec.wrap.visible = !on;
+      if (gs.state !== 'error') gs.state = on ? 'shown' : (gs.dv ? 'hidden' : 'idle');
+      shadowDirty();
+    }
+    say(); requestRender();
+  }
+  async function unload(rec) {
+    const dv = gs.dv; gs.dv = null; gs.unloads++;
+    if (!dv) return;
+    scene.remove(dv); gs.state = 'idle'; gs.shown = false; gsNoAO = false; rec.wrap.visible = true;
+    try { await dv.dispose(); } catch (e) { console.info('Gaussian test: dispose', e && e.message); }
+    say(); requestRender();
+  }
+  const box = new THREE.Box3();
+  gsTick = () => {
+    const rec = grimesRec();
+    if (!rec) return;
+    box.copy(rec.bbox);
+    gs.distM = +box.distanceToPoint(camera.position).toFixed(1);
+    const near = bsel.id === 'grimes' || gs.distM < (gs.near ? GS_FAR_M : GS_NEAR_M);
+    const now = performance.now();
+    if (near !== gs.near) { gs.near = near; gs.farSince = near ? null : now; if (near && !gs.dv && gs.state !== 'loading') load(rec); else apply(rec); }
+    if (!near && gs.dv && gs.farSince != null && now - gs.farSince > GS_UNLOAD_MS) unload(rec);
+    if (gs.shown && gs.tFirstFrame == null && gs.dv.viewer.splatRenderCount > 0) gs.tFirstFrame = now;
+    // the depth sort runs in a worker: draw once more when it lands (the loop otherwise sleeps with a stale order)
+    if (gs.shown && !gs.sortWatch) {
+      const v = gs.dv.viewer;
+      let n = 0;
+      const watch = () => { if (!gs.dv || gs.dv.viewer !== v) { gs.sortWatch = 0; return; } if (v.sortRunning && n++ < 600) { gs.sortWatch = requestAnimationFrame(watch); return; } gs.sortWatch = 0; if (n > 0) requestRender(); };
+      gs.sortWatch = requestAnimationFrame(watch);
+    }
+  };
+  // far-away unload also when the camera rests (gsTick only runs on drawn frames)
+  setInterval(() => { const rec = grimesRec(); if (rec && !gs.near && gs.dv && gs.farSince != null && performance.now() - gs.farSince > GS_UNLOAD_MS) unload(rec); }, 1000);
+  window.gsTest = { get state() { return { level, state: gs.state, shown: gs.shown, near: gs.near, distM: gs.distM, splats: gs.splats, cells: gs.cells, MB: +(gs.bytes / 1e6).toFixed(1),
+    loads: gs.loads, unloads: gs.unloads, error: gs.error, loadMs: gs.tLoaded && gs.tTrigger ? Math.round(gs.tLoaded - gs.tTrigger) : null,
+    firstFrameMs: gs.tFirstFrame && gs.tTrigger ? Math.round(gs.tFirstFrame - gs.tTrigger) : null, renderCount: gs.dv ? gs.dv.viewer.splatRenderCount : 0,
+    matrix: gs.dv ? gs.dv.matrix.toArray().map(x => +x.toFixed(4)) : null }; },
+    nearM: GS_NEAR_M, farM: GS_FAR_M };
+  requestRender();
+}
 
 window.viewerState = {
   get building() { return campusMode ? null : entry.id; },

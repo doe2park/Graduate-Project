@@ -69,6 +69,13 @@ demand" switch) puts a pin on the roof of each building of the energy feed:
   on the list sends no `?b`; the dashboard then says that it shows its default building
   (Grimes), and the same when `?b` has no row in `campus_energy.json`.
 
+## Gaussian test (opt-in)
+
+`?view=campus&gs=grimes[&gsl=lite|mid|full]` (default lite) is a performance test, off unless the flag is set. Near Grimes
+(130 m) the 29 Nov 2026 Gaussian model (from `/grimes-walk/`, GaussianSplats3D 0.4.7) replaces the Grimes exterior shell;
+it hides beyond 190 m and is unloaded after 8 s. It is an interior capture, its placement is provisional, and it is not an
+exterior model. Measured 12 Dec 2026 in the app browser: lite 27-42 fps near Grimes on desktop, mid 12-20 fps.
+
 ## Files
 
 `buildings.json` is the registry: one entry per building, paths relative to
