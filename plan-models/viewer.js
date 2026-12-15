@@ -6463,7 +6463,7 @@ function campusFit(instant) {
 }
 if (campusMode) {
   $('statusChip').textContent = 'Campus overview · not surveyed';
-  $('statusChip').title = 'Each plan-derived building is drawn as its exterior shell here; open one for floors, rooms and walk mode. Grimes is the BIM twin with its own viewer; its exterior here is a simplified context copy, placed by an OpenStreetMap footprint fit corrected against the 2021 airborne lidar of its retained plaza deck (not surveyed).';
+  $('statusChip').title = 'Each plan-derived building is drawn as its exterior shell here; open one for floors, rooms and walk mode. Grimes is the BIM twin with its own viewer; its exterior here is a simplified context copy, placed by a fit to four surveyed wall-top corners (RTK, 4 Dec 2026; corner matches from photos, not confirmed on site).';
   $('hint').textContent = canHover ? 'click: select · double-click: open · drag: orbit · right-drag: move' : 'tap a building, then Open';
   ensureLabel(entry.id, labelAnchorOf(entry.id));
   renderCampusList();

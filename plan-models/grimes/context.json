@@ -2,12 +2,12 @@
  "version": 1,
  "building": "grimes",
  "origin": {
-  "lat": 37.8737534,
-  "lon": -122.2584321,
+  "lat": 37.8737533,
+  "lon": -122.2584389,
   "note": "world position of model-local (0, 0) of the Grimes BIM viewer frame"
  },
- "rotationDeg": 196.9375,
- "rotationNote": "counter-clockwise from the model plan axes (x, -z) to east/north; OSM footprint fit (optimum nearest the 180 deg prior from the GLB root rotation + manifest trueNorthDeg 0) then corrected by +3.50 deg against the 2021 lidar of the retained plaza deck (see correction); no survey transform exists",
+ "rotationDeg": 196.5909,
+ "rotationNote": "counter-clockwise from the model plan axes (x, -z) to east/north; OSM footprint fit (optimum nearest the 180 deg prior from the GLB root rotation + manifest trueNorthDeg 0) then corrected by +3.50 deg against the 2021 lidar of the retained plaza deck (see correction); since 14 Dec 2026 replaced by the fit to four surveyed corners (see survey)",
  "fit": {
   "method": "OSM footprint fit (context_fetch.fit cost, 24 rotation starts); the outline with the lowest cost is used",
   "rmsM": 8.56,
@@ -55,7 +55,7 @@
   ],
   "modelOutlineAreaM2": 3410.2,
   "osmAreaM2": 1964.2,
-  "caveat": "OSM marks Grimes as underground; its outline is traced from plans/imagery and can be off by metres. No survey check."
+  "caveat": "OSM marks Grimes as underground; its outline is traced from plans/imagery and can be off by metres. This OSM fit is the earlier estimate; the placement in use is the survey fit (see survey)."
  },
  "correction": {
   "rotDeg": 3.5,
@@ -75,6 +75,91 @@
    "p95M": 19.4,
    "iou": 0.564
   }
+ },
+ "survey": {
+  "date": "2026-12-04",
+  "datum": "NAD83(2011) latitude / longitude, NAVD88 (GEOID18) heights",
+  "frameShiftM": {
+   "east": -1.25,
+   "north": 0.25
+  },
+  "frameShiftWhy": "same shift as campus_lidar.LIDAR_SHIFT (x east -1.25, z south -0.25): NAD83(2011) data onto the OSM / imagery frame",
+  "files": "work/grimes-rtk-survey-2026-12-04/ (both receiver exports, four marked photos, fit_survey_to_bim.py)",
+  "correspondence": "nearest BIM wall-top corner at the surveyed height, picked from photos; not confirmed on site",
+  "method": "rigid fit (rotation + move, no scale) of four BIM wall-top corners onto the surveyed points",
+  "rmsM": 0.021,
+  "points": [
+   {
+    "name": "grimes point 1",
+    "lat": 37.874059852,
+    "lon": -122.258540665,
+    "heightNavd88M": 108.398,
+    "bimCorner": {
+     "x": 0.004,
+     "z": 35.749,
+     "y": 108.46
+    },
+    "residualM": 0.024,
+    "surveyMinusBimHeightM": -0.06,
+    "lidarPlacementWasOffM": {
+     "east": 0.39,
+     "north": -0.04
+    }
+   },
+   {
+    "name": "grimes point 2",
+    "lat": 37.874371302,
+    "lon": -122.257875875,
+    "heightNavd88M": 108.696,
+    "bimCorner": {
+     "x": -65.933,
+     "z": 52.197,
+     "y": 108.81
+    },
+    "residualM": 0.007,
+    "surveyMinusBimHeightM": -0.11,
+    "lidarPlacementWasOffM": {
+     "east": 0.18,
+     "north": 0.31
+    }
+   },
+   {
+    "name": "Grimes point 3",
+    "lat": 37.874217052,
+    "lon": -122.258592835,
+    "heightNavd88M": 108.359,
+    "bimCorner": {
+     "x": -0.614,
+     "z": 53.783,
+     "y": 108.36
+    },
+    "residualM": 0.022,
+    "surveyMinusBimHeightM": -0.0,
+    "lidarPlacementWasOffM": {
+     "east": 0.29,
+     "north": -0.07
+    }
+   },
+   {
+    "name": "Grimes point 4",
+    "lat": 37.873959112,
+    "lon": -122.258533775,
+    "heightNavd88M": 107.685,
+    "bimCorner": {
+     "x": 2.592,
+     "z": 24.902,
+     "y": 107.74
+    },
+    "residualM": 0.027,
+    "surveyMinusBimHeightM": -0.05,
+    "lidarPlacementWasOffM": {
+     "east": 0.46,
+     "north": -0.04
+    }
+   }
+  ],
+  "rotationChangeFromLidarPlacementDeg": -0.347,
+  "limits": "three of the four points are on the west side, so the rotation rests mostly on point 2; corner matches are from photos"
  },
  "target": {
   "ring": [

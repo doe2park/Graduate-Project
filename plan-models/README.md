@@ -27,7 +27,8 @@ Hall, O'Brien Hall and the campus view on 8 Dec 2026, by the owner's decision.
 - **Exterior:** approximated from public photos; inferred parts are labelled.
 - **Routes:** rule-based capture-route drafts, not checked on site.
 - **Grimes in the campus view:** a simplified exterior copy of the BIM model,
-  placed by a fit to the OpenStreetMap outline. The placement is approximate.
+  placed by a fit to four surveyed wall-top corners (RTK, 4 Dec 2026; fit 2 cm).
+  The corner matches were read from photos and are not confirmed on site.
 
 ## Surroundings
 
