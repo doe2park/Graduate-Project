@@ -197,14 +197,25 @@ function energyCard(id,feed,hist,base,now,onRoster){
     meters:on.map(function(m){return 'M'+m.id}).join(' + ')||null,partial:meters.length>on.length&&on.length>0,
     absent:!live?(onRoster?'This building is on the BMO feed list, but the latest pull has no reading for it.':'This building is not metered in the live feed.'):null};
 }
-// "Campus right now": the map's Public panel sums (finite readings only), newest reading time, top users (kW > 0).
+// Feed rows are meter scopes, not necessarily individual buildings.
+const sharedScopes = {
+  hesse: "Hesse + O’Brien", latimer: "Latimer + Pimentel",
+  boalt: "Boalt + Simon", mlk: "ML King + Eshleman + 2401 Bancroft"
+};
+function scopeLabel(id){ return Object.hasOwn(sharedScopes,id) ? sharedScopes[id] : ''; }
 function campusNow(feed,now){
-  var b=feed&&feed.buildings||{},total=0,n=0,newest=-Infinity,top=[];
-  Object.keys(b).forEach(function(k){var x=b[k];if(!x||typeof x.kw!=='number'||!isFinite(x.kw))return;
-    var t=bmoTimestamp(x.timestamp);if(isFinite(t)&&t>newest)newest=t;total+=x.kw;n++;if(x.kw>0)top.push({id:k,name:x.name||k,kw:x.kw})});
-  top.sort(function(p,q){return q.kw-p.kw});
-  return {totalKw:total,reporting:n,listed:Object.keys(b).length,newest:isFinite(newest)?newest:null,
-    rs:isFinite(newest)?readingState(total,new Date(newest).toISOString(),now):null,top:top.slice(0,5),generatedAt:feed&&feed.generated_at||null};
+  const b=feed?.buildings||{}, rows=[];
+  for(const [id,x] of Object.entries(b)){
+    if(!x || x.partial) continue;
+    const rs=readingState(x.kw,x.timestamp,now);
+    if(rs.state==='live') rows.push({id,name:scopeLabel(id)||x.name||id,kw:x.kw,at:rs.at});
+  }
+  const times=rows.map(r=>r.at), oldest=rows.length?Math.min(...times):null;
+  const totalKw=rows.length?rows.reduce((sum,r)=>sum+r.kw,0):null;
+  return {totalKw,reporting:rows.length,listed:Object.keys(b).length,oldest,
+    newest:rows.length?Math.max(...times):null,
+    rs:rows.length?readingState(totalKw,new Date(oldest).toISOString(),now):null,
+    top:rows.filter(r=>r.kw>0).sort((a,b)=>b.kw-a.kw).slice(0,5),generatedAt:feed?.generated_at||null};
 }
 /* END ENERGY LAYER */
 
@@ -212,10 +223,19 @@ function campusNow(feed,now){
    The "latest reading" block, word for word the same on the 3D card and on the energy dashboard: both pages build it here from
    energyCard() and show it with plan-models/site-bar.css (.ereading). live = the building's row of campus_energy.json;
    link = {href, text} for the jump to the other page, or null. Markup is escaped text and class names only. */
-function readingBlockHtml(c,live,link){
+function readingBlockHtml(c,live,link,dashboard=false){
   var out='<div class="ereading"><div class="sub">Electricity · '+escHtml(ENERGY_SOURCE)+'</div>';
   var when=c.observed?c.observed.day+' '+c.observed.hhmm+' PT':null;
-  if(!c.stale){
+  const shared=scopeLabel(c.id);
+  if(shared) out+='<div class="scope-flag">Shared meter · '+escHtml(shared)+' · group total only</div>';
+  const channels=(live?.electricity_channels||[]).filter(x=>Number.isFinite(x.kw));
+  if(live?.partial) return out+'<div class="scope-flag">Partial meter coverage · excluded from total</div>';
+  if(c.stale && channels.length){
+    out+='<div class="scope-flag">'+channels.length+' separate electric channels · total unavailable</div>';
+    out+='<div class="enote">'+(dashboard?'See individual readings below.':'Open the dashboard for individual readings.')+'</div>';
+  }else if(c.rs.state==='unknown') out+='<div class="enote">Reading time unknown · excluded from total</div>';
+  else if(!c.stale){
+
     var k=ENERGY_CLASSES.filter(function(x){return x.k===c.cls})[0];
     out+='<div class="ehero"><i class="edot '+c.cls+'"></i><b>'+escHtml(c.rs.value)+'</b><span class="eunit">kW</span><span class="ebadge '+c.rs.state+'">'+escHtml(c.rs.badge)+'</span><span class="ecls">'+escHtml(k.label+' · '+k.range)+'</span></div>';
     out+='<div class="pt"><span class="k">Reading time</span><span class="v">'+escHtml([when,c.rs.ageMs!=null?ageText(c.rs.ageMs):null].filter(Boolean).join(' · ')||'time unknown')+'</span></div>';
@@ -225,8 +245,6 @@ function readingBlockHtml(c,live,link){
     out+='<div class="ehero na"><i class="edot na"></i><b>—</b><span class="eunit">No live reading</span></div>';
     if(c.inFeed&&c.rs.kw!=null)out+='<div class="enote">'+escHtml('Last reading '+c.rs.value+' kW'+(when?' at '+when:'')+(c.rs.ageMs!=null?' ('+ageText(c.rs.ageMs)+')':'')+': older than 24 h, so it is not shown as current.')+'</div>';
     else out+='<div class="enote">'+escHtml(c.absent||'No reading in this window.')+'</div>';
-    if(live&&Array.isArray(live.electricity_channels)&&live.electricity_channels.some(function(x){return typeof x.kw==='number'&&isFinite(x.kw)}))
-      out+='<div class="enote">The feed reports this building as separate electric channels, not one total: see the dashboard for individual channels.</div>';
   }
   if(link&&link.href)out+='<a class="ejump" href="'+escHtml(link.href)+'">'+escHtml(link.text)+' →</a>';
   return out+'</div>';
@@ -239,4 +257,4 @@ function rowClass(row,now){
 /* END READING BLOCK */
 export { escHtml, bmoTimestamp, ptParts, ageText, fmtKw, readingState, timedSeries, spanLabel, meterTopology, homesEquivalent,
   ENERGY_DATA_BASE, ENERGY_SOURCE, ENERGY_SOURCE_NOTE, STALE_MS, ENERGY_CLASSES, kwClass, baselineAt, vsTypical, last24h, sparkSvg, energyCard, campusNow,
-  readingBlockHtml, rowClass };
+  readingBlockHtml, rowClass, scopeLabel };

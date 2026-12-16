@@ -12,6 +12,7 @@
 (function () {
   var p = new URLSearchParams(location.search);
   if (!p.has('b') && !p.has('view')) p.set('view', 'campus');
+  if (p.get('view') === 'campus' && !p.has('layer')) p.set('layer','energy');
   location.replace('../plan-models/index.html?' + p.toString() + location.hash);
 })();
 </script>

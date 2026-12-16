@@ -1,0 +1,31 @@
+/* Campus-only overrides keep room, section and walk controls intact. */
+body.campus #left{background:#0a1424;padding:14px;border-color:#263951;scrollbar-color:#405472 #101c2d;scrollbar-width:thin}
+body.campus #left .hdr{font:650 11px/1.3 system-ui;letter-spacing:.09em;color:#c0ccdc}
+.v2row{display:flex;gap:7px;align-items:center;margin:6px 0}
+.v2row>*{flex:1;min-width:0}
+.v2row button,.v2row select,#replayBadge{font:600 12px system-ui;background:#1c2d44;color:#eef5ff;border:1px solid #354b67;border-radius:7px;min-height:36px;cursor:pointer}
+.v2row label{font:12px system-ui;color:#cad7e7}
+.v2row button:enabled:hover,#energySec .etop:hover{background:#284566}
+.v2row button:disabled{opacity:.52;cursor:default}
+body.campus #enNow{background:linear-gradient(115deg,#122d44,#132538);border:1px solid #2b4b65;border-radius:10px;padding:10px 11px;margin:10px 0}
+#energySec #enNow .enh{color:#91dae8;margin:0 0 6px}
+#energySec .enbig b{font:650 28px/1.1 system-ui;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+#energySec .enote,#energySec .elegend,#right .enote,body.campus .campus-about summary,.v2source{font:12px/1.45 system-ui;color:#adbed4}
+.v2bar{height:4px;background:#374d62;border-radius:5px;overflow:hidden;margin-top:9px}
+.v2bar i{display:block;background:#5ce2ca;height:100%}
+#timeLens output{display:block;font:600 12px system-ui;color:#ffd47c}
+#timeLens input{width:100%;margin:0;height:32px;accent-color:#fdb515;touch-action:pan-y}
+#timeLens button:first-child{background:#fdb515;color:#101928}
+#replayBadge{position:absolute;top:12px;left:50%;transform:translateX(-50%);z-index:35;background:#17263a;color:#ffd47c;padding:7px 12px;white-space:nowrap}
+#energySec .etop{border:0;background:transparent;text-align:left;width:100%;min-height:34px;font-size:12px}
+#energySec .etop .nm{white-space:normal}
+#energySec .etop small{color:#abbdd6}
+#energySec .etop .kw{font-variant-numeric:tabular-nums;color:#f0f5ff}
+#energySec .enh{color:#9eb3ce;font-size:11px}
+#energySec .elegend{gap:4px 9px;margin:12px 0}
+#energySec .epin:focus-visible,body.campus button:focus-visible{outline:2px solid #66dfef;outline-offset:2px}
+.v2source{margin:8px 0;padding:8px 10px;background:#172439;border-radius:6px}
+body.campus .campus-row{border-bottom:1px solid #21334b;padding:10px 6px}
+body.campus #loading{color:#fff;text-shadow:0 1px 4px #000}
+@media(min-width:1000px){body.campus #left{flex-basis:320px}}
+@media(max-width:820px){.v2row button,.v2row select,#energySec .etop,#timeLens input{min-height:44px}#replayBadge{top:52px}}

@@ -347,6 +347,7 @@ body.walking #energyChip,body.browsing #energyChip,body.entering #energyChip,bod
   "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/"
 } }
 </script>
+<link rel="stylesheet" href="v2.css">
 </head>
 <body>
 <div id="topbar">
@@ -365,12 +366,23 @@ body.walking #energyChip,body.browsing #energyChip,body.entering #energyChip,bod
     <button id="railFind" type="button" aria-label="Find a room" title="Find a room"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/></svg></button>
   </nav>
   <aside id="left">
+    <div class="sec conly v2tools">
+      <div class="hdr">Campus studio · V2</div>
+      <div class="v2row"><button id="overview" type="button">Full campus</button><button id="core" type="button">Engineering</button></div>
+      <div class="v2row"><select id="sunMode" aria-label="Illustrative lighting"><option value="day">Daylight</option><option value="warm">Golden hour</option><option value="cool">Cool morning</option></select><label><input id="eco" type="checkbox"> Low power</label></div>
+    </div>
     <div class="sec conly" id="energySec">
       <div class="hdr"><span>Energy</span><span class="acts"><a class="mini" id="enDash" href="#" target="_blank" rel="noopener" hidden title="Campus energy dashboard: history, comparisons, export">dashboard</a></span></div>
-      <div class="row"><label><input type="checkbox" id="energyOn"><span class="t" title="Latest electricity demand per building from the UC Berkeley BMO feed (legacy), coloured like the old campus map">Latest electricity demand</span></label></div>
+      <div class="row"><label><input type="checkbox" id="energyOn"><span class="t" title="Latest electricity demand per building from the UC Berkeley BMO feed (legacy), coloured like the old campus map">Electricity demand</span></label></div>
       <div id="energyBody" hidden>
-        <div id="enLegend" class="elegend"></div>
+
         <div id="enNow"></div>
+        <div id="timeLens" hidden>
+          <output>Latest readings</output>
+          <input type="range" min="0" max="96" value="96" aria-label="Previous 24 hours, Pacific time">
+          <div class="v2row"><button type="button">Play</button><button type="button">Latest</button></div>
+        </div>
+        <div id="enLegend" class="elegend"></div>
         <div id="enTop"></div>
         <details class="note campus-about"><summary>About the energy layer</summary><div id="enNote"></div></details>
       </div>
@@ -443,7 +455,7 @@ body.walking #energyChip,body.browsing #energyChip,body.entering #energyChip,bod
       <div class="fb"><div id="about"></div></div>
     </div>
   </aside>
-  <div id="viewerPane">
+  <div id="viewerPane"><button type="button" id="replayBadge" hidden></button>
     <canvas id="c" tabindex="0"></canvas>
     <div id="loading"><div class="spinner"></div><div class="msg">Loading...</div><div class="bar"><i id="bar"></i></div><div class="sub" id="loadSub"></div></div>
     <div id="labels"></div>

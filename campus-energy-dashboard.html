@@ -189,7 +189,7 @@ if (typeof location !== 'undefined') {
 const campusNames = new Map();
 let links3d=null;
 function view3d(id){return links3d&&links3d[id]?'campus-twin/?layer=energy&bldg='+encodeURIComponent(id):''}
-function load3dLinks(){if(links3d!==null)return;links3d={};fetch('plan-models/campus-energy-buildings.json').then(r=>r.ok?r.json():null).then(j=>{if(!j||!Array.isArray(j.buildings))return;for(const b of j.buildings){
+function load3dLinks(){if(links3d!==null)return;links3d={koshland:1};fetch('plan-models/campus-energy-buildings.json').then(r=>r.ok?r.json():null).then(j=>{if(!j||!Array.isArray(j.buildings))return;for(const b of j.buildings){
   campusNames.set(b.id,b.name);
   if(b.reg||b.osm||(b.no3d&&finite(b.lat)&&finite(b.lng)))links3d[b.id]=1;
 }
@@ -336,7 +336,7 @@ if(SB&&SB.active){
     if(key!==listKey){listKey=key;SB.setBuildings(Object.entries(data.buildings).map(([k,x])=>({id:k,name:x.name})))}
     SB.setCurrent(id);
     const c=E.energyCard(id,data,hist,base,Date.now(),true),href=to3d(id),box=document.getElementById('site-reading');
-    box.innerHTML='<h2>'+E.escHtml(b.name)+(showingDefault?' <small class="default-tag">(default)</small>':'')+'</h2>'+E.readingBlockHtml(c,b,href?{href,text:'Show in 3D campus'}:null);
+    box.innerHTML='<h2>'+E.escHtml(b.name)+(showingDefault?' <small class="default-tag">(default)</small>':'')+'</h2>'+E.readingBlockHtml(c,b,href?{href,text:'Show in 3D campus'}:null,true);
     box.hidden=false;
   }};
   SB.configure({
