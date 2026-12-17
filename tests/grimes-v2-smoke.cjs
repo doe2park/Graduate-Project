@@ -38,10 +38,41 @@ async function run() {
     const before = await scan.evaluate(() => splatInspection());
     console.log('scan', before.state, before.count, before.zone?.resident, before.error);
     assert.equal(before.state,'ready');
+    assert.ok(before.zone.decoded > 0 && !before.zone.decoderFailed, 'background decoder active');
     const rows = await scan.evaluate(() => Object.keys(splatInspection().zone.levels).map(id =>
       splatCellViewer(id).splatMesh.splatDataTextures.centerColors?.size?.y));
     assert.ok(rows.some(h=>h>0 && h<1024), 'small tiles must not allocate the old 1024-row minimum');
     await bim.waitForFunction(() => window.overlayInspection?.().on && Object.values(overlayInspection().layers).some(l=>l.loaded && l.visible));
+    if (process.env.GRIMES_WALK === '1') {
+      await scan.waitForFunction(()=>splatInspection().count>2980000);
+      await scan.evaluate(()=>{
+        window.focus();
+        const walk = window.walkSample = {frames:[], zones:new Set(), start:splatInspection().camera.position};
+        let last = performance.now();
+        function sample(){
+          const now = performance.now();
+          walk.frames.push(now-last);
+          last=now;
+          walk.zones.add(splatInspection().zone.views.active);
+          walk.raf=requestAnimationFrame(sample);
+        }
+        walk.raf=requestAnimationFrame(sample);
+      });
+      for (const [key,ms] of [['KeyW',18000],['KeyS',6000]]) {
+        await page.keyboard.down(key);
+        try { await page.waitForTimeout(ms); } finally { await page.keyboard.up(key); }
+      }
+      const report=await scan.evaluate(()=>{
+        const {frames,zones,start,raf}=window.walkSample;
+        cancelAnimationFrame(raf);
+        frames.sort((a,b)=>a-b);
+        return {frames:frames.length, zones:[...zones], start, end:splatInspection().camera.position,
+          p95:frames[Math.floor(frames.length*.95)], worst:frames.at(-1), over100ms:frames.filter(d=>d>100).length};
+      });
+      console.log('Continuous walk',report);
+      assert.ok(report.zones.includes('l1-c') && report.zones.includes('l1-b'));
+      assert.notDeepEqual(report.start,report.end);
+    }
     await page.mouse.move(480,380);
     await page.mouse.down();
     await page.mouse.move(620,400,{steps:12});

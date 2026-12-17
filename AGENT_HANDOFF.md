@@ -44,6 +44,9 @@ git ls-remote origin refs/heads/codex/campus-twin-v2
 
 ## 최근 인수인계 · 2026-12-17
 
+- `GRIMES_WALK=1`을 추가하면 Grimes 테스트가 실제 키 입력으로 18초 전진, 6초 후진하고 1층 C와 B 통과, 회전과 WebGL 유지 여부를 검사한다. 출력은 브라우저 애니메이션 프레임 간격이며 GPU 렌더 시간과 다르다. 초기 로딩 중 보행은 별도로 점검한다.
+- `twin/cell-decode.mjs`는 모듈 워커다. 워커에서는 문서의 import map을 사용할 수 없어 아래 배포본의 두 three import를 동일한 jsDelivr three@0.169.0 URL로 고정했다. 전용 워커가 실패하면 기본 로더로 돌아간다. `splatInspection().zone`의 `decoded`와 `decoderFailed`를 확인한다. 깊이 순서 재사용은 정적 전체 인덱스에서만 사용하며 시야에 따라 잘린 인덱스에는 적용하지 않는다.
+
 - Grimes 진입은 V2의 `scan-compare.html`을 사용한다. 로컬 루트에서 `twin/`, `viewer-src/bim-explorer/`, `buildings/grimes/`, `interior/`, `data/`, `registration-core.js`, `grimes-mep-only.glb`를 제공한다. 아래 Playwright 환경으로 `node tests/grimes-v2-smoke.cjs`를 실행한다. 공개 스캔 다운로드가 필요하다. 선택적 `GRIMES_SCREENSHOT`은 출력 파일 경로다.
 - `scan-splat.html` 전용 MIT 모듈은 `twin/vendor/gaussian-splats-3d-0.4.7.mjs`다. jsDelivr의 @mkkellogg/gaussian-splats-3d@0.4.7/build/gaussian-splats-3d.module.min.js (원본 SHA256 a3fbf0d72ae99f27b01999989ce6f5c38045b2baba65cd65ac91fb926c98105c)에서 최소 크기 `new THREE.Vector2(4096,1024)`를 `new THREE.Vector2(4096,1)`로 바꾸고 소스맵 링크를 제거하고 라이선스를 포함했다. 업그레이드 시 실제 작은 구역의 할당 크기와 화면 회전을 재검증한다.
 

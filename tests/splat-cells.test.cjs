@@ -142,11 +142,11 @@ test('a zone change waits for the new zone\'s planned views, planned like the ca
  assert.equal(zoneViewsIn(u,'b',new Map(),new Map()),false,'nothing planned yet: wait (one plan first)');
  assert.equal(viewPlanDistance({view:true,zone:'b'},10,'a','b',null,'b'),10*VIEW_ACTIVE);assert.equal(viewPlanDistance({zone:'b'},10,'a',null,null,'b'),10);
  assert.ok(VIEW_PENDING_MS>=1000&&VIEW_PENDING_MS<=8000);
- assert.match(src,/soonZone=pendingZone\?\?\(zd&&zd\.get\(nextZone\)<=zd\.get\(activeZone\)\+VIEW_SOON&&Math\.abs\(cellFloors\.get\(nextZone\)-cellFloors\.get\(activeZone\)\)>VIEW_SOON_FLOOR\?nextZone:null\)/,'a zone on another floor is preloaded like the camera zone when it is nearly as near');
+ assert.match(src,/soonZone=pendingZone\?\?\(nextZone!==null&&zd\.get\(nextZone\)<=zd\.get\(activeZone\)\+VIEW_SOON&&Math\.abs\(cellFloors\.get\(nextZone\)-cellFloors\.get\(activeZone\)\)>VIEW_SOON_FLOOR\?nextZone:null\)/,'a zone on another floor is preloaded like the camera zone when it is nearly as near');
  assert.match(src,/if\(\(pendingPlanned&&zoneViewsIn\(units,z,lastPlan,residentCells\)\)\|\|now-pendingSince>VIEW_PENDING_MS\)/);});
 test('the cells runtime keeps the existing modes intact',()=>{
  assert.match(src,/if\(!cellIndex\)viewer=makeViewer\(\)/);assert.match(src,/CELL_VIEWS=!mobile&&/);assert.match(src,/makeViewer\(lv\.sh,!!unit\.view\)/);
- assert.match(src,/layers=activeZone\?viewLayers\(/,'layers only when views exist');assert.match(src,/cameraZone\(cellIndex\.cells,p\.x,p\.y,p\.z,cellOcc,activeZone,VIEW_HYSTERESIS,cellFloors\)/,'the viewer uses the floors');assert.match(src,/order=layers\?\[\.\.\.layers\.under,\.\.\.layers\.top\]:resident/);assert.match(src,/renderer\.autoClear=false/);
+ assert.match(src,/layers=activeZone\?viewLayers\(/,'layers only when views exist');assert.match(src,/cameraZone\(cellIndex\.cells,p\.x,p\.y,p\.z,cellOcc,activeZone,VIEW_HYSTERESIS,cellFloors,zd\)/,'the viewer uses the floors');assert.match(src,/order=layers\?\[\.\.\.layers\.under,\.\.\.layers\.top\]:resident/);assert.match(src,/renderer\.autoClear=false/);
  assert.match(src,/:mobile\?1000000:3000000,/);assert.match(src,/phones never hold both levels/);
  const f=path.join(__dirname,'../work/gaussian-building/2026-11-29/cells');if(!fs.existsSync(f))return;
  for(const d of fs.readdirSync(f)){const p=path.join(f,d,'index.json');if(!/^\d{8}T\d{6}$/.test(d)||!fs.existsSync(p))continue;   // exported sets only
@@ -166,3 +166,22 @@ test('prefetch wiring: desktop 3 / phones 1 downloads ahead, ?cellprefetch=0 off
  assert.match(src,/prefetchCells\(\[work\.load,\.\.\.work\.upcoming\]\);[^\n]*\n  if\(!work\.load\|\|cellLoading\|\|now-cellLastLoad<CELL_GAP\)return;/,'prefetch before the one-build gate');
  assert.match(src,/GS\.SceneFormat\.KSplat/);assert.match(src,/URL\.revokeObjectURL\(blobURL\)/);
  assert.match(src,/first=nextCellWork\(cellIndex\.cells,plan,levels,p\.x,p\.y,p\.z,null,dist\)\.load;/)});
+
+test('four nearest stations retain the original distance ordering for short and tied lists',()=>{
+ const {cellOrderDistance,occSolid,CELL_HIDDEN}=logic();
+ const occ={origin:[0,0,0],size:.5,shape:[16,8,16],bits:new Uint8Array(256)};
+ for(let i=0;i<occ.bits.length;i++)occ.bits[i]=(i*13)%17;
+ const x=2,y=1,z=3;
+ function clear([px,pz,py]){
+  const dx=px-x,dy=py-y,dz=pz-z,L=Math.hypot(dx,dy,dz);
+  for(let t=.25;t<L-.25;t+=.25)if(occSolid(occ,x+dx*t/L,y+dy*t/L,z+dz*t/L))return false;
+  return true;
+ }
+ for(let n=1;n<=40;n++){
+  const stations=Array.from({length:n},(_,i)=>[(i*7+n)%8,(i*3+n)%8,1+(i%2)]);
+  const order=stations.map(p=>({p,d:Math.hypot(p[0]-x,p[1]-z,p[2]-y)})).sort((a,b)=>a.d-b.d);
+  const seen=order.slice(0,4).find(o=>clear(o.p));
+  assert.equal(cellOrderDistance({stations},x,y,z,occ,1),seen?seen.d:order[0].d+CELL_HIDDEN);
+  assert.equal(cellOrderDistance({stations},x,y,z,null,1),order[0].d);
+ }
+});

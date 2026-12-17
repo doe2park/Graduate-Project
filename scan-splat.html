@@ -101,10 +101,19 @@ const CELL_HIDDEN=8;/* weighted metres added to a cell none of whose near statio
    nearest station is just behind a wall is then drawn before the cell the camera stands in, so the wall's near face,
    from the camera's own cell, is drawn last. Without walls (occ null) it is the plain station distance. */
 function cellOrderDistance(cell,x,y,z,occ,vertical=CELL_VERTICAL){   /* vertical 1: plain metres, for what to load */
- const ds=cell.stations.map(p=>[Math.hypot(p[0]-x,p[1]-z,vertical*(p[2]-y)),p]).sort((a,b)=>a[0]-b[0]);
- if(!occ)return ds[0][0];
- for(const [d,p] of ds.slice(0,4))if(occClear(occ,[x,y,z],[p[0],p[2],p[1]]))return d;
- return ds[0][0]+CELL_HIDDEN;
+ // Only four stations can affect visibility. Preserve input order for ties.
+ const ds=[Infinity,Infinity,Infinity,Infinity],points=[];
+ for(const p of cell.stations){
+  const d=Math.hypot(p[0]-x,p[1]-z,vertical*(p[2]-y));
+  if(d>=ds[3])continue;
+  let i=3;while(i>0&&d<ds[i-1]){ds[i]=ds[i-1];points[i]=points[i-1];i--;}
+  ds[i]=d;points[i]=p;
+ }
+ if(!occ)return ds[0];
+ for(let i=0;i<4&&points[i];i++){
+  const p=points[i];if(occClear(occ,[x,y,z],[p[0],p[2],p[1]]))return ds[i];
+ }
+ return ds[0]+CELL_HIDDEN;
 }
 /* Desired level index per cell (0 = most detailed) for a camera position, within `budget` splats.
    top: best level allowed on this device (phones skip full detail). resident: Map id -> level index now loaded.
@@ -139,11 +148,11 @@ function zoneFloors(cells){const h=new Map();for(const c of cells){if(c.view)con
 const floorPenalty=(floors,zone,y)=>{const f=floors&&floors.get(zone);return Number.isFinite(f)?VIEW_FLOOR_WEIGHT*Math.max(0,Math.abs(y-f)-VIEW_FLOOR_BAND):0;};
 function zoneDistances(cells,x,y,z,occ,floors=null){const m=new Map();for(const c of cells){if(c.view)continue;const d=cellOrderDistance(c,x,y,z,occ);if(!(m.get(c.zone)<=d))m.set(c.zone,d);}
  if(floors)for(const [zone,d] of m)m.set(zone,d+floorPenalty(floors,zone,y));return m;}
-function cameraZone(cells,x,y,z,occ,current=null,hysteresis=VIEW_HYSTERESIS,floors=null){
- const m=zoneDistances(cells,x,y,z,occ,floors);let best=null,bestD=Infinity;for(const [zone,d] of m)if(d<bestD){best=zone;bestD=d;}
+function cameraZone(cells,x,y,z,occ,current=null,hysteresis=VIEW_HYSTERESIS,floors=null,m=zoneDistances(cells,x,y,z,occ,floors)){
+ let best=null,bestD=Infinity;for(const [zone,d] of m)if(d<bestD){best=zone;bestD=d;}
  return current!==null&&m.has(current)&&m.get(current)<=bestD+hysteresis?current:best;}
-function approachZone(cells,x,y,z,occ,active,range=VIEW_PRELOAD,floors=null){
- let best=null,bestD=range;for(const [zone,d] of zoneDistances(cells,x,y,z,occ,floors))if(zone!==active&&d<=bestD){best=zone;bestD=d;}return best;}
+function approachZone(cells,x,y,z,occ,active,range=VIEW_PRELOAD,floors=null,m=zoneDistances(cells,x,y,z,occ,floors)){
+ let best=null,bestD=range;for(const [zone,d] of m)if(zone!==active&&d<=bestD){best=zone;bestD=d;}return best;}
 /* View chunks written as k-d leaves (gaussian_cells.py --view-split kd) carry their split path [[axis,value,side],...]
    (axis 0/1/2 = x/y/z, side -1 below value, +1 at or above). Drawing them far side first at every split is a correct
    back-to-front order between chunks; the distance to a chunk's nearest station is not (3 Dec 2026, stair foot: hazy
@@ -315,14 +324,74 @@ try{
  const cellTotal=()=>{let n=0;for(const r of residentCells.values())n+=r.count;return n;};
  function setViewOpacity(r){const sc=r.viewer.splatMesh?.scenes?.[0];if(sc)sc.opacity=r.opacity;}   /* applied by the library's next update() (optional effects) */
  function releaseCell(id){const r=residentCells.get(id);if(!r)return;residentCells.delete(id);r.viewer.dispose().catch(()=>{});cellDirty=true;}
+ // loadCell is serialized. One decoder serves all cells, independently of the
+ // per-cell depth sorters. Keep the original loader for PLY and progressive mode.
+ let decoder=null, decoderFailed=false, decoded=0;
+ function decodeCell(blob,degree){
+  if(!decoder)decoder=new Worker(new URL('twin/cell-decode.mjs',location.href),{type:'module'});
+  return new Promise((resolve,reject)=>{
+   const timer=setTimeout(()=>reject(Error('cell decoder timed out')),30000);
+   decoder.onerror=e=>{e.preventDefault();clearTimeout(timer);reject(Error(e.message));};
+   decoder.onmessage=({data})=>{clearTimeout(timer);data.error?reject(Error(data.error)):resolve(data);};
+   try{decoder.postMessage({blob,degree});}catch(e){clearTimeout(timer);reject(e);}
+  });
+ }
+ window.addEventListener('pagehide',()=>decoder?.terminate(),{once:true});
+ async function buildStaticCell(v,lv,src,blob){
+  let data;
+  try{
+   if(!blob){
+    const response=await fetch(src);
+    if(!response.ok)throw Error('cell '+response.status);
+    blob=await response.blob();
+   }
+   data=await decodeCell(blob,mobile?0:Math.min(shDegree,lv.sh));
+  }catch(e){
+   decoder?.terminate();decoderFailed=true;
+   console.warn('Using synchronous cell loader',e);
+   return loadScene(v,src,false,GS.SceneFormat.KSplat);
+  }
+  const buffer=new GS.SplatBuffer(data.bytes), n=buffer.getSplatCount();
+  const identity=new THREE.Matrix4();
+  const full=(matrix,first,last,dest)=>matrix?.equals(identity)&&!first&&(last==null||last===n-1)&&!dest;
+  const cov=buffer.fillSplatCovarianceArray, sh=buffer.fillSphericalHarmonicsArray;
+  buffer.fillSplatCovarianceArray=function(out,m,a,b,d,c){
+   if(c===1&&full(m,a,b,d)){out.set(data.cov);decoded++;}
+   else cov.apply(this,arguments);
+  };
+  buffer.fillSphericalHarmonicsArray=function(out,degree,m,a,b,d,c){
+   if(c===data.compression&&degree===data.sh&&full(m,a,b,d))out.set(data.colors);
+   else sh.apply(this,arguments);
+  };
+  try{await v.addSplatBuffers([buffer],[{splatAlphaRemovalThreshold:1}],true,false,false,false,false);}
+  finally{buffer.fillSplatCovarianceArray=cov;buffer.fillSphericalHarmonicsArray=sh;data=null;}
+  return n;
+ }
  async function loadCell(id,level){
   const unit=cellById.get(id),lv=unit.levels[level];const v=makeViewer(lv.sh,!!unit.view);cellLoading={id,level,started:performance.now(),viewer:v};
+  // These static cells are already spatial partitions. Use the library's full
+  // index path so a walking camera never relies on a previous frustum subset.
+  if(!mobile&&!CELL_PROGRESSIVE){
+   v.splatMesh.buildSplatTree=async()=>{};
+   const sort=v.runSplatSort, direction=new THREE.Quaternion();
+   let sorted=false;
+   v.runSplatSort=function(force,all){
+    // Translation adds the same offset to every point's view-space depth.
+    if(!force&&sorted&&direction.equals(camera.quaternion))return Promise.resolve(this.sortRunning);
+    const idle=!this.sortRunning;
+    const result=sort.call(this,force,all);
+    if(idle&&this.sortRunning){direction.copy(camera.quaternion);sorted=true;}
+    return result;
+   };
+  }
   /* A progressive build waits for a sort after each section, and the library sorts only when the camera moves: keep
      sorting the loading viewer meanwhile, or a still camera stalls the load (it is not drawn until it is complete). */
   const pump=setInterval(()=>{if(v.initialized&&!v.sortRunning&&v.runAfterNextSort?.length&&!v.isDisposingOrDisposed())v.runSplatSort(true,true);},20);
-  const pre=cellBytes.get(lv.url);let src=lv.url,blobURL=null;cellBytes.delete(lv.url);
-  if(pre){try{blobURL=URL.createObjectURL(await pre.p);src=blobURL;}catch{}}   /* prefetched bytes: no second download */
-  try{const n=await loadScene(v,src,CELL_PROGRESSIVE,blobURL?(/\.ply$/i.test(lv.url)?GS.SceneFormat.Ply:GS.SceneFormat.KSplat):undefined);
+  const pre=cellBytes.get(lv.url);let src=lv.url,blobURL=null,blob=null;cellBytes.delete(lv.url);
+  if(pre){try{blob=await pre.p;blobURL=URL.createObjectURL(blob);src=blobURL;}catch{}}   /* prefetched bytes: no second download */
+  try{const n=!decoderFailed&&!CELL_PROGRESSIVE&&lv.count>=20000&&/\.ksplat$/i.test(lv.url)
+   ?await buildStaticCell(v,lv,src,blob)
+   :await loadScene(v,src,CELL_PROGRESSIVE,blobURL?(/\.ply$/i.test(lv.url)?GS.SceneFormat.Ply:GS.SceneFormat.KSplat):undefined);
    /* compile its shader off the main thread (parallel shader compile) before the first draw: a new program variant (the
       first view viewer, with per-scene opacity) otherwise compiled on the frame it first appeared (measured 849 ms) */
    if(renderer.compileAsync&&v.splatMesh?.material)await renderer.compileAsync(v.splatMesh,camera).catch(()=>{});
@@ -337,17 +406,24 @@ try{
  }
  function cellTick(now){
   const p=camera.position,levels=cellLevels();
-  if(CELL_VIEWS&&cellIndex.views.length){const z=cameraZone(cellIndex.cells,p.x,p.y,p.z,cellOcc,activeZone,VIEW_HYSTERESIS,cellFloors);
+  if(CELL_VIEWS&&cellIndex.views.length){
+   const zd=zoneDistances(cellIndex.cells,p.x,p.y,p.z,cellOcc,cellFloors);
+   const z=cameraZone(cellIndex.cells,p.x,p.y,p.z,cellOcc,activeZone,VIEW_HYSTERESIS,cellFloors,zd);
    if(activeZone===null){activeZone=z;viewSwitches++;cellDirty=true;}
    else if(z===activeZone)pendingZone=null;
    else{if(pendingZone!==z){pendingZone=z;pendingSince=now;pendingPlanned=false;}
     if((pendingPlanned&&zoneViewsIn(units,z,lastPlan,residentCells))||now-pendingSince>VIEW_PENDING_MS){prevZone=activeZone;activeZone=z;pendingZone=null;viewSwitches++;cellDirty=true;}}
-   nextZone=approachZone(cellIndex.cells,p.x,p.y,p.z,cellOcc,activeZone,VIEW_PRELOAD,cellFloors);
-   const zd=nextZone!==null?zoneDistances(cellIndex.cells,p.x,p.y,p.z,cellOcc,cellFloors):null;soonZone=pendingZone??(zd&&zd.get(nextZone)<=zd.get(activeZone)+VIEW_SOON&&Math.abs(cellFloors.get(nextZone)-cellFloors.get(activeZone))>VIEW_SOON_FLOOR?nextZone:null);}
+   nextZone=approachZone(cellIndex.cells,p.x,p.y,p.z,cellOcc,activeZone,VIEW_PRELOAD,cellFloors,zd);
+   soonZone=pendingZone??(nextZone!==null&&zd.get(nextZone)<=zd.get(activeZone)+VIEW_SOON&&Math.abs(cellFloors.get(nextZone)-cellFloors.get(activeZone))>VIEW_SOON_FLOOR?nextZone:null);}
   /* the previous zone's views stay planned until its cells are back (see viewLayers) */
   const prevCellsIn=prevZone===null||units.every(u=>u.view||u.zone!==prevZone||!lastPlan.has(u.id)||residentCells.has(u.id));
   const activeViewsIn=units.every(u=>!u.view||u.zone!==activeZone||!lastPlan.has(u.id)||residentCells.get(u.id)?.opacity>=1);if(prevCellsIn&&activeViewsIn)prevZone=null;
-  const dist=(c,x,y,z)=>viewPlanDistance(c,cellOrderDistance(c,x,y,z,cellOcc,1),activeZone,nextZone,prevZone,soonZone),plan=planCells(units,p.x,p.y,p.z,CELL_BUDGET,CELL_TOP,levels,CELL_RANGES,dist,CELL_MAX);lastPlan=plan;if(pendingZone!==null)pendingPlanned=true;
+  const distances=new Map();
+  const dist=(c,x,y,z)=>{
+   if(!distances.has(c))distances.set(c,viewPlanDistance(c,cellOrderDistance(c,x,y,z,cellOcc,1),activeZone,nextZone,prevZone,soonZone));
+   return distances.get(c);
+  };
+  const plan=planCells(units,p.x,p.y,p.z,CELL_BUDGET,CELL_TOP,levels,CELL_RANGES,dist,CELL_MAX);lastPlan=plan;if(pendingZone!==null)pendingPlanned=true;
   const skip=new Set([...cellFailed].filter(([,until])=>until>now).map(([id])=>id));
   const work=nextCellWork(units,plan,levels,p.x,p.y,p.z,skip,dist,CELL_PREFETCH);
   for(const id of work.release)releaseCell(id);
@@ -373,6 +449,7 @@ try{
   label.textContent=`${count.toLocaleString()} trained splats · ${residentCells.size} of ${cellIndex.cells.length} cells${cellLoading?' · loading…':''}`;
  }
  if(cellIndex)cellInspection=()=>({views:CELL_VIEWS?{active:activeZone,pending:pendingZone,soon:soonZone,next:nextZone,switches:viewSwitches,resident:[...residentCells].filter(([id])=>cellById.get(id).view).map(([id,r])=>id+':'+r.opacity.toFixed(2)).length,visible:[...residentCells].filter(([id,r])=>cellById.get(id).view&&r.opacity>.01).length}:null,mode:'cells',id:currentZoneId,cell:cellNear?.id||null,count:cellIndex.cells.length,loaded:loadedZones,resident:residentCells.size,
+  decoded,decoderFailed,
   loading:cellLoading?cellLoading.id+':'+cellById.get(cellLoading.id).levels[cellLoading.level].name:null,loadingSplats:cellLoading?cellLoading.viewer.splatMesh?.getSplatCount?.()??0:null,loadingMs:cellLoading?Math.round(performance.now()-cellLoading.started):null,walls:!!cellOcc,order:cellOrder.slice(-3),loadingBusy:cellLoading?{sort:!!cellLoading.viewer.sortRunning,waiting:cellLoading.viewer.runAfterNextSort?.length??null,init:!!cellLoading.viewer.initialized}:null,budget:CELL_BUDGET,updateMs:+cellTiming.update.toFixed(2),renderMs:+cellTiming.render.toFixed(2),
   levels:Object.fromEntries([...residentCells].map(([id,r])=>[id,cellById.get(id).levels[r.level].name]))});
  function drawCells(){   /* every resident cell sorts itself; if any needs a new frame, all are drawn far to near */
