@@ -114,8 +114,12 @@ paste them into committed files, and never commit `claude-inbox-*.patch` /
 - **Testing:** headless Playwright against `python3 -m http.server`; drive the
   viewer via `page.evaluate("toggleLayer('x')")` (clicks stall under software
   GL); serve `data/building_data.json` via route-fulfill.
-- Local edits: work on `main`, verify, push. Two agents share this repo —
-  **always `git pull` before starting work**, keep commits small and messaged.
+- For Campus Digital Twin V2, use only `codex/campus-twin-v2`. Before each task,
+  fetch the latest branch, inspect recent commits and read the remote
+  [PROJECT_STATUS.md](PROJECT_STATUS.md) and [AGENT_HANDOFF.md](AGENT_HANDOFF.md).
+  Preserve other agents' local changes in their own checkouts. Follow the
+  handoff procedure to verify, record changes and next steps in both documents,
+  push only to V2 and confirm the remote commit. Leave main, data and Pages alone.
 
 ## Current roadmap (agreed with the owner)
 

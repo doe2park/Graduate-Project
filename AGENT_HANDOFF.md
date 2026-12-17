@@ -1,0 +1,50 @@
+# Campus Digital Twin V2 인수인계
+
+PC와 모바일 Codex가 공유하는 기준은 [원격 V2 브랜치](https://github.com/doe2park/Graduate-Project/tree/codex/campus-twin-v2)의 커밋과 [PROJECT_STATUS.md](PROJECT_STATUS.md)다. 각 기기의 미커밋 파일과 채팅 내용은 자동으로 전달되지 않는다.
+
+## 작업 시작
+
+1. 저장소가 `doe2park/Graduate-Project`이고 현재 브랜치가 `codex/campus-twin-v2`인지 확인한다. 다른 작업자의 변경이 있으면 그대로 보존한다. 기존 Claude 작업 폴더를 전환하거나 초기화하지 않는다.
+2. Git 사용 환경에서는 아래 명령으로 원격 변경을 먼저 확인한다. GitHub 연결만 있는 환경에서는 같은 브랜치의 최신 커밋과 아래 두 파일을 직접 읽는다.
+
+```sh
+git status --short --branch
+git remote get-url origin
+git fetch origin codex/campus-twin-v2
+git log -5 --oneline FETCH_HEAD
+git show FETCH_HEAD:PROJECT_STATUS.md
+git show FETCH_HEAD:AGENT_HANDOFF.md
+```
+
+3. 깨끗한 V2 작업 폴더에서 `git merge --ff-only FETCH_HEAD`로 최신 내용을 반영한다. 로컬과 원격이 갈라져 있으면 양쪽 커밋을 확인하고 작업을 보존한 채 통합한다. 지정된 최초 기준 커밋으로 되돌리지 않는다.
+4. 현재 우선순위는 [다음 작업](PROJECT_STATUS.md#다음-작업)에서 읽는다. 최근 실험은 별도 브랜치나 PC에만 있을 수 있으므로 원격에 존재하는 내용을 기준으로 판단한다.
+
+<a id="checks"></a>
+## 검증
+
+저장소 루트에서 실행한다. Windows에서는 Git 원본의 LF 줄바꿈을 유지한다. 일부 테스트는 HTML 원본 해시와 줄 단위 코드에 의존한다. 부분 복제 시 `legacy/`의 테스트 자료도 필요하다.
+
+```sh
+node --test tests/campus-v2.test.mjs tests/campus-map-honesty.test.cjs tests/campus-dash-link.test.cjs tests/energy-dashboard.test.cjs
+```
+
+화면을 확인할 때는 V2 폴더를 웹 루트로 사용한다. `/campus-twin/`을 열고 전력 패널의 이력 슬라이더, 재생 배지, 최신값 복귀를 점검한다. 기존 공개 URL은 배포된 버전이므로 V2 검증에 사용할 경우 소스가 같은지 먼저 확인한다.
+
+## 작업 완료
+
+- `PROJECT_STATUS.md`에 날짜, 작업 내용, 실제 확인한 결과, 미검증 범위, 다음 작업을 남긴다. 이 문서에는 실행 방법과 다음 작업자가 알아야 하는 제약, 변경된 인수인계 사항을 반영한다.
+- 커밋할 파일을 명시적으로 선택하고 `git diff --cached --check`와 `git diff --cached --stat`로 범위를 확인한다. 원격을 다시 확인하고 다른 작업이 추가됐다면 두 기록을 모두 보존하고 재검증한다.
+- V2에만 일반 푸시한다. GitHub API를 사용할 때도 최신 원격 커밋을 부모로 삼고 강제 갱신하지 않는다. 완료 보고에는 원격에 반영된 커밋 링크와 미완료 항목을 포함한다.
+
+```sh
+git push origin HEAD:refs/heads/codex/campus-twin-v2
+git rev-parse HEAD
+git ls-remote origin refs/heads/codex/campus-twin-v2
+```
+
+## 최근 인수인계 · 2026-12-17
+
+- 모바일 기준 커밋은 `0f25acfaedb5169d6983d6409428645e29225400`이다. PC에서 이 커밋의 재생·집계 기능을 검증했다.
+- 주요 파일은 `plan-models/viewer.js`, `plan-models/time-lens.js`, `plan-models/campus-energy.js`, `plan-models/v2.css`, `campus-energy-dashboard.html`이다.
+- 기존 로컬 `viewer.js`에 별도 수정이 있다. 이 파일 전체를 덮어쓰거나 V2에 복사하지 않는다. 상세 건물 문제를 V2에서 먼저 재현하고 필요한 부분만 비교한다.
+- 이번 작업의 범위는 V2다. `main`, 자동 수집용 `data`, GitHub Pages 설정과 공개 사이트는 유지한다. 기존 [Claude 인수인계](docs/CLAUDE_HANDOFF.md)는 참고용으로 보존한다.
