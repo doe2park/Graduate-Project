@@ -10,7 +10,7 @@
 (function () {
   var me = document.currentScript, page = me.getAttribute('data-page') || '3d', root = (me.getAttribute('data-root') || '.').replace(/\/$/, '');
   var classic = new URLSearchParams(location.search).get('bar') === 'classic', html = document.documentElement;
-  var GRIMES_URL = 'https://doe2park.github.io/grimes-walk/';  // Grimes walk + BIM (the Grimes entry of plan-models/buildings.json, viewerUrl)
+  var GRIMES_URL = root + '/scan-compare.html?view=overlay&capture=2026-11-29&mode=splat&floors=all&style=lens';  // Grimes walk + BIM (the Grimes entry of plan-models/buildings.json, viewerUrl)
   var FEED_URL = 'https://raw.githubusercontent.com/doe2park/Graduate-Project/data/data/campus_energy.json';
   if (classic) { html.classList.add('bar-classic'); window.SiteBar = { active: false, classic: true, page: page }; return; }
   html.classList.add('site-bar');

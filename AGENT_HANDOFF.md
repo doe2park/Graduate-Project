@@ -44,9 +44,12 @@ git ls-remote origin refs/heads/codex/campus-twin-v2
 
 ## 최근 인수인계 · 2026-12-17
 
+- Grimes 진입은 V2의 `scan-compare.html`을 사용한다. 로컬 루트에서 `twin/`, `viewer-src/bim-explorer/`, `buildings/grimes/`, `interior/`, `data/`, `registration-core.js`, `grimes-mep-only.glb`를 제공한다. 아래 Playwright 환경으로 `node tests/grimes-v2-smoke.cjs`를 실행한다. 공개 스캔 다운로드가 필요하다. 선택적 `GRIMES_SCREENSHOT`은 출력 파일 경로다.
+- `scan-splat.html` 전용 MIT 모듈은 `twin/vendor/gaussian-splats-3d-0.4.7.mjs`다. jsDelivr의 @mkkellogg/gaussian-splats-3d@0.4.7/build/gaussian-splats-3d.module.min.js (원본 SHA256 a3fbf0d72ae99f27b01999989ce6f5c38045b2baba65cd65ac91fb926c98105c)에서 최소 크기 `new THREE.Vector2(4096,1024)`를 `new THREE.Vector2(4096,1)`로 바꾸고 소스맵 링크를 제거하고 라이선스를 포함했다. 업그레이드 시 실제 작은 구역의 할당 크기와 화면 회전을 재검증한다.
+
 - V2 상세 보기의 기본 동작은 주변 형상 유지다. 직접 링크에 `?b=davis&browse=1&isolate=1`을 쓰면 기존 축소 효과와 비교할 수 있다. 실제 지형과 원본 모델은 수정하지 않았다.
 - 로컬 웹 루트를 V2로 설정하고 `VIEWER_BASE_URL`에 로컬 서버 주소를 지정한다. Playwright가 설치된 환경에서 `node tests/campus-detail-smoke.cjs`로 직접 진입, 층 전환, 지형 복원을 검사한다. 필요하면 `PLAYWRIGHT_MODULE`로 playwright-core 경로와 `BROWSER_CHANNEL=msedge`를 지정한다. 이 테스트는 캠퍼스에서 넘어오는 애니메이션의 성능을 측정하지 않는다.
-- 다음 성능 측정은 `viewerState.api.enterFromCampus(id)`로 시작한다. `arrival.shownMs`와 전환 이후 긴 작업을 분리한다. Grimes는 별도 외부 페이지로 이동한다.
+- 다음 성능 측정은 `viewerState.api.enterFromCampus(id)`로 시작한다. `arrival.shownMs`와 전환 이후 긴 작업을 분리한다. Grimes는 별도 비교 페이지로 이동한다.
 
 - 모바일 기준 커밋은 `0f25acfaedb5169d6983d6409428645e29225400`이다. PC에서 이 커밋의 재생·집계 기능을 검증했다.
 - 주요 파일은 `plan-models/viewer.js`, `plan-models/time-lens.js`, `plan-models/campus-energy.js`, `plan-models/v2.css`, `campus-energy-dashboard.html`이다.

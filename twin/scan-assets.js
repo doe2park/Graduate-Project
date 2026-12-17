@@ -25,6 +25,10 @@ const LOCAL = (() => {
 /* 'scan-assets/<rest>' (optionally './scan-assets/<rest>') -> absolute URL on the scan site that holds <rest>. */
 function url(path) {
   if (typeof path !== 'string' || LOCAL) return path;
+  // A local V2 checkout has no sibling Pages sites. Fetch only their published data.
+  if (typeof location !== 'undefined' && /^(localhost|127\.0\.0\.1)$/.test(location.hostname) &&
+      /^\/grimes-(walk|photos-1129-[abc])\/[\w.\/-]+$/.test(path) && !path.includes('..'))
+    return 'https://doe2park.github.io' + path;
   const m = path.match(/^(?:\.\/)?scan-assets\/(.+)$/);
   if (!m) return path;
   return (MEDIA.test(m[1]) ? SITES.media : SITES.scans) + m[1];
@@ -36,7 +40,9 @@ function isScanSite(href) {
 }
 /* A URL object or string a page may load scan data from: its own origin or one of the scan sites. */
 function trusted(u, origin) {
-  try { const x = new URL(String(u)); return x.origin === origin || isScanSite(x.href); } catch { return false; }
+  try { const x = new URL(String(u)); return x.origin === origin || isScanSite(x.href) ||
+    (x.origin === 'https://doe2park.github.io' && /^\/grimes-(walk|photos-1129-[abc])\//.test(x.pathname) &&
+     ['127.0.0.1','localhost'].includes(new URL(origin).hostname)); } catch { return false; }
 }
 return {SITES, LOCAL, url, isScanSite, trusted};
 });

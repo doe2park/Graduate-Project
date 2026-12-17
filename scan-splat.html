@@ -11,7 +11,7 @@ body.touch{--tb-h:44px}
 #movePad{position:absolute;bottom:8px;right:8px;display:flex;gap:4px;z-index:2}#movePad button{min-width:var(--tb-h);height:var(--tb-h);padding:0 6px;border:1px solid var(--tb-border);border-radius:var(--tb-radius);background:var(--tb-bg);font:700 13px Arial}
 @media(max-width:520px){#movePad{max-width:150px;flex-wrap:wrap;justify-content:flex-end}}
 </style>
-<script src="twin/scan-assets.js"></script><script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js","@mkkellogg/gaussian-splats-3d":"https://cdn.jsdelivr.net/npm/@mkkellogg/gaussian-splats-3d@0.4.7/build/gaussian-splats-3d.module.js"}}</script>
+<script src="twin/scan-assets.js"></script><script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js","@mkkellogg/gaussian-splats-3d":"./twin/vendor/gaussian-splats-3d-0.4.7.mjs"}}</script>
 </head><body data-state="loading">
 <div id="tools"><span id="experiment">EXPERIMENT · May 6 capture</span><span id="zoneLabel" role="status"></span><span id="loading" role="status">Loading reconstruction…</span><button id="reset" disabled>Reset view</button><button id="retry" onclick="location.reload()">Retry</button></div>
 <div id="movePad" aria-label="Move camera"><button data-move="left" aria-label="Move left">←</button><button data-move="forward" aria-label="Move forward">↑</button><button data-move="back" aria-label="Move backward">↓</button><button data-move="right" aria-label="Move right">→</button><button data-move="up" aria-label="Move up">+Y</button><button data-move="down" aria-label="Move down">−Y</button></div>
