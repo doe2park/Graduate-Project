@@ -360,8 +360,11 @@ let creep = null;  // { t0 (Date.now() ms), fov0, A, tau }
 const creepScale = (c, now) => { const u = Math.max(0, now - c.t0) / c.tau; return 1 + c.A * u * u / (1 + u * u); };
 const creepFov = (c, now) => 2 * Math.atan(Math.tan(c.fov0 * Math.PI / 360) / creepScale(c, now)) * 180 / Math.PI;
 let frameCount = 0;  // drawn frames (viewerState.frames): lets automated checks see that the loop sleeps
+const isolateFloors = params.get('isolate') === '1';
+let preparingDetail = !!handoff?.shown && !campusMode && params.has('browse');
 function frame(t) {
   rafId = 0;
+  if (preparingDetail) return; // keep the carried campus frame until lighting and terrain are ready
   if (creep && !tween) { camera.fov = creepFov(creep, Date.now()); camera.updateProjectionMatrix(); lastMotion = performance.now(); needsRender = true; }
   if (tween) {
     const k = Math.min(1, (t - tween.t0) / tween.dur), e = k < .5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
@@ -383,7 +386,7 @@ function frame(t) {
     frameCount++;
     if (imgUpdate) imgUpdate();
     if (beforeRender) beforeRender();
-    if (browse.active) browseFog();
+    if (browse.active && isolateFloors) browseFog();
     else if (campusMode && scene.fog) {
       // Keep a distant overview legible while retaining haze on the horizon.
       const offset = Math.max(0, camera.position.distanceTo(controls.target)-520);
@@ -2406,7 +2409,7 @@ async function loadLandmarks() {
 // beyond it one-clump / three-tier forms. Crowns: baked shade (underside, crevices), a world-space leaf mottle that fades with distance,
 // a soft sun backlight (looking towards the sun through a crown). Phones: shorter distances, fewer cards, no shadows. The shade on the
 // ground under the crowns is drawn by the ground itself (ground mask, soil channel). Shown with the Map ground only (Photo shows the real
-// trees), hidden with the surroundings; in Look inside the trees within the neighbours' outer sink radius shrink away completely.
+// trees), hidden with the surroundings. Only ?isolate=1 shrinks trees during Look inside.
 // The OSM tree points inside the square are not drawn while these are.
 const LT_SPECIES = {  // sRGB tints (instance colour x baked shade x leaf texture) and bark
   oak: { tints: [[0.30, 0.37, 0.22], [0.33, 0.40, 0.24], [0.28, 0.35, 0.21], [0.35, 0.41, 0.25]], bark: [0.31, 0.28, 0.25] },
@@ -5135,7 +5138,7 @@ const bandCompile = sh => {
     .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, uSlabCol, step(vBandY, uSlabTop));')
     .replace('#include <opaque_fragment>', 'if (!gl_FrontFacing) outgoingLight = uCap;\n#include <opaque_fragment>');
 };
-function bandsBuild() {
+function makeBands() {
   const L = browse.levels, n = floors.length, BIG = 1e5;
   const root = new THREE.Group();
   root.name = 'browse-bands'; root.matrixAutoUpdate = false;
@@ -5176,7 +5179,13 @@ function bandsBuild() {
       s.meshes.push(m); root.add(m);
     }
   }
-  browse.bands = { root, slots };
+  return { root, slots };
+}
+let preparedBands = null;
+function bandsBuild() {
+  browse.bands = preparedBands || makeBands();
+  preparedBands = null;
+  const { root, slots } = browse.bands, L = browse.levels;
   scene.add(root);
   noAO.push(root);
   // the bands (and the sunk neighbour masses) into the AO normal / depth target, each with its own clipped / sunk normal material
@@ -5214,7 +5223,9 @@ function bandsBuild() {
   };
   aoExtra.hide = () => {
     for (const lv of L.values()) { lv.aoHidden = lv.movers.some(m => m.o.visible); for (const m of lv.movers) m.o.visible = false; }
-    massAO = []; for (const o of ctx.dyn.children) if (o.isMesh && o.userData.masses && o.visible) { o.visible = false; massAO.push(o); }
+    massAO = [];
+    if (!isolateFloors) return; // full-height neighbours already participate in the normal pass
+    for (const o of ctx.dyn.children) if (o.isMesh && o.userData.masses && o.visible) { o.visible = false; massAO.push(o); }
     if (lidar.group.visible && ctx.group.visible) for (const o of lidar.meshes) if (o.visible) { o.visible = false; massAO.push(o); } };
 }
 function bandsDispose() {
@@ -5234,6 +5245,22 @@ function browseGap() {
   const n = floors.length, k = n <= 3 ? 0.85 : n <= 5 ? 0.72 : n <= 7 ? 0.62 : 0.52;
   return browse.storeyH * k * ((camera.aspect || 1.4) < 0.8 ? 1.2 : 1);
 }
+// An exploded stack must clear the actual sloping site, not just elevation 0.
+// Nothing in the surveyed terrain or the closed building is moved.
+function stackClearance() {
+  if (!terr.on || !terr.fpBox || isolateFloors) return 0;
+  if (browse.siteTop == null) {
+    const [x0, x1, z0, z1] = terr.fpBox;
+    let top = -Infinity;
+    // Include all grid vertices bracketing the footprint, even on coarse grids.
+    const { x0: ox, z0: oz, sp } = terr;
+    for (let j = Math.floor((z0 - oz - 1) / sp); j <= Math.ceil((z1 - oz + 1) / sp); j++)
+      for (let i = Math.floor((x0 - ox - 1) / sp); i <= Math.ceil((x1 - ox + 1) / sp); i++)
+        top = Math.max(top, terrSurf(ox + i * sp, oz + j * sp));
+    browse.siteTop = top;
+  }
+  return Math.max(0, browse.siteTop + 0.25 - browse.levels.get(floors[0]).slabLo);
+}
 function browseLayout(focus) {
   const n = floors.length, L = browse.levels, G0 = n > 1 ? browseGap() : 0;
   const e0 = floorElev.get(floors[0]), lift0 = e0 < -1 ? -e0 : 0;  // a basement comes up to ground level, so it is not hidden in the ground
@@ -5245,7 +5272,7 @@ function browseLayout(focus) {
     G = Math.max(0, 0.8 * depth * Math.tan(focusElev()) - (lv.cut - lv.e) - lv.void - G0);
   }
   const off = new Map(), dim = new Map();
-  let acc = lift0;
+  let acc = Math.max(lift0, stackClearance());
   floors.forEach((f, i) => {
     off.set(f, acc + (k >= 0 && i > k ? G : 0)); dim.set(f, k >= 0 && i !== k ? 1 : 0);
     acc += Math.max(0, G0 - L.get(f).void);
@@ -5283,6 +5310,13 @@ const focusElev = () => browse.elev ?? BROWSE.elevFocus;
 const _br = new THREE.Ray(), _bq = new THREE.Vector3(), _bh = new THREE.Vector3();
 function browseBlocked(focus, lay) {  // share of the level's outline points hidden behind a neighbour's box, seen from the pose
   const boxes = ctx.group.visible ? nbShells.list.filter(r => r.status === 'loaded' && r.bbox && !r.bbox.isEmpty()).map(r => r.bbox) : [];
+  if (!isolateFloors && ctx.group.visible && lidar.group.visible) {
+    for (const b of lidar.shown) {
+      if (b.dist > 60 || lidar.hidden.has(b.id)) continue;
+      const [x0, x1, z0, z1] = b.box;
+      boxes.push(new THREE.Box3(new THREE.Vector3(x0, b.baseY, z0), new THREE.Vector3(x1, b.topY, z1)));
+    }
+  }
   const lv = browse.levels.get(focus);
   if (!boxes.length || !lv.hull || !lv.hull.length) return 0;
   const p = browsePose(focus, lay), y = lv.e + lay.off.get(focus) + 0.5;
@@ -5299,7 +5333,12 @@ function browseFocusLayout(focus) {
   browse.elev = null; browse.yaw = 0;
   if (focus == null) return browseLayout(null);
   let best = null;
-  search: for (const yaw of [0, 0.7, -0.7, 1.4, -1.4, Math.PI]) for (const e of [BROWSE.elevFocus, 0.76, 0.9]) {
+  // Low floors can be behind tree crowns, which are absent from the building
+  // boxes. Direct links can also arrive before the neighbours are indexed.
+  const highView = floorElev.get(focus) <= 1 || !nbShells.done || lidar.status === 'loading';
+  const elevations = !isolateFloors && highView
+    ? [1.08, 1.23, 1.35] : [BROWSE.elevFocus, 0.76, 0.9, 1.08, 1.23];
+  search: for (const yaw of [0, 0.7, -0.7, 1.4, -1.4, Math.PI]) for (const e of elevations) {
     browse.elev = e; browse.yaw = yaw;
     const lay = browseLayout(focus), b = browseBlocked(focus, lay);
     if (!best || b < best.b - 0.05) best = { e, yaw, lay, b };
@@ -5384,6 +5423,13 @@ const _bT = new THREE.Matrix4();
 function browseApply(force) {
   const L = browse.levels;
   if (!L) return;
+  // Once the lowest slab clears the terrain, restore the ground under
+  // partial storeys. The exterior footprint cut is restored on descent.
+  if (browse.holeBox) {
+    const bottom = L.get(floors[0]);
+    if (bottom.slabLo + bottom.off > browse.siteTop) holeU.uHoleBox.value.set(0, 0, 0, 0);
+    else holeU.uHoleBox.value.copy(browse.holeBox);
+  }
   for (const [f, lv] of L) {
     lv.cutPlane.constant = lv.hiClosed + (lv.cut - lv.hiClosed) * browse.spread + lv.off;
     if (force || lv.appOff !== lv.off) {
@@ -5431,7 +5477,7 @@ function browseApply(force) {
   const sh = browse.shell, OP = 0.85, solid = sh >= OP;
   if (gtao) gtao.blendIntensity = 1;
   const ck = 1 - sh;
-  if (Math.abs(ck - calmK) > 1e-4 || force) calmSurroundings(ck);
+  if (isolateFloors && (Math.abs(ck - calmK) > 1e-4 || force)) calmSurroundings(ck);
   for (const [f, lv] of L) if (lv.edgeMat) lv.edgeMat.opacity = BROWSE.edgeOpacity * (1 - 0.5 * lv.dim) * Math.min(1, ck / (1 - OP));
   // sun shadows fade out at the start (the open stack has none: levels move, the map would need a redraw every frame).
   // castShadow itself is left alone: toggling it recompiles every material (a visible hitch mid-animation)
@@ -5464,6 +5510,7 @@ function enterBrowse(opts = {}) {
   const saved0 = opts.saved || (rs0 && rs0.saved) || null;
   if (walk.active || plan.on) { browse.hold++; if (walk.active) exitWalk(); if (plan.on) exitPlan(); browse.hold--; }
   browseInit();
+  browse.holeBox = !isolateFloors && holeActive() ? holeU.uHoleBox.value.clone() : null;
   const home = browseHome();
   clearSelection();
   if (browse.touring) stopTour();
@@ -5518,6 +5565,7 @@ function browseFinish(keepCamera) {
   browse.anim = null;
   clearSelection();
   browseResetPlaced();
+  if (browse.holeBox) { holeU.uHoleBox.value.copy(browse.holeBox); browse.holeBox = null; }
   browseSwapOut();
   bandsDispose();
   calmSurroundings(false);
@@ -5596,7 +5644,7 @@ function driftTick() {  // a slow orbit after opening, until the first input (or
   return true;
 }
 function stopDrift() { browse.drift = null; }
-// fog closes in around the level while the stack is open: the map ground and the other buildings fade into the haze, the level stays clear
+// Only the optional isolated view fades the surroundings.
 const _fogBox = new THREE.Box3();
 function browseFog() {
   if (scene.fog !== FOG) return;
@@ -7069,6 +7117,53 @@ if (!campusMode) {
   if (wf) enterWalk(wf);
   else if (params.has('plan')) enterPlan(normLevel(params.get('plan')) ?? undefined);  // ?plan=L2 (or ?plan=2, ?plan=1: soloed / main level) opens the drawing
 }
+// During the existing campus handoff, compile the actual clipped materials
+// before the opening animation. Keep the visible model untouched.
+function prepareInterior() {
+  browseInit();
+  preparedBands = makeBands();
+  const samples = new THREE.Group(), seen = new Set();
+  for (const r of records) {
+    const lv = browse.levels.get(r.floor);
+    if (!lv || r.ext) continue;
+    for (const m of Array.isArray(r.mesh.material) ? r.mesh.material : [r.mesh.material]) {
+      const material = levelMat(lv, m, r);
+      if (seen.has(material)) continue;
+      seen.add(material);
+      samples.add(new THREE.Mesh(r.mesh.geometry, material));
+    }
+  }
+  // compile() queues GPU work synchronously. Do not poll materials which
+  // may already have been disposed if the user closed the floor view.
+  const previous = renderer.getRenderTarget(), planes = renderer.clippingPlanes;
+  const empty = new THREE.Scene(), clear = renderer.autoClear;
+  const warm = (objects, cuts) => {
+    // Three r169 uses the current clipping count for compile(), and only
+    // applies local planes at draw time. Set the count with an empty pass.
+    renderer.clippingPlanes = cuts;
+    renderer.render(empty, camera);
+    renderer.compile(objects, camera, scene);
+  };
+  try {
+    renderer.autoClear = false;
+    const normal = new THREE.Plane();
+    for (const target of aoActive() ? [previous, getComposer().readBuffer] : [previous]) {
+      renderer.setRenderTarget(target);
+      warm(samples, [normal]);
+      warm(preparedBands.root, [normal, normal]);
+      warm(gltf.scene, planes);
+    }
+  } finally {
+    renderer.clippingPlanes = planes;
+    renderer.setRenderTarget(previous);
+    renderer.autoClear = clear;
+    renderer.shadowMap.needsUpdate = true;
+  }
+}
+if (handoff && browseWanted !== undefined && floors.length) {
+  try { prepareInterior(); } catch (e) { console.info('Interior warmup skipped', e); }
+}
+if (preparingDetail) { preparingDetail = false; requestRender(); }
 settleHandoff();
 
 // ---- opt-in feasibility test: Grimes as a Gaussian splat model in the campus view ---------------------------------------------------
@@ -7215,6 +7310,8 @@ window.viewerState = {
   get walk() { return { active: walk.active, floor: walk.active ? walk.floor : null, pos: [walk.x, walk.y, walk.z], yaw: walk.yaw, room: walk.room }; },
   get browse() { return { on: browse.on, active: browse.active, closing: browse.closing, level: browse.level, spread: +browse.spread.toFixed(4), touring: browse.touring, paused: browse.paused,
     animating: !!browse.anim, shell: +browse.shell.toFixed(4), elev: browse.elev, yaw: browse.yaw || 0, drifting: !!browse.drift, resumePending: !!browse.resume, gaps: browse.gaps || null, storeyH: browse.storeyH,
+    sink: massSink.uSinkK.value, footprintCut: holeActive() && holeU.uHoleBox.value.z > 0,
+    clearance: Number.isFinite(browse.siteTop) ? browse.levels.get(floors[0]).slabLo + browse.levels.get(floors[0]).off - browse.siteTop : null,
     bands: browse.bands ? browse.bands.slots.reduce((n, sl) => n + sl.meshes.length, 0) : 0, lid: +browse.lid.toFixed(3),
     offsets: browse.levels ? Object.fromEntries([...browse.levels].map(([f, lv]) => [f, +lv.movers.reduce((m, x) => Math.max(m, Math.abs(x.o.matrixWorld.elements[13] - (x.o.parent ? x.o.parent.matrixWorld.elements[13] : 0) - x.base.elements[13])), 0).toFixed(4)])) : {} }; },
   get energy() { return { on: en.on, status: en.status, listed: en.list ? en.list.length : 0, pins: [...en.pins.values()].filter(P => P.inFeed).length, placed: [...en.pins.values()].filter(P => P.anchor && P.inFeed).length, shown: [...en.pins.values()].filter(P => P.shown).length, top: en.top.slice(), loadedAt: en.loadedAt, generatedAt: en.feed ? en.feed.generated_at : null }; },

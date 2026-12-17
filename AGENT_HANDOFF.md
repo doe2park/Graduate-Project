@@ -44,6 +44,10 @@ git ls-remote origin refs/heads/codex/campus-twin-v2
 
 ## 최근 인수인계 · 2026-12-17
 
+- V2 상세 보기의 기본 동작은 주변 형상 유지다. 직접 링크에 `?b=davis&browse=1&isolate=1`을 쓰면 기존 축소 효과와 비교할 수 있다. 실제 지형과 원본 모델은 수정하지 않았다.
+- 로컬 웹 루트를 V2로 설정하고 `VIEWER_BASE_URL`에 로컬 서버 주소를 지정한다. Playwright가 설치된 환경에서 `node tests/campus-detail-smoke.cjs`로 직접 진입, 층 전환, 지형 복원을 검사한다. 필요하면 `PLAYWRIGHT_MODULE`로 playwright-core 경로와 `BROWSER_CHANNEL=msedge`를 지정한다. 이 테스트는 캠퍼스에서 넘어오는 애니메이션의 성능을 측정하지 않는다.
+- 다음 성능 측정은 `viewerState.api.enterFromCampus(id)`로 시작한다. `arrival.shownMs`와 전환 이후 긴 작업을 분리한다. Grimes는 별도 외부 페이지로 이동한다.
+
 - 모바일 기준 커밋은 `0f25acfaedb5169d6983d6409428645e29225400`이다. PC에서 이 커밋의 재생·집계 기능을 검증했다.
 - 주요 파일은 `plan-models/viewer.js`, `plan-models/time-lens.js`, `plan-models/campus-energy.js`, `plan-models/v2.css`, `campus-energy-dashboard.html`이다.
 - 기존 로컬 `viewer.js`에 별도 수정이 있다. 이 파일 전체를 덮어쓰거나 V2에 복사하지 않는다. 상세 건물 문제를 V2에서 먼저 재현하고 필요한 부분만 비교한다.
