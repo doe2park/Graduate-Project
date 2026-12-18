@@ -240,7 +240,10 @@ try{
  const params=new URLSearchParams(location.search),captureParam=params.get('capture');
  if(captureParam&&!/^\d{4}-\d{2}-\d{2}$/.test(captureParam))throw Error('capture must be a YYYY-MM-DD date');
  let deviceWindow=window;try{if(top.location.origin===location.origin)deviceWindow=top;}catch{}
- mobile=deviceWindow.matchMedia('(max-width:768px), (pointer:coarse)').matches;document.body.classList.toggle('touch',mobile);
+ /* Phone limits (1 M splats, no full-detail level, pixel ratio 1) are for touch devices. A narrow window on a computer
+    (a side panel, a split screen) keeps the compact layout but gets the full picture (2026-12-18; before, any page
+    up to 768 px wide was drawn as a phone: blurred, with unloaded areas left dark). */
+ mobile=deviceWindow.matchMedia('(pointer:coarse)').matches;document.body.classList.toggle('touch',mobile||deviceWindow.matchMedia('(max-width:768px)').matches);
  async function readManifest(url){
   if(!ScanAssets.trusted(url,location.origin))throw Error('Use a same-origin reconstruction manifest');
   const response=await fetch(url);if(!response.ok)throw Error('Gaussian reconstruction unavailable · manifest not found');const m=await response.json();
