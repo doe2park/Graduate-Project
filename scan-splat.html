@@ -358,7 +358,17 @@ try{
  function releaseCell(id){const r=residentCells.get(id);if(!r)return;residentCells.delete(id);r.viewer.dispose().catch(()=>{});cellDirty=true;}
  // loadCell is serialized. One decoder serves all cells, independently of the
  // per-cell depth sorters. Keep the original loader for PLY and progressive mode.
- let decoder=null, decoderFailed=false, decoded=0;const precopied={centers:0,colors:0};
+ let decoder=null, decoderFailed=false, decoded=0;const precopied={centers:0,colors:0,packed:0,cov8:0};
+  /* Texture layouts packed by the worker (2026-12-19). The library's two packing loops are static functions: while a cell
+     whose worker sent the packed arrays is being built, a call for exactly that cell's whole range copies them instead.
+     ?prepack=0 = the library's own loops. */
+  const PREPACK=(params.get('prepack')??(()=>{try{return parent!==window?new URLSearchParams(parent.location.search).get('prepack'):null;}catch{return null;}})())!=='0';let packing=null,packPatched=false;
+  function patchPacking(Mesh){if(packPatched)return;packPatched=true;
+   const cc=Mesh.updateCenterColorsPaddedData,pc=Mesh.updatePaddedCompressedCovariancesTextureData;
+   Mesh.updateCenterColorsPaddedData=function(from,to,centers,colors,out){const p=packing;if(p&&from===0&&to===p.n-1&&out.length>=4*p.n){out.set(p.packed);precopied.packed++;}else cc.apply(this,arguments);};
+   Mesh.updatePaddedCompressedCovariancesTextureData=function(src,out,offset,from,to){const p=packing;if(p&&offset===0&&from===0&&to===6*p.n&&out.byteLength>=16*p.n)return;   /* the library's first pass, over a still empty array */
+    if(p&&offset===0&&from===0&&to===6*p.n-6&&out.byteLength>=16*p.n){const u=new Uint16Array(out.buffer,out.byteOffset,8*p.n);u.set(p.cov8);u.fill(0,8*p.n-6,8*p.n-2);precopied.cov8++;}   /* its loop stops one splat short and leaves four values of the last splat unset: kept the same, so the picture is unchanged */
+    else pc.apply(this,arguments);};}
  function decodeCell(blob,degree){
   if(!decoder)decoder=new Worker(new URL('twin/cell-decode.mjs',location.href),{type:'module'});
   return new Promise((resolve,reject)=>{
@@ -403,8 +413,10 @@ try{
    buffer.getSplatCenter=function(i,out,m){const c=data.centers,k=i*3;out.x=c[k];out.y=c[k+1];out.z=c[k+2];if(m)out.applyMatrix4(m);};
   }
   if(data.rgba?.length===4*n)buffer.fillSplatColorArray=function(out,alpha,a,b,d){if(alpha===data.minAlpha&&!a&&(b==null||b===n-1)&&!d&&out.length>=4*n){out.set(data.rgba);precopied.colors++;}else col.apply(this,arguments);};
-  try{await v.addSplatBuffers([buffer],[{splatAlphaRemovalThreshold:1}],true,false,false,false,false);}
-  finally{buffer.fillSplatCovarianceArray=cov;buffer.fillSphericalHarmonicsArray=sh;buffer.fillSplatCenterArray=cen;buffer.fillSplatColorArray=col;buffer.getSplatCenter=one;data=null;}
+   const pack=PREPACK&&data.packed?.length===4*n&&data.cov8?.length===8*n&&v.splatMesh?.constructor?.updateCenterColorsPaddedData?{n,packed:data.packed,cov8:data.cov8}:null;
+   if(pack){patchPacking(v.splatMesh.constructor);packing=pack;}
+   try{await v.addSplatBuffers([buffer],[{splatAlphaRemovalThreshold:1}],true,false,false,false,false);}
+   finally{if(packing===pack)packing=null;buffer.fillSplatCovarianceArray=cov;buffer.fillSphericalHarmonicsArray=sh;buffer.fillSplatCenterArray=cen;buffer.fillSplatColorArray=col;buffer.getSplatCenter=one;data=null;}
   return n;
  }
  async function loadCell(id,level){
@@ -452,7 +464,7 @@ try{
     A cell that has a viewer of its own is left out of the base (baseCull: only the other cells' splats are sorted and
     drawn; drawing the base under the detail cost about 10 fps here). A cell being released is drawn until the base shows it again. */
  const baseParam=params.get('base')??(()=>{try{return parent!==window?new URLSearchParams(parent.location.search).get('base'):null;}catch{return null;}})();
- const BASE_ON=!!cellIndex&&(baseParam==='1'||baseParam==='calm'),BASE_CALM=baseParam==='calm',/* ?base=calm: with the base in, detail is built only while the camera rests (no build stalls while walking; what is not loaded yet shows as the base) */BASE_CULL=params.get('basecull')!=='0',BASE_SHARE=.5;/* at most this share of the budget (phones: the base is thinned to fit) */
+ const BASE_ON=!!cellIndex&&(baseParam==='1'||baseParam==='calm'),BASE_CALM=baseParam==='calm',/* ?base=calm: with the base in, detail is built only while the camera rests (no build stalls while walking; what is not loaded yet shows as the base) */BASE_CULL=params.get('basecull')!=='0',BASE_SHARE=.5,BASE_WAIT=Number(params.get('basewait'))>=100?Number(params.get('basewait')):400;/* ms between builds while walking with ?base=1 (cells without the base wait CELL_WAIT): a build no longer stalls the page since the worker packs the textures, so detail can follow the camera closely *//* at most this share of the budget (phones: the base is thinned to fit) */
  let baseLayer=null,baseState=BASE_ON?'waiting':'off',baseShown=true,baseError=null;
  const baseUnits=BASE_ON?units.map(u=>u.view?u:{...u,levels:u.levels.map((l,i,a)=>i===a.length-1?{...l,count:0}:l)}):null;
  window.splatBase=on=>{if(typeof on==='boolean'){baseShown=on;cellDirty=true;}return {state:baseState,shown:baseShown,count:baseLayer?.count||0,ms:baseLayer?.ms??null,error:baseError};};
@@ -531,7 +543,7 @@ try{
   /* A cell build blocks the main thread briefly. Cells needed soon load at once; the others
      (CELL_URGENT) wait until the camera has been still for CELL_STILL ms, or CELL_WAIT ms have passed, so walking stays smooth. */
   const loadUnit=cellById.get(work.load.id),urgent=cellOrderDistance(loadUnit,p.x,p.y,p.z,cellOcc,1)<=CELL_URGENT||(loadUnit.view&&(loadUnit.zone===soonZone||(loadUnit.zone===activeZone&&prevZone!==null)));   // plain distance: the camera zone's priority must not make all its chunks urgent; so are the views of a pending zone change and, right after one, the camera zone's missing views
-  if(!calmMove&&!urgent&&now-cellMoved<CELL_STILL&&now-cellLastLoad<CELL_WAIT)return;
+  if(!calmMove&&!urgent&&now-cellMoved<CELL_STILL&&now-cellLastLoad<(baseLayer&&!BASE_CALM?BASE_WAIT:CELL_WAIT))return;
   const need=cellById.get(work.load.id).levels[work.load.level].count;
   let leaving=0;for(const id of baseRetiring)leaving+=residentCells.get(id)?.count||0;   /* being released: still loaded until the base has taken over */
   for(const id of held){if(cellTotal()-leaving+need<=budget)break;releaseCell(id);}
