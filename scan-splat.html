@@ -211,8 +211,9 @@ function nextCellWork(cells,plan,resident,x,y,z,skip=null,dist=cellDistance,ahea
    measuring frames instead of guessing the device. While the camera moves, the median of the last AQ_WINDOW frame
    intervals is compared with the display's own interval (measured at rest): slower than aqSlowMs -> draw at the next
    lower resolution step; comfortably fast for upWait -> one step back up (a raise that fails doubles upWait). At rest the
-   page always redraws at full resolution. Only if the lowest step is still slow for AQ_BUDGET_WAIT does the splat budget
-   shrink, and it does not grow again in that visit (regrowing would reload cells). Pure functions here. */
+   page always redraws at full resolution. Where the page allows it (?aq=budget, off by default), a lowest step that is
+   still slow for AQ_BUDGET_WAIT shrinks the splat budget; that does not grow again in the visit (regrowing would reload
+   cells), which is why it is not the default. Pure functions here. */
 const AQ_SCALES=[1,.85,.7,.6,.5],AQ_WINDOW=24,AQ_UP_WAIT=4000,AQ_UP_MAX=60000,AQ_BUDGET_WAIT=5000,AQ_BUDGET_STEP=.75,AQ_STALL=250;
 function aqSlowMs(refreshMs){return Math.max(22,refreshMs*1.4);}   /* below about 45 frames/s on a 60 Hz display; never chases more than the display shows */
 function aqMedian(a){const v=[...a].sort((x,y)=>x-y);return v.length?v[v.length>>1]:0;}
@@ -552,8 +553,11 @@ try{
  // Loading can outlast a parent role handshake: announce only once the asset is usable.
  send({type:'grimes-camera-ready'});claim();
  const forward=new THREE.Vector3(),right=new THREE.Vector3(),move=new THREE.Vector3(),up=new THREE.Vector3(0,1,0);let previous=performance.now(),lastZoneCheck=0,outside=false;
- /* ADAPTIVE QUALITY runtime (QUALITY LOGIC above). ?aq=0 turns it off. */
- const AQ={on:params.get('aq')!=='0',ratio:renderer.getPixelRatio(),q:aqState(),applied:1,refresh:1000/60,idle:[],lastMove:-1e9,pos:camera.position.clone(),quat:camera.quaternion.clone(),changes:0,cuts:mobile?2:3};
+ /* ADAPTIVE QUALITY runtime (QUALITY LOGIC above). ?aq=0 turns it off; ?aq=budget also lets it cut the splat budget (off by
+    default: a cut stays for the visit, also at rest, and the picture at rest is not to change). The switch is read from
+    this page's address or, inside scan-compare.html, from that page's. */
+ const aqMode=params.get('aq')??(()=>{try{return parent!==window?new URLSearchParams(parent.location.search).get('aq'):null;}catch{return null;}})();
+ const AQ={on:aqMode!=='0',ratio:renderer.getPixelRatio(),q:aqState(),applied:1,refresh:1000/60,idle:[],lastMove:-1e9,pos:camera.position.clone(),quat:camera.quaternion.clone(),changes:0,cuts:aqMode==='budget'?(mobile?2:3):0};
  const aqApply=scale=>{if(scale===AQ.applied)return;AQ.applied=scale;renderer.setPixelRatio(Math.max(.5,AQ.ratio*scale));redraw();};
  const aqNote=()=>{qualityNote=AQ.q.level||AQ.q.budgetCuts?' · reduced detail while moving, to stay smooth on this device':'';cellLabelKey='';if(!cellIndex&&state==='ready')showZone(qualityNote);};
  const aqFrame=(t,interval)=>{
@@ -568,7 +572,7 @@ try{
    if(interval>0&&interval<AQ_STALL){AQ.idle.push(interval);if(AQ.idle.length>AQ_WINDOW)AQ.idle.shift();if(AQ.idle.length===AQ_WINDOW)AQ.refresh=Math.min(34,Math.max(4,aqMedian(AQ.idle)));}
   }
  };
- window.splatQuality=on=>{if(on!==undefined){AQ.on=!!on;if(!AQ.on)aqApply(1);}return aqReport();};const aqReport=()=>({on:AQ.on,scale:AQ_SCALES[AQ.q.level],applied:AQ.applied,pixelRatio:renderer.getPixelRatio(),fullPixelRatio:AQ.ratio,refreshMs:+AQ.refresh.toFixed(2),slowMs:+aqSlowMs(AQ.refresh).toFixed(2),medianMs:+AQ.q.median.toFixed(2),upWaitMs:AQ.q.upWait,budget:cellIndex?cellBudget:null,budgetStart:cellIndex?cellBudgetStart:null,budgetCuts:AQ.q.budgetCuts,changes:AQ.changes});
+ window.splatQuality=on=>{if(on!==undefined){AQ.on=!!on;if(!AQ.on)aqApply(1);}return aqReport();};const aqReport=()=>({on:AQ.on,budgetCutsAllowed:cellIndex?AQ.cuts:0,scale:AQ_SCALES[AQ.q.level],applied:AQ.applied,pixelRatio:renderer.getPixelRatio(),fullPixelRatio:AQ.ratio,refreshMs:+AQ.refresh.toFixed(2),slowMs:+aqSlowMs(AQ.refresh).toFixed(2),medianMs:+AQ.q.median.toFixed(2),upWaitMs:AQ.q.upWait,budget:cellIndex?cellBudget:null,budgetStart:cellIndex?cellBudgetStart:null,budgetCuts:AQ.q.budgetCuts,changes:AQ.changes});
  renderer.setAnimationLoop(t=>{const frameMs=t-previous,dt=Math.min(.05,Math.max(0,frameMs/1000));previous=t;if(document.hidden)return;if(AQ.on&&state==='ready')aqFrame(t,frameMs);
   if(held.size&&(!linked||driver==='scan')&&!pendingClaim){forward.set(-Math.sin(yaw),0,-Math.cos(yaw));right.crossVectors(forward,up);move.set(0,0,0);if(held.has('forward'))move.add(forward);if(held.has('back'))move.sub(forward);if(held.has('right'))move.add(right);if(held.has('left'))move.sub(right);if(held.has('up'))move.y++;if(held.has('down'))move.y--;if(move.lengthSq()){camera.position.addScaledVector(move.normalize(),dt*(held.has('fast')?4:1.4));publish();}}
   if(zoneEntries&&!switching&&t-lastZoneCheck>250){lastZoneCheck=t;const cx=camera.position.x,cy=camera.position.y,cz=camera.position.z,id=selectZone(zoneEntries,cx,cz,currentZoneId,cy,zoneHysteresis),blocked=i=>failedZone&&failedZone.id===i&&t<failedZone.until;

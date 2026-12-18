@@ -18,7 +18,8 @@ test('an empty element (NaN sphere from an empty vertex range) is never tested',
 test('spheres are read at an offset in the shared array',()=>{const hit=sphereTest();
  assert.equal(hit(o,along,[9,9,9,.1, 0,0,-3,.5],4),true);assert.equal(hit(o,along,[9,9,9,.1, 0,0,-3,.5],0),false);});
 test('wiring: the lens pick takes the sphere path, the three.js path stays as ?lenspick=ref and as the comparison',()=>{
- assert.match(html,/LP=\{fast:new URLSearchParams\(location\.search\)\.get\('lenspick'\)!=='ref'/);
+ assert.match(html,/LP=\{fast:\(new URLSearchParams\(location\.search\)\.get\('lenspick'\)\?\?/);assert.match(html,/\.get\('lenspick'\):null;\}catch\{return null;\}\}\)\(\)\)!=='ref'/,'the switch also works from the compare page address');
+ assert.match(html,/if\(!st\|\|st\.kind==='whole'\|\|Array\.isArray\(m\.material\)\)\{[^\n]*\n   let h;try\{ovCullApply\(\);h=rc\.intersectObject\(m,false\)\.map\(ovCullMapHit\);\}finally\{ovCullRestore\(\);\}/,'batches without an element path keep the culled data, so a culled element cannot be hit');
  assert.match(html,/const hits=LP\.fast\?lpEquipHits\(raycaster\):lpEquipHitsRef\(raycaster\);/);
  assert.match(html,/if\(!m\.visible\|\|!layerOn\(m\)\|\|!m\.layers\.test\(rc\.layers\)\)continue;/,'hidden, filtered and fully culled batches are skipped, as before');
  assert.match(html,/if\(!keep\[i\]\|\|!lpRayHitsSphere\(o,d,s,i\*4\)\)continue;tested\+\+;g\.setDrawRange\(st\.starts\[i\],st\.counts\[i\]\);probe\.raycast\(rc,out\);/,'merged batch: only kept elements, three.js triangle test on that element range');

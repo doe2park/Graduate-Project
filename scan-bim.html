@@ -2590,7 +2590,7 @@ function ovWallDistance(ray){
    probe blocked a frame. Here the ray is first tested against the per-element bounding spheres that distance culling
    already keeps (ovCullState), and only the elements it can touch go through three.js's own triangle test, restricted to
    that element's index range / instance. Same hits, same order; lpPickBench compares both paths. ?lenspick=ref = old path. */
-const LP={fast:new URLSearchParams(location.search).get('lenspick')!=='ref',mesh:new THREE.Mesh(),m4:new THREE.Matrix4(),stats:{picks:0,lastMs:0,totalMs:0,maxMs:0,tested:0}};
+const LP={fast:(new URLSearchParams(location.search).get('lenspick')??(()=>{try{return parent!==window?new URLSearchParams(parent.location.search).get('lenspick'):null;}catch{return null;}})())!=='ref',mesh:new THREE.Mesh(),m4:new THREE.Matrix4(),stats:{picks:0,lastMs:0,totalMs:0,maxMs:0,tested:0}};
 LP.mesh.matrixAutoUpdate=false;
 /* does the ray (origin o, unit direction d) reach the sphere at s[at..at+3]? NaN sphere (empty range) = no */
 function lpRayHitsSphere(o,d,s,at){
@@ -2613,7 +2613,8 @@ function lpEquipHits(rc){
  for(const m of equipMeshes){
   if(!m.visible||!layerOn(m)||!m.layers.test(rc.layers))continue;
   const st=m.isMesh?ovCullState(m):null;
-  if(!st||st.kind==='whole'||Array.isArray(m.material)){out.push(...rc.intersectObject(m,false));continue;}
+  if(!st||st.kind==='whole'||Array.isArray(m.material)){   /* lines, single-element and multi-material batches: the three.js path, on the compacted data like before */
+   let h;try{ovCullApply();h=rc.intersectObject(m,false).map(ovCullMapHit);}finally{ovCullRestore();}out.push(...h);continue;}
   ovCullBounds(m,st);const from=out.length,s=st.spheres,keep=st.keep;
   probe.material=m.material;
   if(st.kind==='merged'){
