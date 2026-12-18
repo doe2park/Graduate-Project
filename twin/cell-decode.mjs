@@ -16,7 +16,14 @@ self.onmessage = async ({data: {blob, degree}}) => {
     const colors = new Color((sh === 2 ? 24 : sh === 1 ? 9 : 0) * n);
     buffer.fillSplatCovarianceArray(cov, transform, 0, n - 1, 0, 1);
     if (sh) buffer.fillSphericalHarmonicsArray(colors, sh, transform, 0, n - 1, 0, compression);
-    self.postMessage({bytes, cov, colors, sh, compression}, [bytes, cov.buffer, colors.buffer]);
+    // Centres and base colours too (2026-12-18): filling them one splat at a time was about half of the main-thread
+    // stall when a cell joins the scene. minAlpha must equal the viewer's splatAlphaRemovalThreshold for the copy to be used.
+    const minAlpha = 1;
+    const centers = new Float32Array(3 * n);
+    const rgba = new Uint8Array(4 * n);
+    buffer.fillSplatCenterArray(centers, transform, 0, n - 1, 0);
+    buffer.fillSplatColorArray(rgba, minAlpha, 0, n - 1, 0);
+    self.postMessage({bytes, cov, colors, sh, compression, centers, rgba, minAlpha}, [bytes, cov.buffer, colors.buffer, centers.buffer, rgba.buffer]);
   } catch (error) {
     self.postMessage({error: String(error)});
   }

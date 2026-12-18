@@ -2552,10 +2552,14 @@ async function loadWallOccluder(){
    parts.push(out);total+=out.length;
   });
   const all=new Float32Array(total);let at=0;for(const p of parts){all.set(p,at);at+=p.length;}
+  /* per wall part: vertex range + bounding sphere, so a ray tests only the parts it can touch (lpWallHits) */
+  const pick={n:parts.length,starts:new Uint32Array(parts.length),counts:new Uint32Array(parts.length),spheres:new Float32Array(parts.length*4),geometry:null};
+  for(let i=0,v0=0;i<parts.length;i++){const n=parts[i].length/3;pick.starts[i]=v0;pick.counts[i]=n;OV.rangeSphere(all,v0,n,pick.spheres,i*4);v0+=n;}
   const geometry=new THREE.BufferGeometry();geometry.setAttribute('position',new THREE.BufferAttribute(all,3));geometry.computeBoundingBox();geometry.computeBoundingSphere();
   const material=new THREE.MeshBasicMaterial({colorWrite:false,side:THREE.DoubleSide});
   material.onBeforeCompile=shader=>OV.patchOccluderShader(shader);material.customProgramCacheKey=()=>'ov-occluder';
   ovOcc.mesh=new THREE.Mesh(geometry,material);ovOcc.mesh.name='overlay-wall-occluder';ovOcc.mesh.matrixAutoUpdate=false;ovOcc.scene.add(ovOcc.mesh);
+  pick.geometry=new THREE.BufferGeometry();pick.geometry.setAttribute('position',geometry.attributes.position);pick.geometry.boundingBox=geometry.boundingBox;pick.geometry.boundingSphere=geometry.boundingSphere;ovOcc.pick=pick;
   ovOcc.triangles=total/9;ovOcc.elements=ids.size;ovOcc.source=level==='L1'?OV_OCC_L1_SOURCE:entry.glb+' (Walls)';ovOcc.state='ready';lensPickCache.sig='';_kick();
  }catch(e){if(run!==ovOcc.run)return;ovOcc.state='failed';ovOcc.error=String(e?.message||e);console.warn('[overlay] wall occluder unavailable, distance fade only',e);}
  finally{releaseElementSource(gltf);}
@@ -2577,8 +2581,64 @@ const _ovRay=new THREE.Raycaster();
 function ovWallDistance(ray){
  if(!(overlayOn&&ovPreset.occlude&&ovOcc.state==='ready'&&ovOccluderFloorOk()))return Infinity;
  _ovRay.ray.copy(ray);_ovRay.near=0;_ovRay.far=Infinity;
- for(const h of _ovRay.intersectObject(ovOcc.mesh,false))if(h.distance>=OV.OCCLUSION.nearIgnoreM)return h.distance;
+ for(const h of lpWallHits(_ovRay))if(h.distance>=OV.OCCLUSION.nearIgnoreM)return h.distance;
  return Infinity;
+}
+/* ══ CHEAP RAY PICKS (2026-12-18) ══
+   The lens card asks "which element is under the lens" every 150 ms. three.js answers by testing every triangle of every
+   batch whose bounds the ray crosses; while walking the pose changes on each probe, so the cache below never helps and each
+   probe blocked a frame. Here the ray is first tested against the per-element bounding spheres that distance culling
+   already keeps (ovCullState), and only the elements it can touch go through three.js's own triangle test, restricted to
+   that element's index range / instance. Same hits, same order; lpPickBench compares both paths. ?lenspick=ref = old path. */
+const LP={fast:new URLSearchParams(location.search).get('lenspick')!=='ref',mesh:new THREE.Mesh(),m4:new THREE.Matrix4(),stats:{picks:0,lastMs:0,totalMs:0,maxMs:0,tested:0}};
+LP.mesh.matrixAutoUpdate=false;
+/* does the ray (origin o, unit direction d) reach the sphere at s[at..at+3]? NaN sphere (empty range) = no */
+function lpRayHitsSphere(o,d,s,at){
+ const r=s[at+3]+.002;if(!(r>=0))return false;
+ const x=s[at]-o.x,y=s[at+1]-o.y,z=s[at+2]-o.z,t=x*d.x+y*d.y+z*d.z,l2=x*x+y*y+z*z;
+ if(t<0&&l2>r*r)return false;
+ return l2-t*t<=r*r;
+}
+function lpMergedGeometry(st){
+ const full=st.full;let g=st.pickGeometry;
+ if(!g||g.index!==full.index||g.attributes.position!==full.attributes.position){
+  g=st.pickGeometry=new THREE.BufferGeometry();for(const [name,a] of Object.entries(full.attributes))g.setAttribute(name,a);g.setIndex(full.index);}
+ if(!full.boundingSphere)full.computeBoundingSphere();g.boundingSphere=full.boundingSphere;g.boundingBox=full.boundingBox;g.groups=full.groups;
+ return g;
+}
+/* all hits of rc.ray on the visible equipment, nearest first: what raycaster.intersectObjects(visibleEquip()) returns
+   between ovCullApply and ovCullRestore, after ovCullMapHit */
+function lpEquipHits(rc){
+ const out=[],o=rc.ray.origin,d=rc.ray.direction,probe=LP.mesh;let tested=0;
+ for(const m of equipMeshes){
+  if(!m.visible||!layerOn(m)||!m.layers.test(rc.layers))continue;
+  const st=m.isMesh?ovCullState(m):null;
+  if(!st||st.kind==='whole'||Array.isArray(m.material)){out.push(...rc.intersectObject(m,false));continue;}
+  ovCullBounds(m,st);const from=out.length,s=st.spheres,keep=st.keep;
+  probe.material=m.material;
+  if(st.kind==='merged'){
+   const g=lpMergedGeometry(st);probe.geometry=g;probe.matrixWorld.copy(m.matrixWorld);
+   for(let i=0;i<st.n;i++){if(!keep[i]||!lpRayHitsSphere(o,d,s,i*4))continue;tested++;g.setDrawRange(st.starts[i],st.counts[i]);probe.raycast(rc,out);}
+   for(let k=from;k<out.length;k++)out[k].object=m;
+  }else{
+   const arr=st.full.matrix.array;probe.geometry=m.geometry;
+   for(let i=0;i<st.n;i++){if(!keep[i]||!lpRayHitsSphere(o,d,s,i*4))continue;tested++;
+    probe.matrixWorld.multiplyMatrices(m.matrixWorld,LP.m4.fromArray(arr,i*16));const k0=out.length;probe.raycast(rc,out);
+    for(let k=k0;k<out.length;k++){out[k].object=m;out[k].instanceId=i;}}
+  }
+ }
+ LP.stats.tested=tested;return out.sort((a,b)=>a.distance-b.distance);
+}
+function lpEquipHitsRef(raycaster){   /* the three.js path: every triangle of every batch the ray crosses */
+ let hits;try{ovCullApply();hits=raycaster.intersectObjects(visibleEquip(),false).map(ovCullMapHit);}finally{ovCullRestore();}
+ return hits;
+}
+/* all hits of rc.ray on the wall occluder, nearest first */
+function lpWallHits(rc){
+ const p=ovOcc.pick;if(!LP.fast||!p)return rc.intersectObject(ovOcc.mesh,false);
+ const out=[],o=rc.ray.origin,d=rc.ray.direction,probe=LP.mesh;probe.geometry=p.geometry;probe.material=ovOcc.mesh.material;probe.matrixWorld.copy(ovOcc.mesh.matrixWorld);
+ for(let i=0;i<p.n;i++){if(!lpRayHitsSphere(o,d,p.spheres,i*4))continue;p.geometry.setDrawRange(p.starts[i],p.counts[i]);probe.raycast(rc,out);}
+ return out.sort((a,b)=>a.distance-b.distance);
 }
 /* ══ DISTANCE CULLING (2026-10-20; OV.cullLimit / cullSpheres / compactRanges / compactInstances) ══
    With a finite Range, elements whose bounding sphere is wholly beyond fadeEnd are not submitted at all: their every
@@ -2802,12 +2862,31 @@ function lensPick(x,y){
  if(sig===lensPickCache.sig)return lensPickCache.hit;
  const hit=lensPickRay(x,y);lensPickCache={sig,hit};return hit;
 }
-function lensPickRay(x,y){
+function lensPickRay(x,y){   /* timed: lensPickStats reports what the picks that missed the cache cost */
+ const t0=performance.now(),hit=lensPickCast(x,y),ms=performance.now()-t0,st=LP.stats;st.picks++;st.lastMs=ms;st.totalMs+=ms;if(ms>st.maxMs)st.maxMs=ms;
+ return hit;
+}
+/* Measurement hooks. lensPickStats: cost of the picks that were not served from the cache. lpPickBench(x,y,n): time the
+   old and the new path on the current view n times each and say whether they return the same hits. */
+window.lensPickStats=reset=>{const st=LP.stats,o={fast:LP.fast,picks:st.picks,lastMs:+st.lastMs.toFixed(2),meanMs:st.picks?+(st.totalMs/st.picks).toFixed(2):0,maxMs:+st.maxMs.toFixed(2),elementsTested:st.tested};if(reset)Object.assign(st,{picks:0,lastMs:0,totalMs:0,maxMs:0});return o;};
+window.lensPickFast=on=>{LP.fast=!!on;lensPickCache.sig='';return LP.fast;};
+window.lpPickBench=(x=.5,y=.5,n=5)=>{
+ camera.updateMatrixWorld();_lensPtr.set(x*2-1,-(y*2-1));raycaster.setFromCamera(_lensPtr,camera);
+ const time=fn=>{let r,best=Infinity;for(let i=0;i<n;i++){const t0=performance.now();r=fn();best=Math.min(best,performance.now()-t0);}return [r,best];};
+ const key=h=>[h.object.uuid,h.instanceId??-1,h.faceIndex??-1,h.index??-1,h.distance.toFixed(4)].join(':');
+ const [ref,refMs]=time(()=>lpEquipHitsRef(raycaster)),[fast,fastMs]=time(()=>lpEquipHits(raycaster));
+ const was=LP.fast;_ovRay.ray.copy(raycaster.ray);_ovRay.near=0;_ovRay.far=Infinity;
+ LP.fast=false;const [wRef,wRefMs]=time(()=>lpWallHits(_ovRay));LP.fast=true;const [wFast,wFastMs]=time(()=>lpWallHits(_ovRay));LP.fast=was;
+ const a=ref.map(key).sort(),b=fast.map(key).sort(),wa=wRef.map(h=>h.distance.toFixed(4)).sort(),wb=wFast.map(h=>h.distance.toFixed(4)).sort();
+ return {equip:{refMs:+refMs.toFixed(2),fastMs:+fastMs.toFixed(2),hits:ref.length,fastHits:fast.length,same:a.join()===b.join(),firstSame:(ref[0]?key(ref[0]):'')===(fast[0]?key(fast[0]):''),tested:LP.stats.tested},
+  wall:{refMs:+wRefMs.toFixed(2),fastMs:+wFastMs.toFixed(2),hits:wRef.length,fastHits:wFast.length,same:wa.join()===wb.join(),parts:ovOcc.pick?.n??0}};
+};
+function lensPickCast(x,y){
  camera.updateMatrixWorld();_lensPtr.set(x*2-1,-(y*2-1));raycaster.setFromCamera(_lensPtr,camera);
  /* Overlay: skip what is drawn faded or hidden (distance fade x wall occlusion); the probe sits at the lens centre */
  let hit=null;const wall=overlayOn?ovWallDistance(raycaster.ray):Infinity;
  /* distance culling: culled batches are off camera layer 0 (skipped); partly culled ones are raycast on their compacted data */
- let hits;try{ovCullApply();hits=raycaster.intersectObjects(visibleEquip(),false).map(ovCullMapHit);}finally{ovCullRestore();}
+ const hits=LP.fast?lpEquipHits(raycaster):lpEquipHitsRef(raycaster);
  for(const h of hits){
   if(interiorBlocksRay(h.distance))break;
   if(!overlayOn||OV.isPickable({distance:h.distance,wallDistance:wall,lensW:ovLensCss.on?1:0},ovPreset)){hit=h;break;}

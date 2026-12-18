@@ -1,0 +1,39 @@
+/* Self-adjusting quality of scan-splat.html: pure functions between the QUALITY LOGIC markers (no browser needed). */
+const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
+const src=fs.readFileSync(path.join(__dirname,'../scan-splat.html'),'utf8');
+function logic(){const m=src.match(/\/\* QUALITY LOGIC[\s\S]*?\*\/([\s\S]*?)\/\* END QUALITY LOGIC \*\//);assert.ok(m,'quality logic block exists');
+ const c={Math,Number,Array};vm.createContext(c);
+ vm.runInContext(m[1]+';this.f={AQ_SCALES,AQ_WINDOW,AQ_UP_WAIT,AQ_UP_MAX,AQ_BUDGET_WAIT,AQ_STALL,aqSlowMs,aqMedian,aqState,aqStep};',c);return c.f}
+/* feed `ms` of frames at `interval`; returns the actions taken */
+function run(f,q,interval,ms,clock,refresh=1000/60,cuts=0){const acts=[];for(let t=0;t<ms;t+=interval){clock.t+=interval;const a=f.aqStep(q,interval,clock.t,refresh,cuts);if(a)acts.push(a);}return acts;}
+
+test('a steady 60 frames/s walk is left at full resolution',()=>{const f=logic(),q=f.aqState();
+ assert.deepEqual(run(f,q,16.7,20000,{t:0}),[]);assert.equal(q.level,0);});
+test('the slow limit follows the display and never asks for more than about 45 frames/s',()=>{const f=logic();
+ assert.ok(Math.abs(f.aqSlowMs(1000/60)-23.33)<.01);assert.equal(f.aqSlowMs(1000/120),22);assert.ok(Math.abs(f.aqSlowMs(1000/30)-46.67)<.01);});
+test('a slow walk steps the resolution down one level per full window, to the lowest step',()=>{const f=logic(),q=f.aqState();
+ const acts=run(f,q,33.3,6000,{t:0});
+ assert.deepEqual(acts,Array(f.AQ_SCALES.length-1).fill('down'));assert.equal(q.level,f.AQ_SCALES.length-1);});
+test('one stalled frame (cell build) does not change the resolution',()=>{const f=logic(),q=f.aqState(),clock={t:0};
+ run(f,q,16.7,2000,clock);for(const stall of [180,400,120])assert.equal(f.aqStep(q,stall,clock.t+=stall,1000/60),null);
+ assert.deepEqual(run(f,q,16.7,2000,clock),[]);assert.equal(q.level,0);});
+test('frames longer than the stall limit are not sampled at all',()=>{const f=logic(),q=f.aqState();
+ for(let i=0;i<100;i++)assert.equal(f.aqStep(q,f.AQ_STALL+1,i*300,1000/60),null);assert.equal(q.samples.length,0);});
+test('after a comfortable stretch the resolution goes one step back up, and a raise that fails doubles the wait',()=>{const f=logic(),q=f.aqState(),clock={t:0};
+ run(f,q,33.3,1700,clock);const low=q.level;assert.ok(low>=1);
+ const up=run(f,q,16.7,f.AQ_UP_WAIT+1500,clock);assert.deepEqual(up,['up']);assert.equal(q.level,low-1);
+ assert.deepEqual(run(f,q,33.3,500,clock),['down']);   /* 13 slow frames of 24 turn the median */assert.equal(q.upWait,f.AQ_UP_WAIT*2);
+ assert.deepEqual(run(f,q,16.7,f.AQ_UP_WAIT+1500,clock),[],'still waiting: the wait doubled');});
+test('the wait before a raise never exceeds its cap',()=>{const f=logic(),q=f.aqState(),clock={t:0};
+ q.level=1;for(let i=0;i<12;i++){q.raisedAt=clock.t;run(f,q,33.3,900,clock);q.level=1;}assert.equal(q.upWait,f.AQ_UP_MAX);});
+test('frames between fast and slow hold the current step',()=>{const f=logic(),q=f.aqState(),clock={t:0};
+ q.level=2;assert.deepEqual(run(f,q,21,20000,clock),[]);assert.equal(q.level,2);});
+test('the splat budget is cut only at the lowest step, after a sustained slow stretch, and at most the allowed number of times',()=>{const f=logic(),q=f.aqState(),clock={t:0};
+ const first=run(f,q,40,4000,clock,1000/60,2);assert.ok(!first.includes('budget'),'not before the lowest step has had its time');
+ const acts=run(f,q,40,40000,clock,1000/60,2);assert.deepEqual(acts.filter(a=>a==='budget').length,2);assert.equal(q.budgetCuts,2);
+ const none=f.aqState();assert.ok(!run(f,none,40,40000,{t:0},1000/60,0).includes('budget'),'no cuts where there is no budget (single-scene mode)');});
+test('a 30 frames/s display cap is not mistaken for a slow device',()=>{const f=logic(),q=f.aqState();
+ assert.deepEqual(run(f,q,33.3,20000,{t:0},33.3),[]);assert.equal(q.level,0);});
+test('the page wires the logic in: full resolution at rest, ?aq=0 switch, inspection hook, status note',()=>{
+ assert.match(src,/AQ=\{on:params\.get\('aq'\)!=='0'/);assert.match(src,/else if\(t-AQ\.lastMove>400\)\{\n   aqApply\(1\);/);
+ assert.match(src,/window\.splatQuality=/);assert.match(src,/reduced detail while moving, to stay smooth on this device/);});

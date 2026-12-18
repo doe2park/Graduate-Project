@@ -20,7 +20,7 @@ body.touch{--tb-h:44px}
 const label=document.getElementById('loading'),held=new Set();
 let zoneEntries=null,currentZoneId=null,switching=false,loadedZones=0,zoneEpoch=0,failedZone=null,zoneHysteresis/* undefined: selectZone's default until an index sets it */,standby=null,preloading=null;
 let residentCells=null,cellInspection=null,cellDirty=false;/* cells mode only: Map id -> {level,viewer,count}; a function for splatInspection; redraw every cell next frame */
-const redraw=()=>{viewer?.forceRenderNextFrame();cellDirty=true;};/* pose, zoom and size changes the viewers cannot see for themselves */
+const redraw=()=>{viewer?.forceRenderNextFrame();cellDirty=true;};let qualityNote='';/* pose, zoom and size changes the viewers cannot see for themselves */
 let state='loading',error=null,viewer=null,renderer=null,camera=null,manifest=null,count=0,epoch=0,driver='scan',linked=true,pendingClaim=false,mobile=false,drag=null,yaw=0,pitch=0,initialPose=null,selectedFile=null;
 const send=data=>{if(parent!==window)parent.postMessage(data,location.origin);};
 const pose=()=>camera?{position:camera.position.toArray(),quaternion:camera.quaternion.toArray(),fov:camera.fov,zoom:camera.zoom,identity:'scan'}:null;
@@ -207,6 +207,34 @@ function nextCellWork(cells,plan,resident,x,y,z,skip=null,dist=cellDistance,ahea
  return {load,release:release.reverse(),shrink:shrink.reverse(),upcoming};
 }
 /* END CELL LOGIC */
+/* QUALITY LOGIC (2026-12-18): keep walking smooth on whatever opens the page (any computer, phone or headset browser) by
+   measuring frames instead of guessing the device. While the camera moves, the median of the last AQ_WINDOW frame
+   intervals is compared with the display's own interval (measured at rest): slower than aqSlowMs -> draw at the next
+   lower resolution step; comfortably fast for upWait -> one step back up (a raise that fails doubles upWait). At rest the
+   page always redraws at full resolution. Only if the lowest step is still slow for AQ_BUDGET_WAIT does the splat budget
+   shrink, and it does not grow again in that visit (regrowing would reload cells). Pure functions here. */
+const AQ_SCALES=[1,.85,.7,.6,.5],AQ_WINDOW=24,AQ_UP_WAIT=4000,AQ_UP_MAX=60000,AQ_BUDGET_WAIT=5000,AQ_BUDGET_STEP=.75,AQ_STALL=250;
+function aqSlowMs(refreshMs){return Math.max(22,refreshMs*1.4);}   /* below about 45 frames/s on a 60 Hz display; never chases more than the display shows */
+function aqMedian(a){const v=[...a].sort((x,y)=>x-y);return v.length?v[v.length>>1]:0;}
+function aqState(){return {level:0,samples:[],goodMs:0,lowMs:0,upWait:AQ_UP_WAIT,raisedAt:null,budgetCuts:0,median:0};}
+/* one frame drawn while moving -> 'down' | 'up' | 'budget' | null (q is updated in place) */
+function aqStep(q,intervalMs,nowMs,refreshMs,maxBudgetCuts=0){
+ if(!(intervalMs>0)||intervalMs>AQ_STALL)return null;   // a stall (cell build, tab switch) says nothing about drawing cost
+ q.samples.push(intervalMs);if(q.samples.length>AQ_WINDOW)q.samples.shift();
+ if(q.samples.length<AQ_WINDOW)return null;
+ const med=q.median=aqMedian(q.samples),slow=aqSlowMs(refreshMs);
+ if(med>slow){
+  q.goodMs=0;
+  if(q.level<AQ_SCALES.length-1){if(q.raisedAt!==null&&nowMs-q.raisedAt<6000)q.upWait=Math.min(AQ_UP_MAX,q.upWait*2);q.raisedAt=null;q.level++;q.samples.length=0;q.lowMs=0;return 'down';}
+  q.lowMs+=intervalMs;if(q.lowMs>=AQ_BUDGET_WAIT&&q.budgetCuts<maxBudgetCuts){q.budgetCuts++;q.lowMs=0;q.samples.length=0;return 'budget';}
+  return null;
+ }
+ q.lowMs=0;
+ if(med<=slow*.8){q.goodMs+=intervalMs;if(q.level>0&&q.goodMs>=q.upWait){q.level--;q.goodMs=0;q.raisedAt=nowMs;q.samples.length=0;return 'up';}}
+ else q.goodMs=0;
+ return null;
+}
+/* END QUALITY LOGIC */
 try{
  const params=new URLSearchParams(location.search),captureParam=params.get('capture');
  if(captureParam&&!/^\d{4}-\d{2}-\d{2}$/.test(captureParam))throw Error('capture must be a YYYY-MM-DD date');
@@ -305,7 +333,7 @@ try{
     are fetched in parallel while the current one builds, and a build then reads its prefetched bytes. ?cellprefetch=0 = old. */
  const CELL_PROGRESSIVE=params.get('cellload')==='progressive';   /* the library's progressive build cuts each main-thread task but took about a second per 256 kB section here, so a cell needed tens of seconds: cells are kept small (150k) and built whole instead */
  const budgetParam=Number(params.get('cellbudget'));   /* ?cellbudget=2.5 (million splats, 0.3-6) to trade detail for frame rate */
- const CELL_BUDGET=budgetParam>=.3&&budgetParam<=6?Math.round(budgetParam*1e6):mobile?1000000:3000000,CELL_TOP=mobile?1:0,CELL_GAP=100,CELL_STILL=400,CELL_WAIT=3000,CELL_URGENT=9,CELL_MAX=mobile?16:90;/* weighted m: closer missing or upgrading cells load even while moving *//* splats resident; best level (phones: no full detail); ms between loads */
+ let cellBudget=budgetParam>=.3&&budgetParam<=6?Math.round(budgetParam*1e6):mobile?1000000:3000000,cellBudgetStart=cellBudget;const CELL_TOP=mobile?1:0,CELL_GAP=100,CELL_STILL=400,CELL_WAIT=3000,CELL_URGENT=9,CELL_MAX=mobile?16:90;/* weighted m: closer missing or upgrading cells load even while moving *//* splats resident; best level (phones: no full detail); ms between loads */
  const CELL_PREFETCH=params.get('cellprefetch')==='0'?0:mobile?1:3,cellBytes=new Map();   /* url -> {p: Promise<Blob>, done} */
  function prefetchCell(url){if(cellBytes.has(url))return;const e={done:false};e.p=fetch(url).then(r=>{if(!r.ok)throw Error('cell '+r.status);return r.blob();}).finally(()=>{e.done=true;});e.p.catch(()=>cellBytes.delete(url));cellBytes.set(url,e);}
  function prefetchCells(loads){if(!CELL_PREFETCH)return;const want=new Set();for(const w of loads){if(!w)continue;const u=cellById.get(w.id)?.levels[w.level]?.url;if(u)want.add(u);}
@@ -326,7 +354,7 @@ try{
  function releaseCell(id){const r=residentCells.get(id);if(!r)return;residentCells.delete(id);r.viewer.dispose().catch(()=>{});cellDirty=true;}
  // loadCell is serialized. One decoder serves all cells, independently of the
  // per-cell depth sorters. Keep the original loader for PLY and progressive mode.
- let decoder=null, decoderFailed=false, decoded=0;
+ let decoder=null, decoderFailed=false, decoded=0;const precopied={centers:0,colors:0};
  function decodeCell(blob,degree){
   if(!decoder)decoder=new Worker(new URL('twin/cell-decode.mjs',location.href),{type:'module'});
   return new Promise((resolve,reject)=>{
@@ -363,8 +391,16 @@ try{
    if(c===data.compression&&degree===data.sh&&full(m,a,b,d))out.set(data.colors);
    else sh.apply(this,arguments);
   };
+  /* centres and base colours come decoded from the worker as well (2026-12-18): the library otherwise reads them one splat
+     at a time on this thread, for the textures, for the sort worker and for the visible-region radius */
+  const cen=buffer.fillSplatCenterArray,col=buffer.fillSplatColorArray,one=buffer.getSplatCenter;
+  if(data.centers?.length===3*n){
+   buffer.fillSplatCenterArray=function(out,m,a,b,d){if(full(m,a,b,d)&&out.length>=3*n){out.set(data.centers);precopied.centers++;}else cen.apply(this,arguments);};
+   buffer.getSplatCenter=function(i,out,m){const c=data.centers,k=i*3;out.x=c[k];out.y=c[k+1];out.z=c[k+2];if(m)out.applyMatrix4(m);};
+  }
+  if(data.rgba?.length===4*n)buffer.fillSplatColorArray=function(out,alpha,a,b,d){if(alpha===data.minAlpha&&!a&&(b==null||b===n-1)&&!d&&out.length>=4*n){out.set(data.rgba);precopied.colors++;}else col.apply(this,arguments);};
   try{await v.addSplatBuffers([buffer],[{splatAlphaRemovalThreshold:1}],true,false,false,false,false);}
-  finally{buffer.fillSplatCovarianceArray=cov;buffer.fillSphericalHarmonicsArray=sh;data=null;}
+  finally{buffer.fillSplatCovarianceArray=cov;buffer.fillSphericalHarmonicsArray=sh;buffer.fillSplatCenterArray=cen;buffer.fillSplatColorArray=col;buffer.getSplatCenter=one;data=null;}
   return n;
  }
  async function loadCell(id,level){
@@ -423,7 +459,7 @@ try{
    if(!distances.has(c))distances.set(c,viewPlanDistance(c,cellOrderDistance(c,x,y,z,cellOcc,1),activeZone,nextZone,prevZone,soonZone));
    return distances.get(c);
   };
-  const plan=planCells(units,p.x,p.y,p.z,CELL_BUDGET,CELL_TOP,levels,CELL_RANGES,dist,CELL_MAX);lastPlan=plan;if(pendingZone!==null)pendingPlanned=true;
+  const plan=planCells(units,p.x,p.y,p.z,cellBudget,CELL_TOP,levels,CELL_RANGES,dist,CELL_MAX);lastPlan=plan;if(pendingZone!==null)pendingPlanned=true;
   const skip=new Set([...cellFailed].filter(([,until])=>until>now).map(([id])=>id));
   const work=nextCellWork(units,plan,levels,p.x,p.y,p.z,skip,dist,CELL_PREFETCH);
   for(const id of work.release)releaseCell(id);
@@ -434,10 +470,10 @@ try{
   const loadUnit=cellById.get(work.load.id),urgent=cellOrderDistance(loadUnit,p.x,p.y,p.z,cellOcc,1)<=CELL_URGENT||(loadUnit.view&&(loadUnit.zone===soonZone||(loadUnit.zone===activeZone&&prevZone!==null)));   // plain distance: the camera zone's priority must not make all its chunks urgent; so are the views of a pending zone change and, right after one, the camera zone's missing views
   if(!urgent&&now-cellMoved<CELL_STILL&&now-cellLastLoad<CELL_WAIT)return;
   const need=cellById.get(work.load.id).levels[work.load.level].count;
-  for(const id of work.shrink){if(cellTotal()+need<=CELL_BUDGET)break;releaseCell(id);}   // lighter-planned cells give room first, farthest first
+  for(const id of work.shrink){if(cellTotal()+need<=cellBudget)break;releaseCell(id);}   // lighter-planned cells give room first, farthest first
   const own=residentCells.get(work.load.id)?.count||0;   // the level being replaced stays drawn until the new one is ready
-  if(cellTotal()+need>CELL_BUDGET&&(mobile||cellTotal()-own+need>CELL_BUDGET))releaseCell(work.load.id);   // phones never hold both levels
-  if(cellTotal()+need>CELL_BUDGET)return;
+  if(cellTotal()+need>cellBudget&&(mobile||cellTotal()-own+need>cellBudget))releaseCell(work.load.id);   // phones never hold both levels
+  if(cellTotal()+need>cellBudget)return;
   loadCell(work.load.id,work.load.level);
  }
  function cellLabel(){
@@ -446,11 +482,11 @@ try{
   cellNear=best;currentZoneId=best?.zone||null;count=cellTotal();
   const key=`${best?.name}|${bestD>ZONE_OUTSIDE}|${residentCells.size}|${count}|${!!cellLoading}`;if(key===cellLabelKey)return;cellLabelKey=key;
   zoneLabel.textContent=best?`Zone: ${best.name}${bestD>ZONE_OUTSIDE?' · outside the trained area (no photos were taken here)':''}`:'';
-  label.textContent=`${count.toLocaleString()} trained splats · ${residentCells.size} of ${cellIndex.cells.length} cells${cellLoading?' · loading…':''}`;
+  label.textContent=`${count.toLocaleString()} trained splats · ${residentCells.size} of ${cellIndex.cells.length} cells${cellLoading?' · loading…':''}${qualityNote}`;
  }
  if(cellIndex)cellInspection=()=>({views:CELL_VIEWS?{active:activeZone,pending:pendingZone,soon:soonZone,next:nextZone,switches:viewSwitches,resident:[...residentCells].filter(([id])=>cellById.get(id).view).map(([id,r])=>id+':'+r.opacity.toFixed(2)).length,visible:[...residentCells].filter(([id,r])=>cellById.get(id).view&&r.opacity>.01).length}:null,mode:'cells',id:currentZoneId,cell:cellNear?.id||null,count:cellIndex.cells.length,loaded:loadedZones,resident:residentCells.size,
-  decoded,decoderFailed,
-  loading:cellLoading?cellLoading.id+':'+cellById.get(cellLoading.id).levels[cellLoading.level].name:null,loadingSplats:cellLoading?cellLoading.viewer.splatMesh?.getSplatCount?.()??0:null,loadingMs:cellLoading?Math.round(performance.now()-cellLoading.started):null,walls:!!cellOcc,order:cellOrder.slice(-3),loadingBusy:cellLoading?{sort:!!cellLoading.viewer.sortRunning,waiting:cellLoading.viewer.runAfterNextSort?.length??null,init:!!cellLoading.viewer.initialized}:null,budget:CELL_BUDGET,updateMs:+cellTiming.update.toFixed(2),renderMs:+cellTiming.render.toFixed(2),
+  decoded,decoderFailed,precopied:{...precopied},
+  loading:cellLoading?cellLoading.id+':'+cellById.get(cellLoading.id).levels[cellLoading.level].name:null,loadingSplats:cellLoading?cellLoading.viewer.splatMesh?.getSplatCount?.()??0:null,loadingMs:cellLoading?Math.round(performance.now()-cellLoading.started):null,walls:!!cellOcc,order:cellOrder.slice(-3),loadingBusy:cellLoading?{sort:!!cellLoading.viewer.sortRunning,waiting:cellLoading.viewer.runAfterNextSort?.length??null,init:!!cellLoading.viewer.initialized}:null,budget:cellBudget,updateMs:+cellTiming.update.toFixed(2),renderMs:+cellTiming.render.toFixed(2),
   levels:Object.fromEntries([...residentCells].map(([id,r])=>[id,cellById.get(id).levels[r.level].name]))});
  function drawCells(){   /* every resident cell sorts itself; if any needs a new frame, all are drawn far to near */
   {const c=camera.position,q=camera.quaternion,k=`${c.x.toFixed(2)},${c.y.toFixed(2)},${c.z.toFixed(2)},${q.x.toFixed(3)},${q.y.toFixed(3)},${q.z.toFixed(3)}`;if(k!==cellPose){cellPose=k;cellMoved=performance.now();}}
@@ -471,7 +507,7 @@ try{
  if(cellIndex?.occupancy){const o=cellIndex.occupancy;   /* optional: without it the order is by plain station distance */
   try{const r=await fetch(o.url);if(r.ok){const bits=new Uint8Array(await r.arrayBuffer());if(bits.length*8>=o.shape[0]*o.shape[1]*o.shape[2])cellOcc={...o,bits};}}catch{}}
  if(cellIndex){renderer.autoClear=false;   /* the cells are composed into one frame */
-  const p=camera.position,levels=new Map(),dist=(c,x,y,z)=>cellOrderDistance(c,x,y,z,cellOcc,1),plan=planCells(cellIndex.cells,p.x,p.y,p.z,CELL_BUDGET,CELL_TOP,levels,CELL_RANGES,dist),first=nextCellWork(cellIndex.cells,plan,levels,p.x,p.y,p.z,null,dist).load;   /* views follow once the camera zone is known; no prefetch before the first cell: it would share the link and delay the first frame */   /* views follow once the camera zone is known */
+  const p=camera.position,levels=new Map(),dist=(c,x,y,z)=>cellOrderDistance(c,x,y,z,cellOcc,1),plan=planCells(cellIndex.cells,p.x,p.y,p.z,cellBudget,CELL_TOP,levels,CELL_RANGES,dist),first=nextCellWork(cellIndex.cells,plan,levels,p.x,p.y,p.z,null,dist).load;   /* views follow once the camera zone is known; no prefetch before the first cell: it would share the link and delay the first frame */   /* views follow once the camera zone is known */
   await loadCell(first.id,first.level);if(!residentCells.size)throw Error('Gaussian cell unavailable');cellLabel();
  }
  else{count=await loadScene(viewer,assetURL.href);loadedZones=zoneEntries?1:0;}
@@ -516,7 +552,24 @@ try{
  // Loading can outlast a parent role handshake: announce only once the asset is usable.
  send({type:'grimes-camera-ready'});claim();
  const forward=new THREE.Vector3(),right=new THREE.Vector3(),move=new THREE.Vector3(),up=new THREE.Vector3(0,1,0);let previous=performance.now(),lastZoneCheck=0,outside=false;
- renderer.setAnimationLoop(t=>{const dt=Math.min(.05,Math.max(0,(t-previous)/1000));previous=t;if(document.hidden)return;
+ /* ADAPTIVE QUALITY runtime (QUALITY LOGIC above). ?aq=0 turns it off. */
+ const AQ={on:params.get('aq')!=='0',ratio:renderer.getPixelRatio(),q:aqState(),applied:1,refresh:1000/60,idle:[],lastMove:-1e9,pos:camera.position.clone(),quat:camera.quaternion.clone(),changes:0,cuts:mobile?2:3};
+ const aqApply=scale=>{if(scale===AQ.applied)return;AQ.applied=scale;renderer.setPixelRatio(Math.max(.5,AQ.ratio*scale));redraw();};
+ const aqNote=()=>{qualityNote=AQ.q.level||AQ.q.budgetCuts?' · reduced detail while moving, to stay smooth on this device':'';cellLabelKey='';if(!cellIndex&&state==='ready')showZone(qualityNote);};
+ const aqFrame=(t,interval)=>{
+  const moved=!camera.position.equals(AQ.pos)||!camera.quaternion.equals(AQ.quat);AQ.pos.copy(camera.position);AQ.quat.copy(camera.quaternion);
+  if(moved){
+   const fresh=t-AQ.lastMove>400;AQ.lastMove=t;aqApply(AQ_SCALES[AQ.q.level]);if(fresh)return;   // the first frame after a rest carries the resize
+   const act=aqStep(AQ.q,interval,t,AQ.refresh,cellIndex?AQ.cuts:0);if(!act)return;AQ.changes++;
+   if(act==='budget'){cellBudget=Math.round(cellBudget*AQ_BUDGET_STEP);}else aqApply(AQ_SCALES[AQ.q.level]);
+   aqNote();
+  }else if(t-AQ.lastMove>400){
+   aqApply(1);
+   if(interval>0&&interval<AQ_STALL){AQ.idle.push(interval);if(AQ.idle.length>AQ_WINDOW)AQ.idle.shift();if(AQ.idle.length===AQ_WINDOW)AQ.refresh=Math.min(34,Math.max(4,aqMedian(AQ.idle)));}
+  }
+ };
+ window.splatQuality=on=>{if(on!==undefined){AQ.on=!!on;if(!AQ.on)aqApply(1);}return aqReport();};const aqReport=()=>({on:AQ.on,scale:AQ_SCALES[AQ.q.level],applied:AQ.applied,pixelRatio:renderer.getPixelRatio(),fullPixelRatio:AQ.ratio,refreshMs:+AQ.refresh.toFixed(2),slowMs:+aqSlowMs(AQ.refresh).toFixed(2),medianMs:+AQ.q.median.toFixed(2),upWaitMs:AQ.q.upWait,budget:cellIndex?cellBudget:null,budgetStart:cellIndex?cellBudgetStart:null,budgetCuts:AQ.q.budgetCuts,changes:AQ.changes});
+ renderer.setAnimationLoop(t=>{const frameMs=t-previous,dt=Math.min(.05,Math.max(0,frameMs/1000));previous=t;if(document.hidden)return;if(AQ.on&&state==='ready')aqFrame(t,frameMs);
   if(held.size&&(!linked||driver==='scan')&&!pendingClaim){forward.set(-Math.sin(yaw),0,-Math.cos(yaw));right.crossVectors(forward,up);move.set(0,0,0);if(held.has('forward'))move.add(forward);if(held.has('back'))move.sub(forward);if(held.has('right'))move.add(right);if(held.has('left'))move.sub(right);if(held.has('up'))move.y++;if(held.has('down'))move.y--;if(move.lengthSq()){camera.position.addScaledVector(move.normalize(),dt*(held.has('fast')?4:1.4));publish();}}
   if(zoneEntries&&!switching&&t-lastZoneCheck>250){lastZoneCheck=t;const cx=camera.position.x,cy=camera.position.y,cz=camera.position.z,id=selectZone(zoneEntries,cx,cz,currentZoneId,cy,zoneHysteresis),blocked=i=>failedZone&&failedZone.id===i&&t<failedZone.until;
    const shown=zoneEntries.find(zn=>zn.id===currentZoneId),far=!!shown&&zoneCoreDistance(shown,cx,cz,cy)>ZONE_OUTSIDE;if(far!==outside){outside=far;showZone(far?' · outside the trained area (no photos were taken here, or this part is not trained yet)':'');}
