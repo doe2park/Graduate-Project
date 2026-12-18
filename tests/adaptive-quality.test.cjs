@@ -34,7 +34,7 @@ test('the splat budget is cut only at the lowest step, after a sustained slow st
  const none=f.aqState();assert.ok(!run(f,none,40,40000,{t:0},1000/60,0).includes('budget'),'no cuts where there is no budget (single-scene mode)');});
 test('a 30 frames/s display cap is not mistaken for a slow device',()=>{const f=logic(),q=f.aqState();
  assert.deepEqual(run(f,q,33.3,20000,{t:0},33.3),[]);assert.equal(q.level,0);});
-test('the page wires the logic in: full resolution at rest, ?aq=0 switch (also from the compare page), no budget cut unless ?aq=budget',()=>{
- assert.match(src,/AQ=\{on:aqMode!=='0'/);assert.match(src,/const aqMode=params\.get\('aq'\)\?\?\(\(\)=>\{try\{return parent!==window\?new URLSearchParams\(parent\.location\.search\)\.get\('aq'\):null;\}catch\{return null;\}\}\)\(\);/);
+test('the page wires the logic in: off by default, ?aq=1 switch (also from the compare page), full resolution at rest, no budget cut unless ?aq=budget',()=>{
+ assert.match(src,/AQ=\{on:aqMode==='1'\|\|aqMode==='budget'/,'quality is kept unless the address asks for the control');assert.match(src,/const aqMode=params\.get\('aq'\)\?\?\(\(\)=>\{try\{return parent!==window\?new URLSearchParams\(parent\.location\.search\)\.get\('aq'\):null;\}catch\{return null;\}\}\)\(\);/);
  assert.match(src,/cuts:aqMode==='budget'\?\(mobile\?2:3\):0\}/,'the splat budget is only cut on request');assert.match(src,/aqStep\(AQ\.q,interval,t,AQ\.refresh,cellIndex\?AQ\.cuts:0\)/);assert.match(src,/else if\(t-AQ\.lastMove>400\)\{\n   aqApply\(1\);/);
  assert.match(src,/window\.splatQuality=/);assert.match(src,/reduced detail while moving, to stay smooth on this device/);});

@@ -207,7 +207,7 @@ function nextCellWork(cells,plan,resident,x,y,z,skip=null,dist=cellDistance,ahea
  return {load,release:release.reverse(),shrink:shrink.reverse(),upcoming};
 }
 /* END CELL LOGIC */
-/* QUALITY LOGIC (2026-12-18): keep walking smooth on whatever opens the page (any computer, phone or headset browser) by
+/* QUALITY LOGIC (2026-12-18; opt-in, see the runtime below): keep walking smooth on whatever opens the page (any computer, phone or headset browser) by
    measuring frames instead of guessing the device. While the camera moves, the median of the last AQ_WINDOW frame
    intervals is compared with the display's own interval (measured at rest): slower than aqSlowMs -> draw at the next
    lower resolution step; comfortably fast for upWait -> one step back up (a raise that fails doubles upWait). At rest the
@@ -553,11 +553,11 @@ try{
  // Loading can outlast a parent role handshake: announce only once the asset is usable.
  send({type:'grimes-camera-ready'});claim();
  const forward=new THREE.Vector3(),right=new THREE.Vector3(),move=new THREE.Vector3(),up=new THREE.Vector3(0,1,0);let previous=performance.now(),lastZoneCheck=0,outside=false;
- /* ADAPTIVE QUALITY runtime (QUALITY LOGIC above). ?aq=0 turns it off; ?aq=budget also lets it cut the splat budget (off by
-    default: a cut stays for the visit, also at rest, and the picture at rest is not to change). The switch is read from
-    this page's address or, inside scan-compare.html, from that page's. */
+ /* ADAPTIVE QUALITY runtime (QUALITY LOGIC above). Off unless asked for (owner's decision 2026-12-18: the picture keeps its
+    quality by default). ?aq=1 turns it on: resolution while moving only. ?aq=budget also lets it cut the splat budget (a cut
+    stays for the visit, also at rest). The switch is read from this page's address or, inside scan-compare.html, from that page's. */
  const aqMode=params.get('aq')??(()=>{try{return parent!==window?new URLSearchParams(parent.location.search).get('aq'):null;}catch{return null;}})();
- const AQ={on:aqMode!=='0',ratio:renderer.getPixelRatio(),q:aqState(),applied:1,refresh:1000/60,idle:[],lastMove:-1e9,pos:camera.position.clone(),quat:camera.quaternion.clone(),changes:0,cuts:aqMode==='budget'?(mobile?2:3):0};
+ const AQ={on:aqMode==='1'||aqMode==='budget',ratio:renderer.getPixelRatio(),q:aqState(),applied:1,refresh:1000/60,idle:[],lastMove:-1e9,pos:camera.position.clone(),quat:camera.quaternion.clone(),changes:0,cuts:aqMode==='budget'?(mobile?2:3):0};
  const aqApply=scale=>{if(scale===AQ.applied)return;AQ.applied=scale;renderer.setPixelRatio(Math.max(.5,AQ.ratio*scale));redraw();};
  const aqNote=()=>{qualityNote=AQ.q.level||AQ.q.budgetCuts?' · reduced detail while moving, to stay smooth on this device':'';cellLabelKey='';if(!cellIndex&&state==='ready')showZone(qualityNote);};
  const aqFrame=(t,interval)=>{
