@@ -494,10 +494,14 @@ try{
   const p=camera.position,levels=cellLevels();
   if(CELL_VIEWS&&cellIndex.views.length){
    const zd=zoneDistances(cellIndex.cells,p.x,p.y,p.z,cellOcc,cellFloors);
-   const z=cameraZone(cellIndex.cells,p.x,p.y,p.z,cellOcc,activeZone,VIEW_HYSTERESIS,cellFloors,zd);
+   let z=cameraZone(cellIndex.cells,p.x,p.y,p.z,cellOcc,activeZone,VIEW_HYSTERESIS,cellFloors,zd);
+   /* ?base=calm: a zone being entered is kept against a neighbour that is not clearly nearer, and a change of it does not
+       restart the wait (2026-12-19: along the border of two Level 2 zones it alternated, each change restarted the 4 s wait and
+       swapped the views being built, so the Level 1 zone stayed on top for the whole walk) */
+    const sticky=BASE_CALM&&pendingZone!==null&&z!==activeZone;if(sticky)z=cameraZone(cellIndex.cells,p.x,p.y,p.z,cellOcc,pendingZone,VIEW_HYSTERESIS,cellFloors,zd);
    if(activeZone===null){activeZone=z;viewSwitches++;cellDirty=true;}
    else if(z===activeZone)pendingZone=null;
-   else{if(pendingZone!==z){pendingZone=z;pendingSince=now;pendingPlanned=false;}
+   else{if(pendingZone!==z){if(!sticky)pendingSince=now;pendingZone=z;pendingPlanned=false;}
     if((pendingPlanned&&zoneViewsIn(units,z,lastPlan,residentCells))||now-pendingSince>VIEW_PENDING_MS){prevZone=activeZone;activeZone=z;pendingZone=null;viewSwitches++;cellDirty=true;}}
    nextZone=approachZone(cellIndex.cells,p.x,p.y,p.z,cellOcc,activeZone,VIEW_PRELOAD,cellFloors,zd);
    soonZone=pendingZone??(nextZone!==null&&zd.get(nextZone)<=zd.get(activeZone)+VIEW_SOON&&Math.abs(cellFloors.get(nextZone)-cellFloors.get(activeZone))>VIEW_SOON_FLOOR?nextZone:null);}
@@ -514,17 +518,23 @@ try{
   if(baseLayer)for(const [id,l] of plan){const u=cellById.get(id);if(!u.view&&l===u.levels.length-1)plan.delete(id);}   /* the base shows these */
   lastPlan=plan;if(pendingZone!==null)pendingPlanned=true;
   const skip=new Set([...cellFailed].filter(([,until])=>until>now).map(([id])=>id));
+  /* ?base=calm while the camera moves: only the views of the camera's zone and of the zone it is entering are built (without
+     them a new floor showed nothing but the base, 2026-12-19); cells wait until it rests. Views no longer planned are kept
+     meanwhile and give way only when a build needs the room, so the old zone stays drawn until the new one is in. */
+  const calmMove=!!baseLayer&&BASE_CALM&&now-cellMoved<CELL_STILL,held=[];
+  if(calmMove)for(const u of units)if(!u.view||(u.zone!==activeZone&&u.zone!==soonZone&&u.zone!==pendingZone&&u.zone!==nextZone))skip.add(u.id);
   const work=nextCellWork(planUnits,plan,levels,p.x,p.y,p.z,skip,dist,CELL_PREFETCH);
   for(const id of baseRetiring)if(plan.get(id)===levels.get(id))baseRetiring.delete(id);   /* wanted again as it is (the camera turned back) */
-  for(const id of work.release)retireCell(id);
+  for(const id of work.release){if(calmMove&&cellById.get(id).view)held.push(id);else retireCell(id);}
   prefetchCells([work.load,...work.upcoming]);   /* network only: the builds below stay one at a time */
   if(!work.load||cellLoading||now-cellLastLoad<CELL_GAP)return;
   /* A cell build blocks the main thread briefly. Cells needed soon load at once; the others
      (CELL_URGENT) wait until the camera has been still for CELL_STILL ms, or CELL_WAIT ms have passed, so walking stays smooth. */
   const loadUnit=cellById.get(work.load.id),urgent=cellOrderDistance(loadUnit,p.x,p.y,p.z,cellOcc,1)<=CELL_URGENT||(loadUnit.view&&(loadUnit.zone===soonZone||(loadUnit.zone===activeZone&&prevZone!==null)));   // plain distance: the camera zone's priority must not make all its chunks urgent; so are the views of a pending zone change and, right after one, the camera zone's missing views
-  if(baseLayer&&BASE_CALM?now-cellMoved<CELL_STILL:!urgent&&now-cellMoved<CELL_STILL&&now-cellLastLoad<CELL_WAIT)return;
+  if(!calmMove&&!urgent&&now-cellMoved<CELL_STILL&&now-cellLastLoad<CELL_WAIT)return;
   const need=cellById.get(work.load.id).levels[work.load.level].count;
   let leaving=0;for(const id of baseRetiring)leaving+=residentCells.get(id)?.count||0;   /* being released: still loaded until the base has taken over */
+  for(const id of held){if(cellTotal()-leaving+need<=budget)break;releaseCell(id);}
   for(const id of work.shrink){if(cellTotal()-leaving+need<=budget)break;if(!baseRetiring.has(id))leaving+=baseLayer&&BASE_CULL&&baseLayer.range.has(id)?residentCells.get(id)?.count||0:0;retireCell(id);}   // lighter-planned cells give room first, farthest first
   const own=residentCells.get(work.load.id)?.count||0;   // the level being replaced stays drawn until the new one is ready
   if(cellTotal()+need>budget&&(mobile||cellTotal()-own+need>budget))retireCell(work.load.id);   // phones never hold both levels

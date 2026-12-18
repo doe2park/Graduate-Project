@@ -8,7 +8,8 @@ const free=u=>({...u,levels:u.levels.map((l,i,a)=>i===a.length-1?{...l,count:0}:
 
 test('the base layer is off unless asked for, and the switch is read from the framing page too',()=>{
  assert.match(src,/const BASE_ON=!!cellIndex&&\(baseParam==='1'\|\|baseParam==='calm'\),BASE_CALM=baseParam==='calm'/);
- assert.match(src,/if\(baseLayer&&BASE_CALM\?now-cellMoved<CELL_STILL:!urgent&&now-cellMoved<CELL_STILL&&now-cellLastLoad<CELL_WAIT\)return;/);
+ assert.match(src,/const calmMove=!!baseLayer&&BASE_CALM&&now-cellMoved<CELL_STILL,held=\[\];/);
+ assert.match(src,/if\(calmMove\)for\(const u of units\)if\(!u\.view\|\|\(u\.zone!==activeZone&&u\.zone!==soonZone&&u\.zone!==pendingZone&&u\.zone!==nextZone\)\)skip\.add\(u\.id\);/);
  assert.match(src,/const baseParam=params\.get\('base'\)\?\?\(\(\)=>\{try\{return parent!==window\?new URLSearchParams\(parent\.location\.search\)\.get\('base'\):null;\}catch\{return null;\}\}\)\(\);/);
  assert.match(src,/claim\(\);if\(BASE_ON\)loadBase\(\);/);});
 test('with the base in, the lightest level costs nothing and the detail budget is what the base leaves',()=>{const {planCells}=logic();
@@ -31,3 +32,8 @@ test('the base is drawn first and a failure leaves the cells as they were',()=>{
 test('the merge worker keeps each cell as one run of indexes and reports the runs',()=>{
  assert.match(worker,/generateFromUncompressedSplatArrays\(parts, 1, 1, new Vector3\(\)\)/);
  assert.match(worker,/if \(col\.w < 1\) continue;/);assert.match(worker,/if \(n !== kept\) throw Error/);assert.match(worker,/ranges\}/);});
+test('calm: while moving only the views of the camera zone and the zone being entered are loaded',()=>{const {planCells,nextCellWork}=logic();
+ const cells=[0,5].map((x,i)=>unit('a~'+i,x)),view=(id,zone,x)=>({...unit(id,x),zone,view:true,levels:[{name:'full',count:100000}]}),units=[...cells,view('a~v0','a',1),view('b~v0','b',2)];
+ const plan=planCells(units,0,0,1.5,2000000),skip=new Set();for(const u of units)if(!u.view||u.zone!=='a')skip.add(u.id);
+ assert.equal(nextCellWork(units,plan,new Map(),0,0,1.5,skip).load.id,'a~v0');
+ assert.equal(nextCellWork(units,plan,new Map([['a~v0',0]]),0,0,1.5,skip).load,null,'nothing else is built until the camera rests');});
