@@ -369,15 +369,15 @@ try{
   });
  }
  window.addEventListener('pagehide',()=>decoder?.terminate(),{once:true});
- async function buildStaticCell(v,lv,src,blob){
-  let data;
-  try{
+ async function buildStaticCell(v,lv,src,blob,ready=null){   /* ready: arrays already decoded elsewhere (the base layer's own worker) */
+  let data=ready;
+  try{if(!data){
    if(!blob){
     const response=await fetch(src);
     if(!response.ok)throw Error('cell '+response.status);
     blob=await response.blob();
    }
-   data=await decodeCell(blob,mobile?0:Math.min(shDegree,lv.sh));
+   data=await decodeCell(blob,mobile?0:Math.min(shDegree,lv.sh));}
   }catch(e){
    decoder?.terminate();decoderFailed=true;
    console.warn('Using synchronous cell loader',e);
@@ -444,6 +444,52 @@ try{
   catch(e){v.dispose().catch(()=>{});cellFailed.set(id,performance.now()+15000);if(state!=='ready')throw e;}
   finally{clearInterval(pump);if(blobURL)URL.revokeObjectURL(blobURL);cellLoading=null;cellLastLoad=performance.now();}
  }
+ /* BASE LAYER (trial, 2026-12-18; off unless ?base=1 on this page or the page that frames it). The one-file May 6 capture
+    never stalls and never shows a hole because nothing is loaded or released while walking. Here the lightest level of
+    every cell is merged (twin/base-merge.mjs, a worker) into one viewer that stays for the whole visit and is drawn first;
+    the cells and views are drawn over it as before. With it in, a cell planned at its lightest level needs no viewer of
+    its own (the base shows it), so the planner counts that level as free and the budget left is cellBudget minus the base.
+    A cell that has a viewer of its own is left out of the base (baseCull: only the other cells' splats are sorted and
+    drawn; drawing the base under the detail cost about 10 fps here). A cell being released is drawn until the base shows it again. */
+ const baseParam=params.get('base')??(()=>{try{return parent!==window?new URLSearchParams(parent.location.search).get('base'):null;}catch{return null;}})();
+ const BASE_ON=!!cellIndex&&(baseParam==='1'||baseParam==='calm'),BASE_CALM=baseParam==='calm',/* ?base=calm: with the base in, detail is built only while the camera rests (no build stalls while walking; what is not loaded yet shows as the base) */BASE_CULL=params.get('basecull')!=='0',BASE_SHARE=.5;/* at most this share of the budget (phones: the base is thinned to fit) */
+ let baseLayer=null,baseState=BASE_ON?'waiting':'off',baseShown=true,baseError=null;
+ const baseUnits=BASE_ON?units.map(u=>u.view?u:{...u,levels:u.levels.map((l,i,a)=>i===a.length-1?{...l,count:0}:l)}):null;
+ window.splatBase=on=>{if(typeof on==='boolean'){baseShown=on;cellDirty=true;}return {state:baseState,shown:baseShown,count:baseLayer?.count||0,ms:baseLayer?.ms??null,error:baseError};};
+ async function loadBase(){
+  const t0=performance.now();let v=null,w=null;baseState='loading';
+  try{
+   const low=cellIndex.cells.map(c=>c.levels[c.levels.length-1]),total=low.reduce((n,l)=>n+l.count,0),keep=Math.min(1,BASE_SHARE*cellBudget/total);
+   w=new Worker(new URL('twin/base-merge.mjs',location.href),{type:'module'});
+   const data=await new Promise((resolve,reject)=>{w.onerror=e=>{e.preventDefault();reject(Error(e.message||'base worker failed'));};w.onmessage=({data})=>data.error?reject(Error(data.error)):resolve(data);w.postMessage({urls:low.map(l=>l.url),keep});});
+   w.terminate();w=null;const tMerged=performance.now();
+   v=makeViewer(0,false);v.splatMesh.buildSplatTree=async()=>{};
+   {const sort=v.runSplatSort,direction=new THREE.Quaternion();let sorted=false;   /* as the cells: depth order along the view direction does not change when the camera only moves */
+    v.runSplatSort=function(force,all){if(!force&&sorted&&direction.equals(camera.quaternion))return Promise.resolve(this.sortRunning);const idle=!this.sortRunning,result=sort.call(this,force,all);if(idle&&this.sortRunning){direction.copy(camera.quaternion);sorted=true;}return result;};}
+   const n=await buildStaticCell(v,{sh:0},null,null,data);
+   if(renderer.compileAsync&&v.splatMesh?.material)await renderer.compileAsync(v.splatMesh,camera).catch(()=>{});
+   for(const t of Object.values(v.splatMesh?.splatDataTextures||{}))for(const tex of [t?.texture,...(t?.textures||[])])if(tex?.isTexture)renderer.initTexture(tex);
+   if(state==='error'){v.dispose().catch(()=>{});return;}
+   const range=new Map(cellIndex.cells.map((c,i)=>[c.id,data.ranges[i]])),layer={viewer:v,count:n,range,hidden:new Set(),applied:new Set(),pending:null,drawn:n,culls:0,ms:Math.round(performance.now()-t0),mergeMs:Math.round(tMerged-t0)};
+   v.gatherSceneNodesForSort=function(){const idx=this.sortWorkerIndexesToSort;let k=0;for(const [id,[a,b]] of range)if(!layer.hidden.has(id))for(let i=a;i<b;i++)idx[k++]=i;layer.drawn=k;return {splatRenderCount:k,shouldSortAll:true};};
+   baseLayer=layer;v=null;baseState='ready';cellDirty=true;cellLabelKey='';
+  }catch(e){w?.terminate();v?.dispose().catch(()=>{});baseState='failed';baseError=String(e?.message||e);console.warn('base layer unavailable',e);}
+ }
+ const baseRetiring=new Set();
+ function retireCell(id){   /* release, but with the base in a cell stays drawn until the base has taken its place */
+  if(!baseLayer||!BASE_CULL||cellById.get(id).view||!baseLayer.range.has(id)){releaseCell(id);return;}
+  if(residentCells.has(id))baseRetiring.add(id);}
+ function baseCull(){
+  const b=baseLayer,v=b.viewer;if(!BASE_CULL||!v.initialized||v.sortRunning)return;
+  if(b.pending){b.applied=b.pending;b.pending=null;cellDirty=true;}
+  /* the camera zone's views, once all in, are drawn instead of that zone's cells (viewLayers): its base cells go too */
+  const covered=activeZone!==null&&zoneViewsIn(units,activeZone,lastPlan,residentCells)&&units.every(u=>!u.view||u.zone!==activeZone||!lastPlan.has(u.id)||residentCells.get(u.id)?.opacity>=1)?activeZone:null;
+  for(const id of [...baseRetiring])if(!b.applied.has(id)||!residentCells.has(id)||cellById.get(id).zone===covered){baseRetiring.delete(id);releaseCell(id);}   /* the base shows it again, or the views cover it: nothing is lost */
+  const want=new Set();for(const id of residentCells.keys())if(b.range.has(id)&&!baseRetiring.has(id))want.add(id);
+  if(covered!==null)for(const c of cellIndex.cells)if(c.zone===covered&&b.range.has(c.id))want.add(c.id);
+  if(want.size===b.applied.size&&[...want].every(id=>b.applied.has(id)))return;
+  b.hidden=want;b.pending=want;b.culls++;v.runSplatSort(true,true);
+ }
  function cellTick(now){
   const p=camera.position,levels=cellLevels();
   if(CELL_VIEWS&&cellIndex.views.length){
@@ -463,37 +509,43 @@ try{
    if(!distances.has(c))distances.set(c,viewPlanDistance(c,cellOrderDistance(c,x,y,z,cellOcc,1),activeZone,nextZone,prevZone,soonZone));
    return distances.get(c);
   };
-  const plan=planCells(units,p.x,p.y,p.z,cellBudget,CELL_TOP,levels,CELL_RANGES,dist,CELL_MAX);lastPlan=plan;if(pendingZone!==null)pendingPlanned=true;
+  const planUnits=baseLayer?baseUnits:units,budget=baseLayer?Math.max(0,cellBudget-baseLayer.count):cellBudget;
+  const plan=planCells(planUnits,p.x,p.y,p.z,budget,CELL_TOP,levels,CELL_RANGES,dist,CELL_MAX);
+  if(baseLayer)for(const [id,l] of plan){const u=cellById.get(id);if(!u.view&&l===u.levels.length-1)plan.delete(id);}   /* the base shows these */
+  lastPlan=plan;if(pendingZone!==null)pendingPlanned=true;
   const skip=new Set([...cellFailed].filter(([,until])=>until>now).map(([id])=>id));
-  const work=nextCellWork(units,plan,levels,p.x,p.y,p.z,skip,dist,CELL_PREFETCH);
-  for(const id of work.release)releaseCell(id);
+  const work=nextCellWork(planUnits,plan,levels,p.x,p.y,p.z,skip,dist,CELL_PREFETCH);
+  for(const id of baseRetiring)if(plan.get(id)===levels.get(id))baseRetiring.delete(id);   /* wanted again as it is (the camera turned back) */
+  for(const id of work.release)retireCell(id);
   prefetchCells([work.load,...work.upcoming]);   /* network only: the builds below stay one at a time */
   if(!work.load||cellLoading||now-cellLastLoad<CELL_GAP)return;
   /* A cell build blocks the main thread briefly. Cells needed soon load at once; the others
      (CELL_URGENT) wait until the camera has been still for CELL_STILL ms, or CELL_WAIT ms have passed, so walking stays smooth. */
   const loadUnit=cellById.get(work.load.id),urgent=cellOrderDistance(loadUnit,p.x,p.y,p.z,cellOcc,1)<=CELL_URGENT||(loadUnit.view&&(loadUnit.zone===soonZone||(loadUnit.zone===activeZone&&prevZone!==null)));   // plain distance: the camera zone's priority must not make all its chunks urgent; so are the views of a pending zone change and, right after one, the camera zone's missing views
-  if(!urgent&&now-cellMoved<CELL_STILL&&now-cellLastLoad<CELL_WAIT)return;
+  if(baseLayer&&BASE_CALM?now-cellMoved<CELL_STILL:!urgent&&now-cellMoved<CELL_STILL&&now-cellLastLoad<CELL_WAIT)return;
   const need=cellById.get(work.load.id).levels[work.load.level].count;
-  for(const id of work.shrink){if(cellTotal()+need<=cellBudget)break;releaseCell(id);}   // lighter-planned cells give room first, farthest first
+  let leaving=0;for(const id of baseRetiring)leaving+=residentCells.get(id)?.count||0;   /* being released: still loaded until the base has taken over */
+  for(const id of work.shrink){if(cellTotal()-leaving+need<=budget)break;if(!baseRetiring.has(id))leaving+=baseLayer&&BASE_CULL&&baseLayer.range.has(id)?residentCells.get(id)?.count||0:0;retireCell(id);}   // lighter-planned cells give room first, farthest first
   const own=residentCells.get(work.load.id)?.count||0;   // the level being replaced stays drawn until the new one is ready
-  if(cellTotal()+need>cellBudget&&(mobile||cellTotal()-own+need>cellBudget))releaseCell(work.load.id);   // phones never hold both levels
-  if(cellTotal()+need>cellBudget)return;
+  if(cellTotal()+need>budget&&(mobile||cellTotal()-own+need>budget))retireCell(work.load.id);   // phones never hold both levels
+  if(cellTotal()+need>budget)return;
   loadCell(work.load.id,work.load.level);
  }
  function cellLabel(){
   const p=camera.position;let best=null,bestD=Infinity;for(const c of cellIndex.cells){const d=cellDistance(c,p.x,p.y,p.z);if(d<bestD){best=c;bestD=d;}}
   if(cellNear&&cellNear!==best){const d=cellDistance(cellNear,p.x,p.y,p.z);if(d<=bestD+.5){best=cellNear;bestD=d;}}   // the label does not flap on a border
-  cellNear=best;currentZoneId=best?.zone||null;count=cellTotal();
+  cellNear=best;currentZoneId=best?.zone||null;count=cellTotal()+(baseLayer?.count||0);
   const key=`${best?.name}|${bestD>ZONE_OUTSIDE}|${residentCells.size}|${count}|${!!cellLoading}`;if(key===cellLabelKey)return;cellLabelKey=key;
   zoneLabel.textContent=best?`Zone: ${best.name}${bestD>ZONE_OUTSIDE?' · outside the trained area (no photos were taken here)':''}`:'';
-  label.textContent=`${count.toLocaleString()} trained splats · ${residentCells.size} of ${cellIndex.cells.length} cells${cellLoading?' · loading…':''}${qualityNote}`;
+  label.textContent=`${count.toLocaleString()} trained splats · ${residentCells.size} of ${cellIndex.cells.length} cells${cellLoading?' · loading…':''}${baseLayer?' · base':''}${qualityNote}`;
  }
  if(cellIndex)cellInspection=()=>({views:CELL_VIEWS?{active:activeZone,pending:pendingZone,soon:soonZone,next:nextZone,switches:viewSwitches,resident:[...residentCells].filter(([id])=>cellById.get(id).view).map(([id,r])=>id+':'+r.opacity.toFixed(2)).length,visible:[...residentCells].filter(([id,r])=>cellById.get(id).view&&r.opacity>.01).length}:null,mode:'cells',id:currentZoneId,cell:cellNear?.id||null,count:cellIndex.cells.length,loaded:loadedZones,resident:residentCells.size,
-  decoded,decoderFailed,precopied:{...precopied},
+  decoded,decoderFailed,precopied:{...precopied},base:{state:baseState,calm:BASE_CALM,count:baseLayer?.count||0,drawn:baseLayer?.drawn??0,hidden:baseLayer?.applied.size??0,culls:baseLayer?.culls??0,retiring:baseRetiring.size,ms:baseLayer?.ms??null,mergeMs:baseLayer?.mergeMs??null,shown:baseShown,error:baseError},
   loading:cellLoading?cellLoading.id+':'+cellById.get(cellLoading.id).levels[cellLoading.level].name:null,loadingSplats:cellLoading?cellLoading.viewer.splatMesh?.getSplatCount?.()??0:null,loadingMs:cellLoading?Math.round(performance.now()-cellLoading.started):null,walls:!!cellOcc,order:cellOrder.slice(-3),loadingBusy:cellLoading?{sort:!!cellLoading.viewer.sortRunning,waiting:cellLoading.viewer.runAfterNextSort?.length??null,init:!!cellLoading.viewer.initialized}:null,budget:cellBudget,updateMs:+cellTiming.update.toFixed(2),renderMs:+cellTiming.render.toFixed(2),
   levels:Object.fromEntries([...residentCells].map(([id,r])=>[id,cellById.get(id).levels[r.level].name]))});
  function drawCells(){   /* every resident cell sorts itself; if any needs a new frame, all are drawn far to near */
   {const c=camera.position,q=camera.quaternion,k=`${c.x.toFixed(2)},${c.y.toFixed(2)},${c.z.toFixed(2)},${q.x.toFixed(3)},${q.y.toFixed(3)},${q.z.toFixed(3)}`;if(k!==cellPose){cellPose=k;cellMoved=performance.now();}}
+  if(baseLayer)baseCull();   /* first: it may release cells */
   const t0=performance.now(),p=camera.position,key=cellPose+'|'+residentCells.size+'|'+loadedZones;
   if(key!==cellOrderKey){cellOrderKey=key;cellOrder=cellDrawOrder(units.filter(c=>residentCells.has(c.id)),p.x,p.y,p.z,cellOcc);}
   /* With camera-zone views the camera's zone is drawn last, over everything else, as zones mode shows it alone: the other
@@ -503,9 +555,10 @@ try{
   const dt=Math.min(.1,(t0-lastDraw)/1000);lastDraw=t0;
   for(const id of order){const r=residentCells.get(id);if(r.opacity===undefined||!cellById.get(id).view)continue;   // cross-fade of the camera zone's views
    const target=layers?.targets.get(id)??0;if(r.opacity!==target){r.opacity=fadeToward(r.opacity,target,dt);setViewOpacity(r);draw=true;}}
+  if(baseLayer){const v=baseLayer.viewer;v.update();if(v.shouldRender())draw=true;v.renderNextFrame=false;}
   for(const id of order){const v=residentCells.get(id).viewer;v.update();if(v.shouldRender())draw=true;v.renderNextFrame=false;}
   const t1=performance.now();cellTiming.update=cellTiming.update*.95+(t1-t0)*.05;
-  if(!draw)return;renderer.clear();
+  if(!draw)return;renderer.clear();if(baseLayer&&baseShown)baseLayer.viewer.render();   /* under everything: it shows only where no cell covers it */
   for(const id of order){const r=residentCells.get(id);if(!cellHidden.has(id)&&!(r.opacity<=.01))r.viewer.render();}cellOverlay?.draw();cellDirty=false;cellTiming.render=cellTiming.render*.95+(performance.now()-t1)*.05;
  }
  if(cellIndex?.occupancy){const o=cellIndex.occupancy;   /* optional: without it the order is by plain station distance */
@@ -554,7 +607,7 @@ try{
   finally{switching=false;}
  }
  // Loading can outlast a parent role handshake: announce only once the asset is usable.
- send({type:'grimes-camera-ready'});claim();
+ send({type:'grimes-camera-ready'});claim();if(BASE_ON)loadBase();
  const forward=new THREE.Vector3(),right=new THREE.Vector3(),move=new THREE.Vector3(),up=new THREE.Vector3(0,1,0);let previous=performance.now(),lastZoneCheck=0,outside=false;
  /* ADAPTIVE QUALITY runtime (QUALITY LOGIC above). Off unless asked for (owner's decision 2026-12-18: the picture keeps its
     quality by default). ?aq=1 turns it on: resolution while moving only. ?aq=budget also lets it cut the splat budget (a cut
