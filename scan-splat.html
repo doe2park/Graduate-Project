@@ -375,7 +375,7 @@ try{
    const timer=setTimeout(()=>reject(Error('cell decoder timed out')),30000);
    decoder.onerror=e=>{e.preventDefault();clearTimeout(timer);reject(Error(e.message));};
    decoder.onmessage=({data})=>{clearTimeout(timer);data.error?reject(Error(data.error)):resolve(data);};
-   try{decoder.postMessage({blob,degree});}catch(e){clearTimeout(timer);reject(e);}
+   try{decoder.postMessage({blob,degree,pack:PREPACK});}catch(e){clearTimeout(timer);reject(e);}
   });
  }
  window.addEventListener('pagehide',()=>decoder?.terminate(),{once:true});
@@ -465,7 +465,7 @@ try{
     drawn; drawing the base under the detail cost about 10 fps here). A cell being released is drawn until the base shows it again. */
  const baseParam=params.get('base')??(()=>{try{return parent!==window?new URLSearchParams(parent.location.search).get('base'):null;}catch{return null;}})();
  const BASE_ON=!!cellIndex&&(baseParam==='1'||baseParam==='calm'),BASE_CALM=baseParam==='calm',/* ?base=calm: with the base in, detail is built only while the camera rests (no build stalls while walking; what is not loaded yet shows as the base) */BASE_CULL=params.get('basecull')!=='0',BASE_SHARE=.5,BASE_WAIT=Number(params.get('basewait'))>=100?Number(params.get('basewait')):400;/* ms between builds while walking with ?base=1 (cells without the base wait CELL_WAIT): a build no longer stalls the page since the worker packs the textures, so detail can follow the camera closely *//* at most this share of the budget (phones: the base is thinned to fit) */
- let baseLayer=null,baseState=BASE_ON?'waiting':'off',baseShown=true,baseError=null;
+ let baseBuilding=false,baseLayer=null,baseState=BASE_ON?'waiting':'off',baseShown=true,baseError=null;
  const baseUnits=BASE_ON?units.map(u=>u.view?u:{...u,levels:u.levels.map((l,i,a)=>i===a.length-1?{...l,count:0}:l)}):null;
  window.splatBase=on=>{if(typeof on==='boolean'){baseShown=on;cellDirty=true;}return {state:baseState,shown:baseShown,count:baseLayer?.count||0,ms:baseLayer?.ms??null,error:baseError};};
  async function loadBase(){
@@ -478,7 +478,10 @@ try{
    v=makeViewer(0,false);v.splatMesh.buildSplatTree=async()=>{};
    {const sort=v.runSplatSort,direction=new THREE.Quaternion();let sorted=false;   /* as the cells: depth order along the view direction does not change when the camera only moves */
     v.runSplatSort=function(force,all){if(!force&&sorted&&direction.equals(camera.quaternion))return Promise.resolve(this.sortRunning);const idle=!this.sortRunning,result=sort.call(this,force,all);if(idle&&this.sortRunning){direction.copy(camera.quaternion);sorted=true;}return result;};}
-   const n=await buildStaticCell(v,{sh:0},null,null,data);
+   /* never while a cell is being built, and no cell build starts meanwhile (Codex review 2026-12-19: the packed-texture
+      copy is chosen by the cell being built, so two builds must not overlap) */
+   while(cellLoading)await new Promise(r=>setTimeout(r,50));
+   let n;baseBuilding=true;try{n=await buildStaticCell(v,{sh:0},null,null,data);}finally{baseBuilding=false;}
    if(renderer.compileAsync&&v.splatMesh?.material)await renderer.compileAsync(v.splatMesh,camera).catch(()=>{});
    for(const t of Object.values(v.splatMesh?.splatDataTextures||{}))for(const tex of [t?.texture,...(t?.textures||[])])if(tex?.isTexture)renderer.initTexture(tex);
    if(state==='error'){v.dispose().catch(()=>{});return;}
@@ -539,7 +542,7 @@ try{
   for(const id of baseRetiring)if(plan.get(id)===levels.get(id))baseRetiring.delete(id);   /* wanted again as it is (the camera turned back) */
   for(const id of work.release){if(calmMove&&cellById.get(id).view)held.push(id);else retireCell(id);}
   prefetchCells([work.load,...work.upcoming]);   /* network only: the builds below stay one at a time */
-  if(!work.load||cellLoading||now-cellLastLoad<CELL_GAP)return;
+  if(!work.load||cellLoading||baseBuilding||now-cellLastLoad<CELL_GAP)return;
   /* A cell build blocks the main thread briefly. Cells needed soon load at once; the others
      (CELL_URGENT) wait until the camera has been still for CELL_STILL ms, or CELL_WAIT ms have passed, so walking stays smooth. */
   const loadUnit=cellById.get(work.load.id),urgent=cellOrderDistance(loadUnit,p.x,p.y,p.z,cellOcc,1)<=CELL_URGENT||(loadUnit.view&&(loadUnit.zone===soonZone||(loadUnit.zone===activeZone&&prevZone!==null)));   // plain distance: the camera zone's priority must not make all its chunks urgent; so are the views of a pending zone change and, right after one, the camera zone's missing views

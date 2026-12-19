@@ -3,7 +3,7 @@
 import { Matrix4 } from 'https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js';
 import { SplatBuffer } from './vendor/gaussian-splats-3d-0.4.7.mjs';
 
-self.onmessage = async ({data: {blob, degree}}) => {
+self.onmessage = async ({data: {blob, degree, pack}}) => {
   try {
     const bytes = await blob.arrayBuffer();
     const buffer = new SplatBuffer(bytes);
@@ -23,6 +23,10 @@ self.onmessage = async ({data: {blob, degree}}) => {
     const rgba = new Uint8Array(4 * n);
     buffer.fillSplatCenterArray(centers, transform, 0, n - 1, 0);
     buffer.fillSplatColorArray(rgba, minAlpha, 0, n - 1, 0);
+    if (pack === false) {   // ?prepack=0: the page uses the library's own loops
+      self.postMessage({bytes, cov, colors, sh, compression, centers, rgba, minAlpha}, [bytes, cov.buffer, colors.buffer, centers.buffer, rgba.buffer]);
+      return;
+    }
     // The two texture layouts the library fills one splat at a time, twice, when a cell joins (2026-12-19; about 25 ms of the
     // 40 ms a 130k cell blocked the page): [colour, x, y, z] as 32-bit words, and the six half-float covariances padded to eight.
     // Same bits as SplatMesh.updateCenterColorsPaddedData / updatePaddedCompressedCovariancesTextureData (little-endian).
