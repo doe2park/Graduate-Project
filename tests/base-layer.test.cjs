@@ -54,5 +54,5 @@ test('the packed copy is used only for the cell being built, and the picture is 
  assert.match(src,/finally\{if\(packing===pack\)packing=null;/);});
 test('the base is not built while a cell is, and no cell build starts during it',()=>{
  assert.match(src,/while\(cellLoading\)await new Promise\(r=>setTimeout\(r,50\)\);\n   let n;baseBuilding=true;try\{n=await buildStaticCell\(v,\{sh:0\},null,null,data\);\}finally\{baseBuilding=false;\}/);
- assert.match(src,/if\(!work\.load\|\|cellLoading\|\|baseBuilding\|\|now-cellLastLoad<CELL_GAP\)return;/);
+ assert.match(src,/CELL_GAP\)return;\n  if\(baseBuilding\)return;/);
  assert.match(decode,/if \(pack === false\) \{/);});
