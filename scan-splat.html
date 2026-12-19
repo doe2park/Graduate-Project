@@ -80,7 +80,7 @@ function normalizeCellIndex(index,base){
   ids.add(c.id);
   const stations=c.stations.filter(p=>Array.isArray(p)&&p.length===3&&p.every(Number.isFinite));if(!stations.length)throw Error('Cell '+c.id+' has no station with a height');
   const levels=c.levels.map(l=>{if(!l||typeof l.name!=='string'||typeof l.file!=='string'||!Number.isSafeInteger(l.splatCount)||l.splatCount<1)throw Error('Invalid level in cell '+c.id);
-   const url=new URL(l.file,baseURL);if(url.origin!==origin||!/\.(ply|ksplat)$/i.test(url.pathname))throw Error('Use same-origin cell files');return {name:l.name,url:url.href,count:l.splatCount,sh:Number.isInteger(l.sh)?l.sh:0};}).sort((a,b)=>b.count-a.count);
+   const url=new URL(l.file,baseURL);if(url.origin!==origin||!/\.(ply|ksplat)$/i.test(url.pathname))throw Error('Use same-origin cell files');return {name:l.name,url:url.href,count:l.splatCount,sh:Number.isInteger(l.sh)?l.sh:0,sha:typeof l.sha256==='string'?l.sha256:null};}).sort((a,b)=>b.count-a.count);
   return {id:c.id,zone:typeof c.zone==='string'?c.zone:c.id,name:c.name,stations,levels};
  };
  const cells=index.cells.map(unit);
@@ -207,15 +207,18 @@ function nextCellWork(cells,plan,resident,x,y,z,skip=null,dist=cellDistance,ahea
  return {load,release:release.reverse(),shrink:shrink.reverse(),upcoming};
 }
 /* Pace of detail builds while walking with the base layer (?base=1): the wait between two builds follows the frames just
-   drawn. A slow frame (over 50 ms) doubles the wait; 20 smooth frames in a row (each under 25 ms) shorten it by a fifth.
-   So a device with room to spare loads detail close behind the camera and a slow one keeps its frames. Frames longer than
-   a second are a hidden or suspended page, not a slow device. */
-const PACE={min:150,start:400,max:1600,slow:50,smooth:25,run:20};
+   drawn, measured against this display's own frame (pace.frame: about 16.7 ms at 60 Hz, 33 at 30 Hz, 11 at 90 Hz). A slow
+   frame (over 3 frames, at least 50 ms) doubles the wait; 20 smooth frames in a row (each under 1.5 frames) shorten it by
+   a fifth. So a device with room to spare loads detail close behind the camera and a slow one keeps its frames. Frames
+   longer than a second are a hidden or suspended page, not a slow device. Stepped only while the camera moves (the page
+   does that): a still picture says nothing about walking. */
+const PACE={min:150,start:400,max:1600,slow:50,run:20};
 function paceStep(pace,dt){
  if(!(dt>0)||dt>1000)return pace;
- if(dt>PACE.slow)return {wait:Math.min(PACE.max,pace.wait*2),run:0};
- if(dt>=PACE.smooth)return {wait:pace.wait,run:0};
- return pace.run+1>=PACE.run?{wait:Math.max(PACE.min,Math.round(pace.wait*.8)),run:0}:{wait:pace.wait,run:pace.run+1};
+ const was=pace.frame||16.7,frame=Math.max(4,Math.min(40,dt<2*was?was+(dt-was)*.05:was));   /* this display's usual frame: a slow average that leaves out the long frames (a single short frame after a long one must not count as the usual one) */
+ if(dt>Math.max(PACE.slow,3*frame))return {wait:Math.min(PACE.max,pace.wait*2),run:0,frame};
+ if(dt>=1.5*frame)return {wait:pace.wait,run:0,frame};
+ return pace.run+1>=PACE.run?{wait:Math.max(PACE.min,Math.round(pace.wait*.8)),run:0,frame}:{wait:pace.wait,run:pace.run+1,frame};
 }
 /* END CELL LOGIC */
 /* QUALITY LOGIC (2026-12-18; opt-in, see the runtime below): keep walking smooth on whatever opens the page (any computer, phone or headset browser) by
@@ -465,7 +468,10 @@ try{
    const old=residentCells.get(id);residentCells.set(id,{level,viewer:v,count:n,opacity:unit.view?(old?old.opacity:0):1});   /* a new view chunk fades in */
    if(unit.view)setViewOpacity(residentCells.get(id));old?.viewer.dispose().catch(()=>{});loadedZones++;cellDirty=true;}
   catch(e){v.dispose().catch(()=>{});cellFailed.set(id,performance.now()+15000);if(state!=='ready')throw e;}
-  finally{clearInterval(pump);if(blobURL)URL.revokeObjectURL(blobURL);cellLoading=null;cellLastLoad=performance.now();}
+  finally{clearInterval(pump);if(blobURL)URL.revokeObjectURL(blobURL);cellLoading=null;cellLastLoad=performance.now();
+   /* with the base in and the camera at rest, the next build is planned on the next frame instead of after CELL_GAP and the
+      0.1 s planning tick (Codex review 2026-12-19: some 50 builds waited about 5 s in all for nothing; a build no longer stalls) */
+   if(baseLayer&&cellLastLoad-cellMoved>=CELL_STILL){cellLastLoad-=CELL_GAP;lastZoneCheck=-1e9;}}
  }
  /* BASE LAYER (trial, 2026-12-18; off unless ?base=1 on this page or the page that frames it). The one-file May 6 capture
     never stalls and never shows a hole because nothing is loaded or released while walking. Here the lightest level of
@@ -477,7 +483,7 @@ try{
  const framedParam=name=>params.get(name)??(()=>{try{return parent!==window?new URLSearchParams(parent.location.search).get(name):null;}catch{return null;}})();   /* this page's own, else the framing page's */
  const baseParam=params.get('base')??(()=>{try{return parent!==window?new URLSearchParams(parent.location.search).get('base'):null;}catch{return null;}})();
  const BASE_ON=!!cellIndex&&(baseParam==='1'||baseParam==='calm'),BASE_CALM=baseParam==='calm',/* ?base=calm: with the base in, detail is built only while the camera rests (no build stalls while walking; what is not loaded yet shows as the base) */BASE_CULL=params.get('basecull')!=='0',BASE_SHARE=.5,BASE_WAIT=Number(framedParam('basewait'))>=100?Number(framedParam('basewait')):0;/* ?basewait=ms: a fixed wait between builds while walking with ?base=1; without it the wait follows the frames (paceStep). Cells without the base wait CELL_WAIT *//* at most this share of the budget (phones: the base is thinned to fit) */
- const BASE_FILE=framedParam('basefile');let basePace={wait:PACE.start,run:0},basePaceAt=0;let baseSource=null,baseFileNote=null,baseBuilding=false,baseLayer=null,baseState=BASE_ON?'waiting':'off',baseShown=true,baseError=null;
+ const BASE_FILE=framedParam('basefile');let basePace={wait:PACE.start,run:0,frame:0},basePaceAt=0;let baseSource=null,baseFileNote=null,baseBuilding=false,baseLayer=null,baseState=BASE_ON?'waiting':'off',baseShown=true,baseError=null;
  const baseUnits=BASE_ON?units.map(u=>u.view?u:{...u,levels:u.levels.map((l,i,a)=>i===a.length-1?{...l,count:0}:l)}):null;
  window.splatBase=on=>{if(typeof on==='boolean'){baseShown=on;cellDirty=true;}return {state:baseState,shown:baseShown,count:baseLayer?.count||0,ms:baseLayer?.ms??null,error:baseError};};
  async function loadBase(){
@@ -589,7 +595,7 @@ try{
   levels:Object.fromEntries([...residentCells].map(([id,r])=>[id,cellById.get(id).levels[r.level].name]))});
  function drawCells(){   /* every resident cell sorts itself; if any needs a new frame, all are drawn far to near */
   {const c=camera.position,q=camera.quaternion,k=`${c.x.toFixed(2)},${c.y.toFixed(2)},${c.z.toFixed(2)},${q.x.toFixed(3)},${q.y.toFixed(3)},${q.z.toFixed(3)}`;if(k!==cellPose){cellPose=k;cellMoved=performance.now();}}
-  if(baseLayer){const n=performance.now();if(basePaceAt)basePace=paceStep(basePace,n-basePaceAt);basePaceAt=n;}
+  if(baseLayer){const n=performance.now();if(basePaceAt&&n-cellMoved<CELL_STILL)basePace=paceStep(basePace,n-basePaceAt);basePaceAt=n;}   /* only while moving */
   if(baseLayer)baseCull();   /* first: it may release cells */
   const t0=performance.now(),p=camera.position,key=cellPose+'|'+residentCells.size+'|'+loadedZones;
   if(key!==cellOrderKey){cellOrderKey=key;cellOrder=cellDrawOrder(units.filter(c=>residentCells.has(c.id)),p.x,p.y,p.z,cellOcc);}

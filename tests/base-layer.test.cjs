@@ -62,7 +62,7 @@ test('a base made in advance is used only when it is this index, these lightest 
  const cells=[{id:'a~0',levels:[{count:900},{count:100}]},{id:'a~1',levels:[{count:800},{count:50}]}];
  const info=()=>({schema:1,cells:[['a~0',100],['a~1',50]],variants:[{keep:1,count:140,file:'base-140.ksplat',ranges:[[0,95],[95,140]]},{keep:.4,count:60,file:'base-60.ksplat',ranges:[[0,40],[40,60]]}]});
  const u='https://example.org/cells/x/base.json';
- assert.deepEqual(pickBase(info(),cells,1,u),{url:'https://example.org/cells/x/base-140.ksplat',count:140,ranges:[[0,95],[95,140]]});
+ assert.deepEqual(pickBase(info(),cells,1,u),{url:'https://example.org/cells/x/base-140.ksplat',count:140,ranges:[[0,95],[95,140]],sha:null});
  assert.equal(pickBase(info(),cells,.4,u).count,60,'the thinned file for a smaller budget');
  assert.equal(pickBase(info(),cells,.7,u),null,'no file thinned like this: merge in the browser');
  let i=info();i.cells[1][1]=51;assert.equal(pickBase(i,cells,1,u),null,'made from other cell files');
@@ -70,6 +70,15 @@ test('a base made in advance is used only when it is this index, these lightest 
  i=info();i.variants[0].ranges=[[0,95],[96,140]];assert.equal(pickBase(i,cells,1,u),null,'runs must join');
  i=info();i.variants[0].count=141;assert.equal(pickBase(i,cells,1,u),null,'runs must add up to the file');
  i=info();i.variants[0].file='../other/base.ksplat';assert.equal(pickBase(i,cells,1,u),null,'only a file beside base.json');
+ /* Codex review 2026-12-19: a missing keep compared as NaN and passed; a run could be longer than its cell */
+ i=info();delete i.variants[0].keep;assert.equal(pickBase(i,cells,1,u),null,'keep must be a number');i=info();i.variants[0].keep='x';assert.equal(pickBase(i,cells,1,u),null);
+ assert.equal(pickBase(info(),cells,NaN,u),null);
+ i=info();i.variants[0].ranges=[[0,101],[101,140]];assert.equal(pickBase(i,cells,1,u),null,'a run is never longer than its cell');
+ const hashed=cells.map((c,k)=>({...c,levels:c.levels.map((l,j)=>j?{...l,sha:'h'+k}:l)}));
+ assert.equal(pickBase(info(),hashed,1,u),null,'the index names file hashes: a base without them is not used');
+ i=info();i.cells[0][2]='h0';i.cells[1][2]='h1';i.variants[0].sha256='abc';assert.equal(pickBase(i,hashed,1,u).sha,'abc');
+ i.cells[1][2]='other';assert.equal(pickBase(i,hashed,1,u),null,'made from another file with the same number of Gaussians');
+ assert.match(worker,/if \(hex !== file\.sha\) throw Error/);assert.match(src,/sha:typeof l\.sha256==='string'\?l\.sha256:null/);
  assert.equal(pickBase(null,cells,1,u),null);assert.equal(pickBase({schema:2},cells,1,u),null);});
 test('the page asks for the file first, the worker falls back to merging, and ?basefile=0 never asks',()=>{
  assert.match(src,/if\(BASE_FILE!=='0'\)try\{const u=new URL\(BASE_FILE\|\|'base\.json',BASE_FILE\?location\.href:cellIndexHref\);/);
@@ -82,7 +91,13 @@ test('walking with the base: the wait between builds follows the frames',()=>{
  let p={wait:PACE.start,run:0};for(let i=0;i<PACE.run;i++)p=paceStep(p,16.7);assert.equal(p.wait,320,'a run of smooth frames shortens the wait');
  for(let i=0;i<2000;i++)p=paceStep(p,16.7);assert.equal(p.wait,PACE.min,'never below the floor');
  p=paceStep(p,80);assert.equal(p.wait,2*PACE.min,'a slow frame doubles it');for(let i=0;i<20;i++)p=paceStep(p,80);assert.equal(p.wait,PACE.max,'never above the ceiling');
- let q={wait:400,run:19};q=paceStep(q,30);assert.deepEqual({...q},{wait:400,run:0},'a middling frame breaks the run');
+ let q={wait:400,run:19,frame:16.7};q=paceStep(q,30);assert.equal(q.wait,400);assert.equal(q.run,0,'a middling frame breaks the run');
  assert.deepEqual({...paceStep({wait:400,run:5},5000)},{wait:400,run:5},'a hidden page is not a slow device');assert.deepEqual({...paceStep({wait:400,run:5},NaN)},{wait:400,run:5});
+ /* a 30 Hz display: its normal 33 ms frame is smooth, and only a frame over 100 ms is slow (Codex review 2026-12-19) */
+ let h={wait:400,run:0,frame:0};for(let i=0;i<200;i++)h=paceStep(h,33.3);assert.equal(h.wait,PACE.min,'at 30 Hz the wait still comes down');h=paceStep(h,80);assert.equal(h.wait,PACE.min,'80 ms is not slow at 30 Hz');h=paceStep(h,120);assert.equal(h.wait,2*PACE.min);
+ let f={wait:400,run:0,frame:0};for(let i=0;i<300;i++)f=paceStep(f,i%2?8:25.4);assert.ok(Math.abs(f.frame-16.7)<1.5,'uneven frames average to the usual one');f=paceStep(f,200);assert.ok(Math.abs(f.frame-16.7)<1.5,'a long frame does not move it');
+ let g={wait:400,run:0,frame:0};for(let i=0;i<300;i++)g=paceStep(g,11.1);assert.ok(Math.abs(g.frame-11.1)<.1,'a 90 Hz display is found');
+ assert.match(src,/if\(basePaceAt&&n-cellMoved<CELL_STILL\)basePace=paceStep\(basePace,n-basePaceAt\);/,'stepped only while moving');
+ assert.match(src,/if\(baseLayer&&cellLastLoad-cellMoved>=CELL_STILL\)\{cellLastLoad-=CELL_GAP;lastZoneCheck=-1e9;\}/,'at rest the next build is planned on the next frame');
  assert.match(src,/now-cellLastLoad<\(baseLayer&&!BASE_CALM\?BASE_WAIT\|\|basePace\.wait:CELL_WAIT\)\)return;/);
- assert.match(src,/if\(baseLayer\)\{const n=performance\.now\(\);if\(basePaceAt\)basePace=paceStep\(basePace,n-basePaceAt\);basePaceAt=n;\}/);});
+});

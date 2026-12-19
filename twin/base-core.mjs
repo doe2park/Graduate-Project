@@ -48,21 +48,26 @@ export function decodeBase(buffer, ranges, lib) {
 }
 
 /* A file made in advance is used only if it is this index's cells in this order, from these lightest levels, thinned
-   as this device needs. Returns the variant {url, count, ranges} or null (then the page merges in the browser). */
+   as this device needs. Returns the variant {url, count, ranges, sha} or null (then the page merges in the browser). */
 export function pickBase(info, cells, keep, infoURL) {
   if (!info || info.schema !== 1 || !Array.isArray(info.cells) || !Array.isArray(info.variants) || info.cells.length !== cells.length) return null;
   for (let i = 0; i < cells.length; i++) {
     const c = info.cells[i], low = cells[i].levels[cells[i].levels.length - 1];
     if (!Array.isArray(c) || c[0] !== cells[i].id || c[1] !== low.count) return null;
+    if (low.sha && c[2] !== low.sha) return null;   // the index names its files' SHA-256: the base must be made from those very files
   }
   for (const v of info.variants) {
-    if (!v || typeof v.file !== 'string' || !/^[\w.-]+\.ksplat$/.test(v.file) || Math.abs(v.keep - keep) > 1e-9 || !Number.isSafeInteger(v.count) || v.count < 1) continue;
+    if (!v || typeof v.file !== 'string' || !/^[\w.-]+\.ksplat$/.test(v.file) || !(v.keep > 0 && v.keep <= 1) || !(Math.abs(v.keep - keep) <= 1e-9) || !Number.isSafeInteger(v.count) || v.count < 1) continue;
     const r = v.ranges;
     if (!Array.isArray(r) || r.length !== cells.length) continue;
     let at = 0, ok = true;
-    for (const p of r) { if (!Array.isArray(p) || p[0] !== at || !Number.isSafeInteger(p[1]) || p[1] < at) { ok = false; break; } at = p[1]; }
+    for (let i = 0; i < r.length; i++) {   // one run per cell, joined, and no longer than the cell it is made from
+      const p = r[i];
+      if (!Array.isArray(p) || p[0] !== at || !Number.isSafeInteger(p[1]) || p[1] < at || p[1] - at > info.cells[i][1]) { ok = false; break; }
+      at = p[1];
+    }
     if (!ok || at !== v.count) continue;
-    return {url: new URL(v.file, infoURL).href, count: v.count, ranges: r};
+    return {url: new URL(v.file, infoURL).href, count: v.count, ranges: r, sha: typeof v.sha256 === 'string' ? v.sha256 : null};
   }
   return null;
 }

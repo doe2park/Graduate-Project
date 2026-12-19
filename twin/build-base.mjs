@@ -7,6 +7,7 @@ import { register } from 'node:module';
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 
 register('data:text/javascript,' + encodeURIComponent(`
 export function resolve(s, c, next) { return /^https:/.test(s) ? {url: s, shortCircuit: true} : /^https:/.test(c.parentURL || '') ? {url: new URL(s, c.parentURL).href, shortCircuit: true} : next(s, c); }
@@ -31,20 +32,22 @@ const low = index.cells.map(c => [...c.levels].sort((a, b) => b.splatCount - a.s
 const total = low.reduce((n, l) => n + l.splatCount, 0);
 const files = [];
 for (let i = 0; i < low.length; i += 6) files.push(...await Promise.all(low.slice(i, i + 6).map(l => read(new URL(l.file, indexURL)))));
+const sha = b => createHash('sha256').update(Buffer.from(b)).digest('hex'), hashes = files.map(sha);
+low.forEach((l, i) => { if (typeof l.sha256 === 'string' && l.sha256 !== hashes[i]) throw Error('the index names another file than ' + l.file); });
 await mkdir(out, {recursive: true});
-const info = {schema: 1, note: 'Base layer made in advance by twin/build-base.mjs from the lightest level of every cell of index.json; ranges[i] = [first, end) of cell i.',
-  made: new Date().toISOString(), cells: index.cells.map((c, i) => [c.id, low[i].splatCount]), variants: []};
+const info = {schema: 1, note: 'Base layer made in advance by twin/build-base.mjs from the lightest level of every cell of index.json; ranges[i] = [first, end) of cell i; cells[i] = [id, Gaussians, SHA-256 of the cell file it was made from].',
+  made: new Date().toISOString(), cells: index.cells.map((c, i) => [c.id, low[i].splatCount, hashes[i]]), variants: []};
 const seen = new Set();
 for (const budget of budgets) {
   const keep = Math.min(1, BASE_SHARE * budget / total);
   if (seen.has(keep)) continue;
   seen.add(keep);
-  const {buffer, ranges} = mergeCells(files.map(f => f.slice(0)), keep, lib), count = buffer.getSplatCount(), file = `base-${count}.ksplat`;
+  const {buffer, ranges} = mergeCells(files.map(f => f.slice(0)), keep, lib), count = buffer.getSplatCount(), sha256 = sha(buffer.bufferData), file = `base-${count}-${sha256.slice(0, 12)}.ksplat`;   // the name changes with the content: no stale cached copy
   await writeFile(path.join(out, file), Buffer.from(buffer.bufferData));
-  info.variants.push({budget, keep, count, file, bytes: buffer.bufferData.byteLength, ranges});
+  info.variants.push({budget, keep, count, file, bytes: buffer.bufferData.byteLength, sha256, ranges});
   console.log(file, count, 'splats', (buffer.bufferData.byteLength / 1e6).toFixed(1), 'MB', 'keep', keep);
 }
 await writeFile(path.join(out, 'base.json'), JSON.stringify(info));
-const cells = index.cells.map((c, i) => ({id: c.id, levels: [{count: low[i].splatCount}]}));
+const cells = index.cells.map((c, i) => ({id: c.id, levels: [{count: low[i].splatCount, sha: low[i].sha256 || null}]}));
 for (const v of info.variants) if (!pickBase(info, cells, v.keep, 'http://localhost/base.json')) throw Error('the page would not accept ' + v.file);
 console.log('base.json', info.variants.length, 'variant(s) for', index.cells.length, 'cells,', total, 'splats at the lightest level');

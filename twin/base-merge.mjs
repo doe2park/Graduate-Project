@@ -1,4 +1,4 @@
-// Base layer (scan-splat.html ?base=1), off the main thread. Input {urls, keep, file}: file = {url, count, ranges} of a
+// Base layer (scan-splat.html ?base=1), off the main thread. Input {urls, keep, file}: file = {url, count, ranges, sha} of a
 // base made in advance (twin/build-base.mjs) is read as it is; without one, or if it cannot be read, the lightest level
 // of every cell (urls) is fetched and merged here, as before. Output: the decoded arrays of twin/base-core.mjs plus
 // source ('file' | 'merge') and ranges[i] = [first, end) of cell i's splats (the page leaves out cells it draws in detail).
@@ -11,7 +11,12 @@ const lib = {SplatBuffer, SplatParser, Matrix4, Vector3, Quaternion, Vector4};
 async function readFile(file) {
   const r = await fetch(file.url);
   if (!r.ok) throw Error('base file ' + r.status);
-  const buffer = new SplatBuffer(await r.arrayBuffer());
+  const bytes = await r.arrayBuffer();
+  if (file.sha && self.crypto?.subtle) {   // not on plain http other than localhost: then the count check below is all there is
+    const hex = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map(b => b.toString(16).padStart(2, '0')).join('');
+    if (hex !== file.sha) throw Error('base file is not the one base.json describes');
+  }
+  const buffer = new SplatBuffer(bytes);
   if (buffer.getSplatCount() !== file.count) throw Error('base file does not match its description');
   return decodeBase(buffer, file.ranges, lib);
 }
