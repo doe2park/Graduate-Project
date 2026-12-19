@@ -1,7 +1,7 @@
 /* Base layer trial of scan-splat.html (?base=1): the whole building's lightest level stays in one viewer under the cells. */
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
 const decode=fs.readFileSync(path.join(__dirname,'../twin/cell-decode.mjs'),'utf8');
-const src=fs.readFileSync(path.join(__dirname,'../scan-splat.html'),'utf8'),worker=fs.readFileSync(path.join(__dirname,'../twin/base-merge.mjs'),'utf8');
+const src=fs.readFileSync(path.join(__dirname,'../scan-splat.html'),'utf8'),worker=fs.readFileSync(path.join(__dirname,'../twin/base-merge.mjs'),'utf8'),core=fs.readFileSync(path.join(__dirname,'../twin/base-core.mjs'),'utf8');
 function logic(){const m=src.match(/\/\* CELL LOGIC[\s\S]*?\*\/([\s\S]*?)\/\* END CELL LOGIC \*\//);assert.ok(m);const c={Math,Number,Array,Set,Map,URL,Object};vm.createContext(c);
  vm.runInContext(m[1]+';this.f={planCells,nextCellWork,CELL_RANGES};',c);return c.f}
 const unit=(id,x,full=300000)=>({id,zone:'a',name:id,stations:[[x,0,1.5]],levels:[{name:'full',count:full},{name:'mid',count:Math.round(full*.4)},{name:'lite',count:Math.round(full*.12)}]});
@@ -31,8 +31,9 @@ test('the base is drawn first and a failure leaves the cells as they were',()=>{
  assert.match(src,/baseState='failed';baseError=/);
  assert.match(src,/const planUnits=baseLayer\?baseUnits:units,budget=baseLayer\?Math\.max\(0,cellBudget-baseLayer\.count\):cellBudget;/);});
 test('the merge worker keeps each cell as one run of indexes and reports the runs',()=>{
- assert.match(worker,/generateFromUncompressedSplatArrays\(parts, 1, 1, new Vector3\(\)\)/);
- assert.match(worker,/if \(col\.w < 1\) continue;/);assert.match(worker,/if \(n !== kept\) throw Error/);assert.match(worker,/ranges\}/);});
+ assert.match(core,/generateFromUncompressedSplatArrays\(parts, 1, 1, new Vector3\(\)\)/);
+ assert.match(core,/if \(col\.w < 1\) continue;/);assert.match(core,/if \(buffer\.getSplatCount\(\) !== kept\) throw Error/);assert.match(core,/ranges\};/);
+ assert.match(worker,/import \{ mergeCells, decodeBase \} from '\.\/base-core\.mjs';/);});
 test('calm: while moving only the views of the camera zone and the zone being entered are loaded',()=>{const {planCells,nextCellWork}=logic();
  const cells=[0,5].map((x,i)=>unit('a~'+i,x)),view=(id,zone,x)=>({...unit(id,x),zone,view:true,levels:[{name:'full',count:100000}]}),units=[...cells,view('a~v0','a',1),view('b~v0','b',2)];
  const plan=planCells(units,0,0,1.5,2000000),skip=new Set();for(const u of units)if(!u.view||u.zone!=='a')skip.add(u.id);
@@ -56,3 +57,32 @@ test('the base is not built while a cell is, and no cell build starts during it'
  assert.match(src,/while\(cellLoading\)await new Promise\(r=>setTimeout\(r,50\)\);\n   let n;baseBuilding=true;try\{n=await buildStaticCell\(v,\{sh:0\},null,null,data\);\}finally\{baseBuilding=false;\}/);
  assert.match(src,/CELL_GAP\)return;\n  if\(baseBuilding\)return;/);
  assert.match(decode,/if \(pack === false\) \{/);});
+test('a base made in advance is used only when it is this index, these lightest levels and this device\'s share',async()=>{
+ const {pickBase}=await import(require('node:url').pathToFileURL(path.join(__dirname,'../twin/base-core.mjs')).href);
+ const cells=[{id:'a~0',levels:[{count:900},{count:100}]},{id:'a~1',levels:[{count:800},{count:50}]}];
+ const info=()=>({schema:1,cells:[['a~0',100],['a~1',50]],variants:[{keep:1,count:140,file:'base-140.ksplat',ranges:[[0,95],[95,140]]},{keep:.4,count:60,file:'base-60.ksplat',ranges:[[0,40],[40,60]]}]});
+ const u='https://example.org/cells/x/base.json';
+ assert.deepEqual(pickBase(info(),cells,1,u),{url:'https://example.org/cells/x/base-140.ksplat',count:140,ranges:[[0,95],[95,140]]});
+ assert.equal(pickBase(info(),cells,.4,u).count,60,'the thinned file for a smaller budget');
+ assert.equal(pickBase(info(),cells,.7,u),null,'no file thinned like this: merge in the browser');
+ let i=info();i.cells[1][1]=51;assert.equal(pickBase(i,cells,1,u),null,'made from other cell files');
+ i=info();i.cells.reverse();assert.equal(pickBase(i,cells,1,u),null,'another cell order');
+ i=info();i.variants[0].ranges=[[0,95],[96,140]];assert.equal(pickBase(i,cells,1,u),null,'runs must join');
+ i=info();i.variants[0].count=141;assert.equal(pickBase(i,cells,1,u),null,'runs must add up to the file');
+ i=info();i.variants[0].file='../other/base.ksplat';assert.equal(pickBase(i,cells,1,u),null,'only a file beside base.json');
+ assert.equal(pickBase(null,cells,1,u),null);assert.equal(pickBase({schema:2},cells,1,u),null);});
+test('the page asks for the file first, the worker falls back to merging, and ?basefile=0 never asks',()=>{
+ assert.match(src,/if\(BASE_FILE!=='0'\)try\{const u=new URL\(BASE_FILE\|\|'base\.json',BASE_FILE\?location\.href:cellIndexHref\);/);
+ assert.match(src,/if\(ScanAssets\.trusted\(u,location\.origin\)\)\{const r=await fetch\(u\);/);
+ assert.match(src,/w\.postMessage\(\{urls:low\.map\(l=>l\.url\),keep,file\}\);/);
+ assert.match(worker,/if \(file\) try \{ out = await readFile\(file\); source = 'file'; \} catch \(error\) \{ fileError = String\(error\); \}\n    if \(!out\) out = await merge\(urls, keep\);/);
+ assert.match(worker,/if \(buffer\.getSplatCount\(\) !== file\.count\) throw Error/);});
+test('walking with the base: the wait between builds follows the frames',()=>{
+ const m=src.match(/\/\* CELL LOGIC[\s\S]*?\*\/([\s\S]*?)\/\* END CELL LOGIC \*\//),c={Math};vm.createContext(c);vm.runInContext(m[1]+';this.f={paceStep,PACE};',c);const {paceStep,PACE}=c.f;
+ let p={wait:PACE.start,run:0};for(let i=0;i<PACE.run;i++)p=paceStep(p,16.7);assert.equal(p.wait,320,'a run of smooth frames shortens the wait');
+ for(let i=0;i<2000;i++)p=paceStep(p,16.7);assert.equal(p.wait,PACE.min,'never below the floor');
+ p=paceStep(p,80);assert.equal(p.wait,2*PACE.min,'a slow frame doubles it');for(let i=0;i<20;i++)p=paceStep(p,80);assert.equal(p.wait,PACE.max,'never above the ceiling');
+ let q={wait:400,run:19};q=paceStep(q,30);assert.deepEqual({...q},{wait:400,run:0},'a middling frame breaks the run');
+ assert.deepEqual({...paceStep({wait:400,run:5},5000)},{wait:400,run:5},'a hidden page is not a slow device');assert.deepEqual({...paceStep({wait:400,run:5},NaN)},{wait:400,run:5});
+ assert.match(src,/now-cellLastLoad<\(baseLayer&&!BASE_CALM\?BASE_WAIT\|\|basePace\.wait:CELL_WAIT\)\)return;/);
+ assert.match(src,/if\(baseLayer\)\{const n=performance\.now\(\);if\(basePaceAt\)basePace=paceStep\(basePace,n-basePaceAt\);basePaceAt=n;\}/);});

@@ -206,6 +206,17 @@ function nextCellWork(cells,plan,resident,x,y,z,skip=null,dist=cellDistance,ahea
   else if(want>have)shrink.push(c.id);}
  return {load,release:release.reverse(),shrink:shrink.reverse(),upcoming};
 }
+/* Pace of detail builds while walking with the base layer (?base=1): the wait between two builds follows the frames just
+   drawn. A slow frame (over 50 ms) doubles the wait; 20 smooth frames in a row (each under 25 ms) shorten it by a fifth.
+   So a device with room to spare loads detail close behind the camera and a slow one keeps its frames. Frames longer than
+   a second are a hidden or suspended page, not a slow device. */
+const PACE={min:150,start:400,max:1600,slow:50,smooth:25,run:20};
+function paceStep(pace,dt){
+ if(!(dt>0)||dt>1000)return pace;
+ if(dt>PACE.slow)return {wait:Math.min(PACE.max,pace.wait*2),run:0};
+ if(dt>=PACE.smooth)return {wait:pace.wait,run:0};
+ return pace.run+1>=PACE.run?{wait:Math.max(PACE.min,Math.round(pace.wait*.8)),run:0}:{wait:pace.wait,run:pace.run+1};
+}
 /* END CELL LOGIC */
 /* QUALITY LOGIC (2026-12-18; opt-in, see the runtime below): keep walking smooth on whatever opens the page (any computer, phone or headset browser) by
    measuring frames instead of guessing the device. While the camera moves, the median of the last AQ_WINDOW frame
@@ -269,10 +280,10 @@ try{
   if(!ScanAssets.trusted(url,location.origin))throw Error('Use a same-origin zones index');
   let json=null;try{const r=await fetch(url);if(r.ok)json=await r.json();}catch(e){if(explicit)throw Error('Zones index unavailable');}
   if(!json){if(explicit)throw Error('Zones index not found');return null;}
-  if(json.layout==='cells')return {cellIndex:normalizeCellIndex(json,url.href)};   /* opt-in by index content: zone indexes have no layout */
+  if(json.layout==='cells')return {cellIndex:normalizeCellIndex(json,url.href),href:url.href};   /* opt-in by index content: zone indexes have no layout */
   return normalizeZoneIndex(json,url.href);
  }
- const loadedIndex=await loadZoneIndex(),cellIndex=loadedIndex?.cellIndex||null,zoneIndex=cellIndex?null:loadedIndex;
+ const loadedIndex=await loadZoneIndex(),cellIndex=loadedIndex?.cellIndex||null,cellIndexHref=loadedIndex?.href||null,zoneIndex=cellIndex?null:loadedIndex;
  let manifestURL,first,assetURL=null;
  if(cellIndex){
   if(!validPose(cellIndex.camera))throw Error('Cells index needs a valid initial camera pose');
@@ -463,17 +474,24 @@ try{
     its own (the base shows it), so the planner counts that level as free and the budget left is cellBudget minus the base.
     A cell that has a viewer of its own is left out of the base (baseCull: only the other cells' splats are sorted and
     drawn; drawing the base under the detail cost about 10 fps here). A cell being released is drawn until the base shows it again. */
+ const framedParam=name=>params.get(name)??(()=>{try{return parent!==window?new URLSearchParams(parent.location.search).get(name):null;}catch{return null;}})();   /* this page's own, else the framing page's */
  const baseParam=params.get('base')??(()=>{try{return parent!==window?new URLSearchParams(parent.location.search).get('base'):null;}catch{return null;}})();
- const BASE_ON=!!cellIndex&&(baseParam==='1'||baseParam==='calm'),BASE_CALM=baseParam==='calm',/* ?base=calm: with the base in, detail is built only while the camera rests (no build stalls while walking; what is not loaded yet shows as the base) */BASE_CULL=params.get('basecull')!=='0',BASE_SHARE=.5,BASE_WAIT=Number(params.get('basewait'))>=100?Number(params.get('basewait')):400;/* ms between builds while walking with ?base=1 (cells without the base wait CELL_WAIT): a build no longer stalls the page since the worker packs the textures, so detail can follow the camera closely *//* at most this share of the budget (phones: the base is thinned to fit) */
- let baseBuilding=false,baseLayer=null,baseState=BASE_ON?'waiting':'off',baseShown=true,baseError=null;
+ const BASE_ON=!!cellIndex&&(baseParam==='1'||baseParam==='calm'),BASE_CALM=baseParam==='calm',/* ?base=calm: with the base in, detail is built only while the camera rests (no build stalls while walking; what is not loaded yet shows as the base) */BASE_CULL=params.get('basecull')!=='0',BASE_SHARE=.5,BASE_WAIT=Number(framedParam('basewait'))>=100?Number(framedParam('basewait')):0;/* ?basewait=ms: a fixed wait between builds while walking with ?base=1; without it the wait follows the frames (paceStep). Cells without the base wait CELL_WAIT *//* at most this share of the budget (phones: the base is thinned to fit) */
+ const BASE_FILE=framedParam('basefile');let basePace={wait:PACE.start,run:0},basePaceAt=0;let baseSource=null,baseFileNote=null,baseBuilding=false,baseLayer=null,baseState=BASE_ON?'waiting':'off',baseShown=true,baseError=null;
  const baseUnits=BASE_ON?units.map(u=>u.view?u:{...u,levels:u.levels.map((l,i,a)=>i===a.length-1?{...l,count:0}:l)}):null;
  window.splatBase=on=>{if(typeof on==='boolean'){baseShown=on;cellDirty=true;}return {state:baseState,shown:baseShown,count:baseLayer?.count||0,ms:baseLayer?.ms??null,error:baseError};};
  async function loadBase(){
   const t0=performance.now();let v=null,w=null;baseState='loading';
   try{
    const low=cellIndex.cells.map(c=>c.levels[c.levels.length-1]),total=low.reduce((n,l)=>n+l.count,0),keep=Math.min(1,BASE_SHARE*cellBudget/total);
+   /* a base made in advance (twin/build-base.mjs, base.json beside the index) saves merging 100+ files on every visit; it is
+      used only if it matches this index and this device's share, else the worker merges as before. ?basefile=0: never. */
+   let file=null;
+   if(BASE_FILE!=='0')try{const u=new URL(BASE_FILE||'base.json',BASE_FILE?location.href:cellIndexHref);
+    if(ScanAssets.trusted(u,location.origin)){const r=await fetch(u);if(!r.ok)baseFileNote='base file '+r.status;else file=(await import('./twin/base-core.mjs')).pickBase(await r.json(),cellIndex.cells,keep,u.href);if(!file&&!baseFileNote)baseFileNote='no matching base file';}}catch(e){baseFileNote=String(e?.message||e);}
    w=new Worker(new URL('twin/base-merge.mjs',location.href),{type:'module'});
-   const data=await new Promise((resolve,reject)=>{w.onerror=e=>{e.preventDefault();reject(Error(e.message||'base worker failed'));};w.onmessage=({data})=>data.error?reject(Error(data.error)):resolve(data);w.postMessage({urls:low.map(l=>l.url),keep});});
+   const data=await new Promise((resolve,reject)=>{w.onerror=e=>{e.preventDefault();reject(Error(e.message||'base worker failed'));};w.onmessage=({data})=>data.error?reject(Error(data.error)):resolve(data);w.postMessage({urls:low.map(l=>l.url),keep,file});});
+   baseSource=data.source||'merge';if(data.fileError)baseFileNote=data.fileError;
    w.terminate();w=null;const tMerged=performance.now();
    v=makeViewer(0,false);v.splatMesh.buildSplatTree=async()=>{};
    {const sort=v.runSplatSort,direction=new THREE.Quaternion();let sorted=false;   /* as the cells: depth order along the view direction does not change when the camera only moves */
@@ -547,7 +565,7 @@ try{
   /* A cell build blocks the main thread briefly. Cells needed soon load at once; the others
      (CELL_URGENT) wait until the camera has been still for CELL_STILL ms, or CELL_WAIT ms have passed, so walking stays smooth. */
   const loadUnit=cellById.get(work.load.id),urgent=cellOrderDistance(loadUnit,p.x,p.y,p.z,cellOcc,1)<=CELL_URGENT||(loadUnit.view&&(loadUnit.zone===soonZone||(loadUnit.zone===activeZone&&prevZone!==null)));   // plain distance: the camera zone's priority must not make all its chunks urgent; so are the views of a pending zone change and, right after one, the camera zone's missing views
-  if(!calmMove&&!urgent&&now-cellMoved<CELL_STILL&&now-cellLastLoad<(baseLayer&&!BASE_CALM?BASE_WAIT:CELL_WAIT))return;
+  if(!calmMove&&!urgent&&now-cellMoved<CELL_STILL&&now-cellLastLoad<(baseLayer&&!BASE_CALM?BASE_WAIT||basePace.wait:CELL_WAIT))return;
   const need=cellById.get(work.load.id).levels[work.load.level].count;
   let leaving=0;for(const id of baseRetiring)leaving+=residentCells.get(id)?.count||0;   /* being released: still loaded until the base has taken over */
   for(const id of held){if(cellTotal()-leaving+need<=budget)break;releaseCell(id);}
@@ -566,11 +584,12 @@ try{
   label.textContent=`${count.toLocaleString()} trained splats · ${residentCells.size} of ${cellIndex.cells.length} cells${cellLoading?' · loading…':''}${baseLayer?' · base':''}${qualityNote}`;
  }
  if(cellIndex)cellInspection=()=>({views:CELL_VIEWS?{active:activeZone,pending:pendingZone,soon:soonZone,next:nextZone,switches:viewSwitches,resident:[...residentCells].filter(([id])=>cellById.get(id).view).map(([id,r])=>id+':'+r.opacity.toFixed(2)).length,visible:[...residentCells].filter(([id,r])=>cellById.get(id).view&&r.opacity>.01).length}:null,mode:'cells',id:currentZoneId,cell:cellNear?.id||null,count:cellIndex.cells.length,loaded:loadedZones,resident:residentCells.size,
-  decoded,decoderFailed,precopied:{...precopied},base:{state:baseState,calm:BASE_CALM,count:baseLayer?.count||0,drawn:baseLayer?.drawn??0,hidden:baseLayer?.applied.size??0,culls:baseLayer?.culls??0,retiring:baseRetiring.size,ms:baseLayer?.ms??null,mergeMs:baseLayer?.mergeMs??null,shown:baseShown,error:baseError},
+  decoded,decoderFailed,precopied:{...precopied},base:{state:baseState,wait:BASE_WAIT||basePace.wait,source:baseSource,fileNote:baseFileNote,calm:BASE_CALM,count:baseLayer?.count||0,drawn:baseLayer?.drawn??0,hidden:baseLayer?.applied.size??0,culls:baseLayer?.culls??0,retiring:baseRetiring.size,ms:baseLayer?.ms??null,mergeMs:baseLayer?.mergeMs??null,shown:baseShown,error:baseError},
   loading:cellLoading?cellLoading.id+':'+cellById.get(cellLoading.id).levels[cellLoading.level].name:null,loadingSplats:cellLoading?cellLoading.viewer.splatMesh?.getSplatCount?.()??0:null,loadingMs:cellLoading?Math.round(performance.now()-cellLoading.started):null,walls:!!cellOcc,order:cellOrder.slice(-3),loadingBusy:cellLoading?{sort:!!cellLoading.viewer.sortRunning,waiting:cellLoading.viewer.runAfterNextSort?.length??null,init:!!cellLoading.viewer.initialized}:null,budget:cellBudget,updateMs:+cellTiming.update.toFixed(2),renderMs:+cellTiming.render.toFixed(2),
   levels:Object.fromEntries([...residentCells].map(([id,r])=>[id,cellById.get(id).levels[r.level].name]))});
  function drawCells(){   /* every resident cell sorts itself; if any needs a new frame, all are drawn far to near */
   {const c=camera.position,q=camera.quaternion,k=`${c.x.toFixed(2)},${c.y.toFixed(2)},${c.z.toFixed(2)},${q.x.toFixed(3)},${q.y.toFixed(3)},${q.z.toFixed(3)}`;if(k!==cellPose){cellPose=k;cellMoved=performance.now();}}
+  if(baseLayer){const n=performance.now();if(basePaceAt)basePace=paceStep(basePace,n-basePaceAt);basePaceAt=n;}
   if(baseLayer)baseCull();   /* first: it may release cells */
   const t0=performance.now(),p=camera.position,key=cellPose+'|'+residentCells.size+'|'+loadedZones;
   if(key!==cellOrderKey){cellOrderKey=key;cellOrder=cellDrawOrder(units.filter(c=>residentCells.has(c.id)),p.x,p.y,p.z,cellOcc);}
