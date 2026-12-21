@@ -220,6 +220,26 @@ function paceStep(pace,dt){
  if(dt>=1.5*frame)return {wait:pace.wait,run:0,frame};
  return pace.run+1>=PACE.run?{wait:Math.max(PACE.min,Math.round(pace.wait*.8)),run:0,frame}:{wait:pace.wait,run:pace.run+1,frame};
 }
+/* STAY (trial, 2026-12-21, ?stay=1 or ?stay=<metres>): the camera is kept near where photos were taken. A Gaussian model is
+   only right seen from about where the camera went; between floors and behind walls it is streaks and haze (measured on the
+   29 Nov walk: every broken view was outside the walked path). The camera may be within `limit` metres sideways (1.2 by default: at 3 it went through walls into rooms that were not walked) of a
+   station AND within STAY_BAND of that station's height (a walking person's reach, not a sphere: height must not use up
+   the sideways room). A step is taken if it ends there or brings the camera nearer (so a camera already outside can
+   return); else it is tried without its height part, then turned sideways by growing angles (shortened accordingly), so the camera slides along the edge. While it
+   moves, its height follows the nearest station's (stayHeight), so a stair is climbed by walking along it. */
+const STAY_DEFAULT=1.2,STAY_BAND=.6,STAY_FLOOR=2.5,STAY_TURNS=[.35,-.35,.7,-.7,1.05,-1.05,1.35,-1.35];/* metres sideways; metres up or down; metres: stations further up or down belong to another floor */
+const stationGap=(cells,x,y,z,limit=STAY_DEFAULT)=>{let best=Infinity;for(const c of cells)for(const p of c.stations){const d=Math.max(Math.hypot(p[0]-x,p[1]-z)/limit,Math.abs(p[2]-y)/STAY_BAND);if(d<best)best=d;}return best;};   /* <= 1: inside */
+function stayStep(cells,from,step,limit){
+ const now=stationGap(cells,from[0],from[1],from[2],limit);
+ const tries=[step,[step[0],0,step[2]]];
+ for(const a of STAY_TURNS){const c=Math.cos(a),s=Math.sin(a);tries.push([c*(c*step[0]-s*step[2]),0,c*(s*step[0]+c*step[2])]);}   /* the part of the step along a direction turned by a: the camera slides along an edge at any angle */
+ tries.push([0,step[1],0]);
+ for(const s of tries){
+  if(!s[0]&&!s[1]&&!s[2])continue;
+  const g=stationGap(cells,from[0]+s[0],from[1]+s[1],from[2]+s[2],limit);if(g<=1||g<now)return s;}
+ return [0,0,0];
+}
+function stayHeight(cells,x,y,z){let best=Infinity,h=null;for(const c of cells)for(const p of c.stations){if(Math.abs(p[2]-y)>STAY_FLOOR)continue;const d=Math.hypot(p[0]-x,p[1]-z);if(d<best){best=d;h=p[2];}}return h;}
 /* END CELL LOGIC */
 /* QUALITY LOGIC (2026-12-18; opt-in, see the runtime below): keep walking smooth on whatever opens the page (any computer, phone or headset browser) by
    measuring frames instead of guessing the device. While the camera moves, the median of the last AQ_WINDOW frame
@@ -481,6 +501,7 @@ try{
     A cell that has a viewer of its own is left out of the base (baseCull: only the other cells' splats are sorted and
     drawn; drawing the base under the detail cost about 10 fps here). A cell being released is drawn until the base shows it again. */
  const framedParam=name=>params.get(name)??(()=>{try{return parent!==window?new URLSearchParams(parent.location.search).get(name):null;}catch{return null;}})();   /* this page's own, else the framing page's */
+ const stayParam=framedParam('stay'),STAY=!cellIndex||stayParam===null||stayParam==='0'?0:Number(stayParam)>1&&Number(stayParam)<=10?Number(stayParam):STAY_DEFAULT;let stayEdge=-1e9;   /* metres from the nearest station the camera may go (0: free, as before) */
  const baseParam=params.get('base')??(()=>{try{return parent!==window?new URLSearchParams(parent.location.search).get('base'):null;}catch{return null;}})();
  const BASE_ON=!!cellIndex&&(baseParam==='1'||baseParam==='calm'),BASE_CALM=baseParam==='calm',/* ?base=calm: with the base in, detail is built only while the camera rests (no build stalls while walking; what is not loaded yet shows as the base) */BASE_CULL=params.get('basecull')!=='0',BASE_SHARE=.5,BASE_WAIT=Number(framedParam('basewait'))>=100?Number(framedParam('basewait')):0;/* ?basewait=ms: a fixed wait between builds while walking with ?base=1; without it the wait follows the frames (paceStep). Cells without the base wait CELL_WAIT *//* at most this share of the budget (phones: the base is thinned to fit) */
  const BASE_FILE=framedParam('basefile');let basePace={wait:PACE.start,run:0,frame:0},basePaceAt=0;let baseSource=null,baseFileNote=null,baseBuilding=false,baseLayer=null,baseState=BASE_ON?'waiting':'off',baseShown=true,baseError=null;
@@ -585,12 +606,12 @@ try{
   const p=camera.position;let best=null,bestD=Infinity;for(const c of cellIndex.cells){const d=cellDistance(c,p.x,p.y,p.z);if(d<bestD){best=c;bestD=d;}}
   if(cellNear&&cellNear!==best){const d=cellDistance(cellNear,p.x,p.y,p.z);if(d<=bestD+.5){best=cellNear;bestD=d;}}   // the label does not flap on a border
   cellNear=best;currentZoneId=best?.zone||null;count=cellTotal()+(baseLayer?.count||0);
-  const key=`${best?.name}|${bestD>ZONE_OUTSIDE}|${residentCells.size}|${count}|${!!cellLoading}`;if(key===cellLabelKey)return;cellLabelKey=key;
-  zoneLabel.textContent=best?`Zone: ${best.name}${bestD>ZONE_OUTSIDE?' · outside the trained area (no photos were taken here)':''}`:'';
+  const edge=STAY>0&&performance.now()-stayEdge<1500;const key=`${best?.name}|${bestD>ZONE_OUTSIDE}|${residentCells.size}|${count}|${!!cellLoading}|${edge}`;if(key===cellLabelKey)return;cellLabelKey=key;
+  zoneLabel.textContent=best?`Zone: ${best.name}${bestD>ZONE_OUTSIDE?' · outside the trained area (no photos were taken here)':edge?' · edge of the photographed area':''}`:'';
   label.textContent=`${count.toLocaleString()} trained splats · ${residentCells.size} of ${cellIndex.cells.length} cells${cellLoading?' · loading…':''}${baseLayer?' · base':''}${qualityNote}`;
  }
  if(cellIndex)cellInspection=()=>({views:CELL_VIEWS?{active:activeZone,pending:pendingZone,soon:soonZone,next:nextZone,switches:viewSwitches,resident:[...residentCells].filter(([id])=>cellById.get(id).view).map(([id,r])=>id+':'+r.opacity.toFixed(2)).length,visible:[...residentCells].filter(([id,r])=>cellById.get(id).view&&r.opacity>.01).length}:null,mode:'cells',id:currentZoneId,cell:cellNear?.id||null,count:cellIndex.cells.length,loaded:loadedZones,resident:residentCells.size,
-  decoded,decoderFailed,precopied:{...precopied},base:{state:baseState,wait:BASE_WAIT||basePace.wait,source:baseSource,fileNote:baseFileNote,calm:BASE_CALM,count:baseLayer?.count||0,drawn:baseLayer?.drawn??0,hidden:baseLayer?.applied.size??0,culls:baseLayer?.culls??0,retiring:baseRetiring.size,ms:baseLayer?.ms??null,mergeMs:baseLayer?.mergeMs??null,shown:baseShown,error:baseError},
+  decoded,decoderFailed,precopied:{...precopied},stay:STAY,base:{state:baseState,wait:BASE_WAIT||basePace.wait,source:baseSource,fileNote:baseFileNote,calm:BASE_CALM,count:baseLayer?.count||0,drawn:baseLayer?.drawn??0,hidden:baseLayer?.applied.size??0,culls:baseLayer?.culls??0,retiring:baseRetiring.size,ms:baseLayer?.ms??null,mergeMs:baseLayer?.mergeMs??null,shown:baseShown,error:baseError},
   loading:cellLoading?cellLoading.id+':'+cellById.get(cellLoading.id).levels[cellLoading.level].name:null,loadingSplats:cellLoading?cellLoading.viewer.splatMesh?.getSplatCount?.()??0:null,loadingMs:cellLoading?Math.round(performance.now()-cellLoading.started):null,walls:!!cellOcc,order:cellOrder.slice(-3),loadingBusy:cellLoading?{sort:!!cellLoading.viewer.sortRunning,waiting:cellLoading.viewer.runAfterNextSort?.length??null,init:!!cellLoading.viewer.initialized}:null,budget:cellBudget,updateMs:+cellTiming.update.toFixed(2),renderMs:+cellTiming.render.toFixed(2),
   levels:Object.fromEntries([...residentCells].map(([id,r])=>[id,cellById.get(id).levels[r.level].name]))});
  function drawCells(){   /* every resident cell sorts itself; if any needs a new frame, all are drawn far to near */
@@ -681,7 +702,10 @@ try{
  };
  window.splatQuality=on=>{if(on!==undefined){AQ.on=!!on;if(!AQ.on)aqApply(1);}return aqReport();};const aqReport=()=>({on:AQ.on,budgetCutsAllowed:cellIndex?AQ.cuts:0,scale:AQ_SCALES[AQ.q.level],applied:AQ.applied,pixelRatio:renderer.getPixelRatio(),fullPixelRatio:AQ.ratio,refreshMs:+AQ.refresh.toFixed(2),slowMs:+aqSlowMs(AQ.refresh).toFixed(2),medianMs:+AQ.q.median.toFixed(2),upWaitMs:AQ.q.upWait,budget:cellIndex?cellBudget:null,budgetStart:cellIndex?cellBudgetStart:null,budgetCuts:AQ.q.budgetCuts,changes:AQ.changes});
  renderer.setAnimationLoop(t=>{const frameMs=t-previous,dt=Math.min(.05,Math.max(0,frameMs/1000));previous=t;if(document.hidden)return;if(AQ.on&&state==='ready')aqFrame(t,frameMs);
-  if(held.size&&(!linked||driver==='scan')&&!pendingClaim){forward.set(-Math.sin(yaw),0,-Math.cos(yaw));right.crossVectors(forward,up);move.set(0,0,0);if(held.has('forward'))move.add(forward);if(held.has('back'))move.sub(forward);if(held.has('right'))move.add(right);if(held.has('left'))move.sub(right);if(held.has('up'))move.y++;if(held.has('down'))move.y--;if(move.lengthSq()){camera.position.addScaledVector(move.normalize(),dt*(held.has('fast')?4:1.4));publish();}}
+  if(held.size&&(!linked||driver==='scan')&&!pendingClaim){forward.set(-Math.sin(yaw),0,-Math.cos(yaw));right.crossVectors(forward,up);move.set(0,0,0);if(held.has('forward'))move.add(forward);if(held.has('back'))move.sub(forward);if(held.has('right'))move.add(right);if(held.has('left'))move.sub(right);if(held.has('up'))move.y++;if(held.has('down'))move.y--;if(move.lengthSq()){move.normalize().multiplyScalar(dt*(held.has('fast')?4:1.4));
+   if(STAY){const c=camera.position,s=stayStep(cellIndex.cells,[c.x,c.y,c.z],[move.x,move.y,move.z],STAY);if(s[0]!==move.x||s[1]!==move.y||s[2]!==move.z){stayEdge=t;move.set(s[0],s[1],s[2]);}
+    if(!held.has('up')&&!held.has('down')&&(move.x||move.z)){const h=stayHeight(cellIndex.cells,c.x+move.x,c.y,c.z+move.z);if(h!==null&&Math.abs(h-c.y)>STAY_BAND/2)move.y=Math.sign(h-c.y)*Math.min(Math.abs(h-c.y),dt*1.5);}}   /* kept near the walked path; the height follows it (stairs) */
+   if(move.lengthSq()){camera.position.add(move);publish();}}}
   if(zoneEntries&&!switching&&t-lastZoneCheck>250){lastZoneCheck=t;const cx=camera.position.x,cy=camera.position.y,cz=camera.position.z,id=selectZone(zoneEntries,cx,cz,currentZoneId,cy,zoneHysteresis),blocked=i=>failedZone&&failedZone.id===i&&t<failedZone.until;
    const shown=zoneEntries.find(zn=>zn.id===currentZoneId),far=!!shown&&zoneCoreDistance(shown,cx,cz,cy)>ZONE_OUTSIDE;if(far!==outside){outside=far;showZone(far?' · outside the trained area (no photos were taken here, or this part is not trained yet)':'');}
    if(id&&id!==currentZoneId&&!blocked(id)){if(preloading!==id)switchZone(id);}   // a zone already on its way in the background is swapped when it arrives

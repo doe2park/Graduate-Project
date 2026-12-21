@@ -101,3 +101,23 @@ test('walking with the base: the wait between builds follows the frames',()=>{
  assert.match(src,/if\(baseLayer&&cellLastLoad-cellMoved>=CELL_STILL\)\{cellLastLoad-=CELL_GAP;lastZoneCheck=-1e9;\}/,'at rest the next build is planned on the next frame');
  assert.match(src,/now-cellLastLoad<\(baseLayer&&!BASE_CALM\?BASE_WAIT\|\|basePace\.wait:CELL_WAIT\)\)return;/);
 });
+test('stay: the camera keeps within reach of the photographed path, slides along its edge and can always come back',()=>{
+ const m=src.match(/\/\* CELL LOGIC[\s\S]*?\*\/([\s\S]*?)\/\* END CELL LOGIC \*\//),c={Math,Number,Array,Set,Map,URL,Object};vm.createContext(c);vm.runInContext(m[1]+';this.f={stayStep,stationGap,stayHeight,STAY_DEFAULT,STAY_BAND};',c);const {stayStep,stationGap,stayHeight,STAY_DEFAULT,STAY_BAND}=c.f;
+ /* a corridor along x at height 1.5, then a stair rising from x=20: stations are [x, z, height], the camera is [x, height, z] */
+ const cells=[{stations:[...Array.from({length:21},(_,i)=>[i,0,1.5]),...Array.from({length:20},(_,i)=>[20+.3*(i+1),0,1.5+.17*(i+1)])]}],L=3;
+ assert.equal(STAY_DEFAULT,1.2);assert.ok(Math.abs(stationGap(cells,5,1.5,1.5,L)-.5)<1e-9,'half the sideways reach');
+ assert.deepEqual([...stayStep(cells,[5,1.5,0],[.1,0,0],L)],[.1,0,0],'along the path: free');
+ {const s=stayStep(cells,[5,1.5,2.95],[.1,0,.1],L);assert.ok(s[0]>.03&&s[2]<=.05&&2.95+s[2]<=3+1e-9,'at the edge the camera slides along it: '+[...s]);}
+ {let p=[2,1.5,2.9];for(let i=0;i<300;i++){const s=stayStep(cells,p,[.03,0,.03],L);p=[p[0]+s[0],p[1]+s[1],p[2]+s[2]];}assert.ok(p[0]>8&&p[2]<=3+1e-9,'walking diagonally into the edge still makes way along the path: '+p);}
+ assert.deepEqual([...stayStep(cells,[5,1.5,3],[0,0,.1],L)],[0,0,0],'at the edge, straight out: stopped');
+ {const g=stayStep(cells,[5,1.5,2.95],[0,0,.1],L);assert.ok(2.95+g[2]<=3+1e-9,'never past the edge');}
+ assert.deepEqual([...stayStep(cells,[5,1.5+STAY_BAND-.01,0],[.1,.1,0],L)].map(v=>+v.toFixed(9)),[.1,0,0],'no flying up between floors, and height does not use up the sideways room');
+ assert.deepEqual([...stayStep(cells,[5,1.5+STAY_BAND-.01,2],[0,0,.5],L)],[0,0,.5],'at the top of the height band the camera still walks sideways');
+ assert.deepEqual([...stayStep(cells,[5,1.5,8],[0,0,-.1],L)],[0,0,-.1],'a camera already outside may come nearer');
+ assert.deepEqual([...stayStep(cells,[5,1.5,8],[0,0,.1],L)],[0,0,0],'but not go further');
+ /* walking up the stair: each step is allowed and the height follows the nearest station */
+ let p=[19,1.5,0];for(let i=0;i<400;i++){const s=stayStep(cells,p,[.02,0,0],L);assert.equal(s[0],.02);const h=stayHeight(cells,p[0]+s[0],p[1],p[2]);let dy=0;if(Math.abs(h-p[1])>STAY_BAND/2)dy=Math.sign(h-p[1])*Math.min(Math.abs(h-p[1]),.025);p=[p[0]+s[0],p[1]+dy,p[2]];}
+ assert.ok(p[0]>26&&Math.abs(p[1]-(1.5+.17*20))<=STAY_BAND,'the camera reached the top of the stair at about its height: '+p);
+ assert.equal(stayHeight(cells,5,9,0),null,'stations of another floor are not followed');
+ assert.match(src,/STAY=!cellIndex\|\|stayParam===null\|\|stayParam==='0'\?0:/,'off unless asked for');
+ assert.match(src,/if\(STAY\)\{const c=camera\.position,s=stayStep\(cellIndex\.cells,\[c\.x,c\.y,c\.z\],\[move\.x,move\.y,move\.z\],STAY\);/);});
