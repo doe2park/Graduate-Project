@@ -3,7 +3,7 @@
 <style>
 :root{--tb-h:32px;--tb-radius:8px;--tb-bg:rgba(10,20,32,.74);--tb-border:rgba(255,255,255,.22);--tb-font:600 12px/1 Arial,Helvetica,sans-serif}
 body.touch{--tb-h:44px}
-*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#101923;color:#edf4fa;font:13px Arial,sans-serif}canvas{display:block;touch-action:none}
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#101923;color:#edf4fa;font:13px Arial,sans-serif}canvas{display:block;touch-action:none;transition:opacity .5s}html.away,html.away body{background:transparent}html.away canvas{opacity:.14}/* ?away=1, away from the photographed path: the framing page shows the BIM under this page; only the picture fades, the labels and buttons stay */
 #tools{position:absolute;top:8px;left:8px;z-index:2;display:flex;flex-wrap:wrap;align-items:center;gap:4px;max-width:calc(100% - 16px)}
 #tools>*{height:var(--tb-h);display:inline-flex;align-items:center;padding:0 10px;border:1px solid var(--tb-border);border-radius:var(--tb-radius);background:var(--tb-bg);font:var(--tb-font);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
 #experiment{color:#ffe29b}body.touch #tools>*{padding:0 8px;font-size:11px}body.touch #loading.quiet{display:none}body[data-state=error] #loading.quiet{display:inline-flex}#loading{color:#cee0eb}button{color:#fff;cursor:pointer;touch-action:none}button:focus-visible{outline:2px solid #ffe29b}#retry{display:none}#zoneLabel{display:none;color:#bfe3ff}body[data-zones=on] #zoneLabel{display:inline-flex}body[data-state=error] #retry{display:inline-flex}body[data-state=error] #movePad{display:none}
@@ -228,7 +228,7 @@ function paceStep(pace,dt){
    return); else it is tried without its height part, then turned sideways by growing angles (shortened accordingly), so the camera slides along the edge. While it
    moves, its height follows the nearest station's (stayHeight), so a stair is climbed by walking along it. */
 const STAY_DEFAULT=1.2,STAY_BAND=.6,STAY_FLOOR=2.5,STAY_TURNS=[.35,-.35,.7,-.7,1.05,-1.05,1.35,-1.35];/* metres sideways; metres up or down; metres: stations further up or down belong to another floor */
-const stationGap=(cells,x,y,z,limit=STAY_DEFAULT)=>{let best=Infinity;for(const c of cells)for(const p of c.stations){const d=Math.max(Math.hypot(p[0]-x,p[1]-z)/limit,Math.abs(p[2]-y)/STAY_BAND);if(d<best)best=d;}return best;};   /* <= 1: inside */
+const stationGap=(cells,x,y,z,limit=STAY_DEFAULT,band=STAY_BAND)=>{let best=Infinity;for(const c of cells)for(const p of c.stations){const d=Math.max(Math.hypot(p[0]-x,p[1]-z)/limit,Math.abs(p[2]-y)/band);if(d<best)best=d;}return best;};   /* <= 1: inside */
 function stayStep(cells,from,step,limit){
  const now=stationGap(cells,from[0],from[1],from[2],limit);
  const tries=[step,[step[0],0,step[2]]];
@@ -239,6 +239,12 @@ function stayStep(cells,from,step,limit){
   const g=stationGap(cells,from[0]+s[0],from[1]+s[1],from[2]+s[2],limit);if(g<=1||g<now)return s;}
  return [0,0,0];
 }
+/* AWAY (trial, 2026-12-21, ?away=1): the camera moves freely; where it is away from the photographed path (more than
+   AWAY_SIDE sideways of every station, or AWAY_BAND above or below) the framing page shows the BIM model instead and the
+   Gaussian only faintly, because from there the Gaussian is streaks and haze. Back within AWAY_BACK of that reach the
+   Gaussian returns (two thresholds: no flicker on the border). gap = stationGap(cells,x,y,z,AWAY_SIDE,AWAY_BAND). */
+const AWAY_SIDE=2.5,AWAY_BAND=1.2,AWAY_BACK=.8;
+const awayNext=(was,gap)=>was?gap>AWAY_BACK:gap>1;
 function stayHeight(cells,x,y,z){let best=Infinity,h=null;for(const c of cells)for(const p of c.stations){if(Math.abs(p[2]-y)>STAY_FLOOR)continue;const d=Math.hypot(p[0]-x,p[1]-z);if(d<best){best=d;h=p[2];}}return h;}
 /* END CELL LOGIC */
 /* QUALITY LOGIC (2026-12-18; opt-in, see the runtime below): keep walking smooth on whatever opens the page (any computer, phone or headset browser) by
@@ -502,6 +508,7 @@ try{
     drawn; drawing the base under the detail cost about 10 fps here). A cell being released is drawn until the base shows it again. */
  const framedParam=name=>params.get(name)??(()=>{try{return parent!==window?new URLSearchParams(parent.location.search).get(name):null;}catch{return null;}})();   /* this page's own, else the framing page's */
  const stayParam=framedParam('stay'),STAY=!cellIndex||stayParam===null||stayParam==='0'?0:Number(stayParam)>1&&Number(stayParam)<=10?Number(stayParam):STAY_DEFAULT;let stayEdge=-1e9;   /* metres from the nearest station the camera may go (0: free, as before) */
+ const AWAY=!!cellIndex&&framedParam('away')==='1';let awayOn=false;
  const baseParam=params.get('base')??(()=>{try{return parent!==window?new URLSearchParams(parent.location.search).get('base'):null;}catch{return null;}})();
  const BASE_ON=!!cellIndex&&(baseParam==='1'||baseParam==='calm'),BASE_CALM=baseParam==='calm',/* ?base=calm: with the base in, detail is built only while the camera rests (no build stalls while walking; what is not loaded yet shows as the base) */BASE_CULL=params.get('basecull')!=='0',BASE_SHARE=.5,BASE_WAIT=Number(framedParam('basewait'))>=100?Number(framedParam('basewait')):0;/* ?basewait=ms: a fixed wait between builds while walking with ?base=1; without it the wait follows the frames (paceStep). Cells without the base wait CELL_WAIT *//* at most this share of the budget (phones: the base is thinned to fit) */
  const BASE_FILE=framedParam('basefile');let basePace={wait:PACE.start,run:0,frame:0},basePaceAt=0;let baseSource=null,baseFileNote=null,baseBuilding=false,baseLayer=null,baseState=BASE_ON?'waiting':'off',baseShown=true,baseError=null;
@@ -606,12 +613,13 @@ try{
   const p=camera.position;let best=null,bestD=Infinity;for(const c of cellIndex.cells){const d=cellDistance(c,p.x,p.y,p.z);if(d<bestD){best=c;bestD=d;}}
   if(cellNear&&cellNear!==best){const d=cellDistance(cellNear,p.x,p.y,p.z);if(d<=bestD+.5){best=cellNear;bestD=d;}}   // the label does not flap on a border
   cellNear=best;currentZoneId=best?.zone||null;count=cellTotal()+(baseLayer?.count||0);
-  const edge=STAY>0&&performance.now()-stayEdge<1500;const key=`${best?.name}|${bestD>ZONE_OUTSIDE}|${residentCells.size}|${count}|${!!cellLoading}|${edge}`;if(key===cellLabelKey)return;cellLabelKey=key;
-  zoneLabel.textContent=best?`Zone: ${best.name}${bestD>ZONE_OUTSIDE?' · outside the trained area (no photos were taken here)':edge?' · edge of the photographed area':''}`:'';
+  if(AWAY){const on=awayNext(awayOn,stationGap(cellIndex.cells,p.x,p.y,p.z,AWAY_SIDE,AWAY_BAND));if(on!==awayOn){awayOn=on;cellLabelKey='';document.documentElement.classList.toggle('away',on&&parent!==window);send({type:'grimes-scan-away',on});}}
+  const edge=STAY>0&&performance.now()-stayEdge<1500;const key=`${best?.name}|${bestD>ZONE_OUTSIDE}|${residentCells.size}|${count}|${!!cellLoading}|${edge}|${awayOn}`;if(key===cellLabelKey)return;cellLabelKey=key;
+  zoneLabel.textContent=best?`Zone: ${best.name}${awayOn?' · away from the photographed path: BIM shown':bestD>ZONE_OUTSIDE?' · outside the trained area (no photos were taken here)':edge?' · edge of the photographed area':''}`:'';
   label.textContent=`${count.toLocaleString()} trained splats · ${residentCells.size} of ${cellIndex.cells.length} cells${cellLoading?' · loading…':''}${baseLayer?' · base':''}${qualityNote}`;
  }
  if(cellIndex)cellInspection=()=>({views:CELL_VIEWS?{active:activeZone,pending:pendingZone,soon:soonZone,next:nextZone,switches:viewSwitches,resident:[...residentCells].filter(([id])=>cellById.get(id).view).map(([id,r])=>id+':'+r.opacity.toFixed(2)).length,visible:[...residentCells].filter(([id,r])=>cellById.get(id).view&&r.opacity>.01).length}:null,mode:'cells',id:currentZoneId,cell:cellNear?.id||null,count:cellIndex.cells.length,loaded:loadedZones,resident:residentCells.size,
-  decoded,decoderFailed,precopied:{...precopied},stay:STAY,base:{state:baseState,wait:BASE_WAIT||basePace.wait,source:baseSource,fileNote:baseFileNote,calm:BASE_CALM,count:baseLayer?.count||0,drawn:baseLayer?.drawn??0,hidden:baseLayer?.applied.size??0,culls:baseLayer?.culls??0,retiring:baseRetiring.size,ms:baseLayer?.ms??null,mergeMs:baseLayer?.mergeMs??null,shown:baseShown,error:baseError},
+  decoded,decoderFailed,precopied:{...precopied},stay:STAY,away:AWAY?awayOn:null,base:{state:baseState,wait:BASE_WAIT||basePace.wait,source:baseSource,fileNote:baseFileNote,calm:BASE_CALM,count:baseLayer?.count||0,drawn:baseLayer?.drawn??0,hidden:baseLayer?.applied.size??0,culls:baseLayer?.culls??0,retiring:baseRetiring.size,ms:baseLayer?.ms??null,mergeMs:baseLayer?.mergeMs??null,shown:baseShown,error:baseError},
   loading:cellLoading?cellLoading.id+':'+cellById.get(cellLoading.id).levels[cellLoading.level].name:null,loadingSplats:cellLoading?cellLoading.viewer.splatMesh?.getSplatCount?.()??0:null,loadingMs:cellLoading?Math.round(performance.now()-cellLoading.started):null,walls:!!cellOcc,order:cellOrder.slice(-3),loadingBusy:cellLoading?{sort:!!cellLoading.viewer.sortRunning,waiting:cellLoading.viewer.runAfterNextSort?.length??null,init:!!cellLoading.viewer.initialized}:null,budget:cellBudget,updateMs:+cellTiming.update.toFixed(2),renderMs:+cellTiming.render.toFixed(2),
   levels:Object.fromEntries([...residentCells].map(([id,r])=>[id,cellById.get(id).levels[r.level].name]))});
  function drawCells(){   /* every resident cell sorts itself; if any needs a new frame, all are drawn far to near */

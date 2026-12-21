@@ -269,7 +269,9 @@ body.controls-collapsed #scanQuickActions,body.controls-collapsed #interiorTools
 :root{--tb-h:32px;--tb-radius:8px;--tb-bg:rgba(10,20,32,.74);--tb-border:rgba(255,255,255,.22);--tb-font:600 12px/1 Arial,Helvetica,sans-serif}
 body.touch{--tb-h:44px}
 body.overlay-mode,html.overlay-mode,html.overlay-mode body,body.overlay-mode #main,body.overlay-mode #viewerPane{background:transparent!important}
-body.overlay-mode>*:not(#main):not(script):not(style){display:none!important}body.overlay-mode #viewerPane>*:not(canvas){display:none!important}
+body.overlay-mode>*:not(#main):not(script):not(style){display:none!important}
+/* drawn under the scan pane (scan-compare ?away=1, camera away from the photographed path): the whole model, without this page's own controls */
+body.under-scan>*:not(#main):not(script):not(style){display:none!important}body.under-scan #viewerPane>*:not(canvas){display:none!important}body.overlay-mode #viewerPane>*:not(canvas){display:none!important}
 body[data-pane="bim"] #scanQuickActions,body[data-pane="bim"] #sceneControlsToggle:not(.tb-btn){display:none!important}
 #paneBar{position:absolute;top:8px;left:8px;z-index:70;display:none;gap:4px;align-items:center;max-width:calc(100% - 16px)}body[data-pane="bim"] #paneBar{display:flex}
 #paneBar .tb-btn,#paneBar #sceneControlsToggle{position:static;display:inline-flex!important;align-items:center;justify-content:center;gap:5px;height:var(--tb-h);min-height:var(--tb-h);min-width:var(--tb-h);padding:0 10px;border:1px solid var(--tb-border);border-radius:var(--tb-radius);background:var(--tb-bg);color:#fff;font:var(--tb-font);white-space:nowrap;cursor:pointer;-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
@@ -2990,6 +2992,7 @@ function applyLinkedPose(p){
 window.addEventListener('message',e=>{
  if(e.origin!==location.origin||e.source!==window.parent)return;const d=e.data;
  if(d?.type==='grimes-overlay'){setOverlay(d.enabled);return;}
+ if(d?.type==='grimes-under'){document.body.classList.toggle('under-scan',d.on===true&&splitPane==='bim');return;}
  if(d?.type==='grimes-overlay-range'&&splitPane==='bim'){ovSetRange(d.range);return;}
  if(d?.type==='grimes-overlay-lens'&&splitPane==='bim'){ovLensCss={on:!!d.on&&[d.x,d.y,d.r].every(Number.isFinite),x:+d.x||0,y:+d.y||0,r:+d.r||0};return;}
  /* scan-compare multi-floor preview: the element floor filter follows the photo station's floor */

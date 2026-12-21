@@ -121,3 +121,22 @@ test('stay: the camera keeps within reach of the photographed path, slides along
  assert.equal(stayHeight(cells,5,9,0),null,'stations of another floor are not followed');
  assert.match(src,/STAY=!cellIndex\|\|stayParam===null\|\|stayParam==='0'\?0:/,'off unless asked for');
  assert.match(src,/if\(STAY\)\{const c=camera\.position,s=stayStep\(cellIndex\.cells,\[c\.x,c\.y,c\.z\],\[move\.x,move\.y,move\.z\],STAY\);/);});
+
+test('away: off the photographed path the BIM model is shown, with two thresholds so the border does not flicker',()=>{
+ const m=src.match(/\/\* CELL LOGIC[\s\S]*?\*\/([\s\S]*?)\/\* END CELL LOGIC \*\//),c={Math,Number,Array,Set,Map,URL,Object};vm.createContext(c);vm.runInContext(m[1]+';this.f={awayNext,stationGap,AWAY_SIDE,AWAY_BAND,AWAY_BACK}',c);
+ const {awayNext,stationGap,AWAY_SIDE,AWAY_BAND,AWAY_BACK}=c.f,cells=[{stations:Array.from({length:21},(_,i)=>[i*.5,0,1.5])}],gap=(x,y,z)=>stationGap(cells,x,y,z,AWAY_SIDE,AWAY_BAND);
+ assert.ok(AWAY_BACK<1,'coming back needs to be nearer than going away');
+ assert.equal(awayNext(false,gap(5,1.5,0)),false,'on the path: Gaussian');
+ assert.equal(awayNext(false,gap(5,1.5,AWAY_SIDE-.1)),false,'a few steps to the side: still Gaussian');
+ assert.equal(awayNext(false,gap(5,1.5,AWAY_SIDE+.1)),true,'further to the side: BIM');
+ assert.equal(awayNext(false,gap(5,1.5+AWAY_BAND+.1,0)),true,'between floors: BIM');
+ assert.equal(awayNext(true,gap(5,1.5,AWAY_SIDE-.1)),true,'just inside the border it stays BIM');
+ assert.equal(awayNext(true,gap(5,1.5,AWAY_SIDE*AWAY_BACK-.1)),false,'well inside: Gaussian again');
+ const page=fs.readFileSync(path.join(__dirname,'../scan-compare.html'),'utf8'),bim=fs.readFileSync(path.join(__dirname,'../scan-bim.html'),'utf8');
+ assert.match(src,/const AWAY=!!cellIndex&&framedParam\('away'\)==='1'/,'off unless asked for');
+ assert.match(src,/send\(\{type:'grimes-scan-away',on\}\)/);
+ assert.match(src,/html\.away canvas\{opacity:/,'only the picture fades; labels and buttons stay');
+ assert.match(page,/d\?\.type==='grimes-scan-away'&&pane==='scan'&&typeof d\.on==='boolean'/,'only the scan pane may switch it');
+ assert.match(page,/on=!!on&&mode\.value==='splat'/,'only for the Gaussian scan');
+ assert.match(page,/enabled:view==='overlay'&&!awayOn/,'while away the BIM pane shows the whole model, not only the services');
+ assert.match(bim,/d\?\.type==='grimes-under'/);});
