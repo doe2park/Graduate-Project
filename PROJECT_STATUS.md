@@ -1,6 +1,6 @@
 # Campus Digital Twin V2 진행 현황
 
-2026-12-18 KST · [V2 브랜치](https://github.com/doe2park/Graduate-Project/tree/codex/campus-twin-v2) · [인수인계](AGENT_HANDOFF.md)
+2026-12-24 KST · [V2 브랜치](https://github.com/doe2park/Graduate-Project/tree/codex/campus-twin-v2) · [인수인계](AGENT_HANDOFF.md)
 
 ## 현재 상태
 
@@ -23,6 +23,25 @@
 4. Grimes 스캔을 Spark 단일 렌더러로 옮기는 안을 V2의 별도 페이지에서 전체 105셀과 Overlay로 검증한다. 실제 휴대폰과 Quest에서 자동 품질 조절이 작동하는지 측정한다.
 
 ## 작업 기록
+
+### 2026-12-24 · 클라우드 Claude · LF 체크아웃에서 전체 Node 테스트 분류
+
+- 결론: `45b115c`에서 V2 회귀는 없다. LF에서 남는 실패는 모두 패키지나 자료가 없어서 생기고, 같은 테스트가 `origin/main`(`c245029`)에서도 똑같이 실패한다. 코드와 테스트는 고치지 않았다.
+- 환경: Linux, Node.js 22.24.0, 텍스트 파일 468개 모두 LF. 네 파일 검사는 84개 통과, 실패 0. 전체는 `tests/*.test.mjs`와 `tests/*.test.cjs`다.
+
+| 조건 | V2 통과 / 실패 / 건너뜀 | main 통과 / 실패 / 건너뜀 |
+| --- | --- | --- |
+| 새 복제 그대로 | 554 / 7 / 20 | 519 / 7 / 20 |
+| three 설치 | 598 / 1 / 18 | 563 / 1 / 18 |
+| three 설치 + 옛 `scan-assets/` 일부 복원 | 617 / 0 / 0 | 582 / 0 / 0 |
+| CRLF 체크아웃(재현), three 없음 | 533 / 28 / 20 | 실행 안 함 |
+
+- 패키지 없음(7개 파일, main도 실패): `as-built-render`, `element-quality`, `render-tier`, `render-tier-colour`, `render-tier-drift`, `sensor-demo-bim`, `xr-spatial-tier`. 모두 `Cannot find package 'three'`로 파일 전체가 멈춘다. three를 설치하면 모두 통과한다.
+- 자료 없음(1개, main도 실패): `scan-xr-core`의 `photo sphere orientation matches scan-photo stationOrientation`. three가 있을 때만 드러난다. 2026-12-10에 저장소에서 뺀 `scan-assets/`의 manifest를 읽는데, 같은 파일의 다른 테스트와 달리 건너뛰기 조건이 없다. git 이력(`e5e98af^`)의 JSON과 Gaussian 파일을 임시 폴더에 복원하면 통과한다. main에도 있는 문제라 고치지 않았다.
+- 줄바꿈만의 문제(21~22개, LF에서는 통과): 같은 커밋을 CRLF로 체크아웃하면 LF에서 통과하던 21개가 추가로 실패한다(three를 설치하면 `mr-align`의 해시 비교가 더해져 22개). 줄 단위 정규식과 파일 해시를 쓰는 테스트다. PC 실패의 원인이 줄바꿈이라는 추정과 맞는다. 다만 12월 18일의 27개와 19일의 10개는 테스트 이름이 기록되지 않아 하나씩 대조하지 못했다. 19일의 전체 503개라는 개수도 이 환경에서 재현되지 않았다(그날 커밋 `3dbe57d`는 여기서 572개, `.cjs`만 544개).
+- V2 회귀: 0개.
+- 확인하지 않은 범위: 브라우저 스모크 테스트(`*-smoke.cjs` 등), Python 테스트, 프레임 속도, 실제 휴대폰·Mac·Quest. 이 클라우드에는 GPU가 없다.
+- 다음 단계: 소유자가 위 "다음 작업"에서 고른다. 별도 제안: 비어 있는 `.gitattributes`에 LF 규칙을 넣으면 PC의 줄바꿈 실패가 사라진다. PC에 커밋하지 않은 파일이 있으므로 소유자 확인 뒤에 한다.
 
 ### 2026-12-18 · PC Claude (Codex와 협의) · Grimes Overlay 보행 부하
 

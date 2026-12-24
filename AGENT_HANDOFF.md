@@ -28,6 +28,15 @@ git show FETCH_HEAD:AGENT_HANDOFF.md
 node --test tests/campus-v2.test.mjs tests/campus-map-honesty.test.cjs tests/campus-dash-link.test.cjs tests/energy-dashboard.test.cjs
 ```
 
+전체 Node 테스트는 three가 있어야 모두 실행된다. 없으면 7개 파일이 `Cannot find package 'three'`로 실패한다. 설치 폴더 `tools/node_modules/`는 Git에서 제외되어 있다. 아래는 bash 기준이다.
+
+```sh
+npm ci --ignore-scripts --prefix tools
+THREE_MODULE="$PWD/tools/node_modules/three/build/three.module.js" node --test tests/*.test.mjs tests/*.test.cjs
+```
+
+새 복제에서 정상 결과는 실패 1개, 건너뜀 18개다. 저장소에서 뺀 `scan-assets/`가 필요한 테스트이며 main도 같다. 그 밖의 실패는 `git ls-files --eol`로 CRLF 여부부터 확인한다. 실패가 있으면 개수와 함께 테스트 이름을 기록한다. 분류는 [진행 현황](PROJECT_STATUS.md)의 2026-12-24 기록에 있다.
+
 화면을 확인할 때는 V2 폴더를 웹 루트로 사용한다. `/campus-twin/`을 열고 전력 패널의 이력 슬라이더, 재생 배지, 최신값 복귀를 점검한다. 기존 공개 URL은 배포된 버전이므로 V2 검증에 사용할 경우 소스가 같은지 먼저 확인한다.
 
 ## 작업 완료
