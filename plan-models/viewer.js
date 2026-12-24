@@ -4966,7 +4966,7 @@ $('phExit').addEventListener('click', exitPlan);
 // slab) the bands add up to the whole shell, so the swap does not show. Bands are not pickable: clicks go through them to the rooms.
 // While the stack is open: sun shadows off (they would lag behind the moving levels), section cut off, surroundings stay on.
 // Plan and walk work on the closed building: the stack closes instantly and opens again when they end.
-const BROWSE = { openMs: 2100, closeMs: 1500, focusMs: 1150, resumeMs: 900, elevOverview: 0.7, elevFocus: 0.64, fitFocus: 1.0, dimMix: 0.5,
+const BROWSE = { openMs: 2100, closeMs: 1500, focusMs: 1150, resumeMs: 900, elevOverview: 0.7, elevFocus: 0.64, fitFocus: 1.0, outlineStep: 2, blockedMax: 0.05, turnOver: 0.25, dimMix: 0.5,
   driftRate: 0.045, driftMs: 22000, damping: 0.075, diveElev: 0.95, diveMs: 950, edgeOpacity: isPhone ? 0.05 : 0.07,
   cutMin: 2.1, cutK: 0.55, dimColor: new THREE.Color(0xb9b6b0), tourMoveMs: 1500, tourDwellMs: 2600, tourOrbit: 0.075, ghost: 0, slabT: 0.2, slabVis: 0.12,
   cap: new THREE.Color(0x77777a), bandCap: new THREE.Color(0x86868a), slab: new THREE.Color(0x8f8b85), bandDim: new THREE.Color(0xa09d98), bandDimMix: 0.5 };
@@ -5008,6 +5008,10 @@ function browseInit() {
     const xz = [];
     for (const r of lv.recs) { bb.setFromObject(r.mesh); if (!bb.isEmpty()) xz.push([bb.min.x, bb.min.z], [bb.max.x, bb.min.z], [bb.min.x, bb.max.z], [bb.max.x, bb.max.z]); }
     lv.hull = hull2(xz);
+    lv.outline = lv.hull.flatMap((a, i) => {  // the hull at even spacing: its corners alone say little about a long side (browseBlocked)
+      const b = lv.hull[(i + 1) % lv.hull.length], n = Math.max(1, Math.round(Math.hypot(b[0] - a[0], b[1] - a[1]) / BROWSE.outlineStep));
+      return Array.from({ length: n }, (_, k) => [a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n]);
+    });
   });
   const hs = floors.map(f => L.get(f).h).sort((a, b) => a - b);
   browse.storeyH = hs[Math.floor(hs.length / 2)] || 4;
@@ -5318,16 +5322,16 @@ function browseBlocked(focus, lay) {  // share of the level's outline points hid
     }
   }
   const lv = browse.levels.get(focus);
-  if (!boxes.length || !lv.hull || !lv.hull.length) return 0;
+  if (!boxes.length || !lv.outline || !lv.outline.length) return 0;
   const p = browsePose(focus, lay), y = lv.e + lay.off.get(focus) + 0.5;
   let n = 0;
-  for (const [x, z] of lv.hull) {
+  for (const [x, z] of lv.outline) {
     _bq.set(x, y, z);
     const d = _bq.distanceTo(p.eye);
     _br.origin.copy(p.eye); _br.direction.copy(_bq).sub(p.eye).normalize();
     if (boxes.some(b => !b.containsPoint(_bq) && _br.intersectBox(b, _bh) && _bh.distanceTo(p.eye) < d - 1)) n++;
   }
-  return n / lv.hull.length;
+  return n / lv.outline.length;
 }
 function browseFocusLayout(focus) {
   browse.elev = null; browse.yaw = 0;
@@ -5338,11 +5342,14 @@ function browseFocusLayout(focus) {
   const highView = floorElev.get(focus) <= 1 || !nbShells.done || lidar.status === 'loading';
   const elevations = !isolateFloors && highView
     ? [1.08, 1.23, 1.35] : [BROWSE.elevFocus, 0.76, 0.9, 1.08, 1.23];
-  search: for (const yaw of [0, 0.7, -0.7, 1.4, -1.4, Math.PI]) for (const e of elevations) {
-    browse.elev = e; browse.yaw = yaw;
-    const lay = browseLayout(focus), b = browseBlocked(focus, lay);
-    if (!best || b < best.b - 0.05) best = { e, yaw, lay, b };
-    if (b <= 0.12) break search;
+  search: for (const yaw of [0, 0.7, -0.7, 1.4, -1.4, Math.PI]) {
+    for (const e of elevations) {
+      browse.elev = e; browse.yaw = yaw;
+      const lay = browseLayout(focus), b = browseBlocked(focus, lay), clear = b <= BROWSE.blockedMax;
+      if (!best || clear || b < best.b - 0.05) best = { e, yaw, lay, b };
+      if (clear) break search;
+    }
+    if (best.b <= BROWSE.turnOver) break;  // rising is enough: turn only when a good part stays hidden (the boxes overstate it)
   }
   browse.elev = best.e; browse.yaw = best.yaw;
   return best.lay;
@@ -5386,12 +5393,20 @@ function browsePose(focus, lay) {
   const hud = $('browseHud'), ph = pane.clientHeight, pw = pane.clientWidth;
   let barPx = 0, atTop = false;
   if (hud && !hud.hidden && ph > 0) { const r = hud.getBoundingClientRect(), pr = pane.getBoundingClientRect(); atTop = r.top - pr.top < ph / 2; barPx = Math.min(r.height + 12, ph * 0.35); }
+  // a level in focus also stays clear of the level list at the side (the whole stack may run behind it: it is seen from further away)
+  const rail = $('browseRail');
+  let railPx = 0, railLeft = false;
+  if (focus != null && rail && !rail.hidden && pw > 0) {
+    const r = rail.getBoundingClientRect(), pr = pane.getBoundingClientRect();
+    railLeft = r.left - pr.left < pw / 2;
+    railPx = Math.min((railLeft ? r.right - pr.left : pr.right - r.left) + 6, pw * 0.25);
+  }
   const fh = ph > 0 ? (ph - barPx) / ph : 1, fovFit = 2 * Math.atan(Math.tan(fov * Math.PI / 360) * fh) * 180 / Math.PI;
-  const eye = fitEye(dir, fovFit, pw > 0 && ph > barPx ? pw / (ph - barPx) : camera.aspect, focus == null ? 0.95 : BROWSE.fitFocus, pts, c);
-  if (barPx) {
-    const dist = eye.distanceTo(c), wy = (atTop ? -1 : 1) * barPx / ph * dist * Math.tan(fov * Math.PI / 360);
+  const eye = fitEye(dir, fovFit, pw > 0 && ph > barPx ? (pw - railPx) / (ph - barPx) : camera.aspect, focus == null ? 0.95 : BROWSE.fitFocus, pts, c);
+  if (barPx || railPx) {
+    const k = eye.distanceTo(c) * Math.tan(fov * Math.PI / 360) / Math.max(1, ph), wy = (atTop ? -1 : 1) * barPx * k, wx = (railLeft ? -1 : 1) * railPx * k;
     const fwd = c.clone().sub(eye).normalize(), right = fwd.clone().cross(new THREE.Vector3(0, 1, 0)).normalize(), up = right.clone().cross(fwd);
-    eye.addScaledVector(up, -wy); c.addScaledVector(up, -wy);
+    eye.addScaledVector(up, -wy).addScaledVector(right, wx); c.addScaledVector(up, -wy).addScaledVector(right, wx);
   }
   return { eye, target: c, fov };
 }

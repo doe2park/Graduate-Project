@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {campusNow, energyCard, readingBlockHtml,scopeLabel} from '../plan-models/campus-energy.js';
 import {frames} from '../plan-models/time-lens.js';
 const now=Date.parse('2026-12-16T14:34:00Z');
@@ -24,4 +25,20 @@ test('Shared scopes are labeled once, channel-only entries never become a sum',(
  assert.match(html('hesse'),/Shared meter.*O’Brien/);assert.equal(scopeLabel('pimentel'),'');
  assert.match(html('soda'),/2 separate electric channels/);assert.doesNotMatch(html('soda'),/Open the dashboard|97 kW/);
  assert.equal(campusNow({buildings:b},now).totalKw,75);
+});
+
+test('a level in focus: the view rises before it turns, and turns only when much stays hidden', () => {
+  const viewer = readFileSync(new URL('../plan-models/viewer.js', import.meta.url), 'utf8');
+  const fn = viewer.match(/function browseFocusLayout\(focus\) \{[\s\S]*?\n\}\n/)[0];
+  const limits = Object.fromEntries(['blockedMax', 'turnOver'].map(k => [k, Number(viewer.match(new RegExp(`${k}: ([\\d.]+)`))[1])]));
+  const pick = hidden => {
+    const browse = {};
+    const run = new Function('browse', 'BROWSE', 'floorElev', 'nbShells', 'lidar', 'isolateFloors', 'browseLayout', 'browseBlocked', `${fn}; return browseFocusLayout('L2');`);
+    run(browse, { elevFocus: 0.64, ...limits }, new Map([['L2', 4]]), { done: true }, { status: 'loaded' }, false, () => ({}), () => hidden(browse.elev, browse.yaw));
+    return [browse.elev, browse.yaw];
+  };
+  assert.deepEqual(pick(() => 0), [0.64, 0]);                                            // nothing in the way: the low view
+  assert.deepEqual(pick(e => ({ 0.64: 0.15, 0.76: 0.1, 0.9: 0.07 })[e] ?? 0.04), [1.08, 0]);  // O'Brien L2: the first clear height, not an earlier near miss
+  assert.deepEqual(pick((e, yaw) => yaw ? 0 : 0.13), [0.64, 0]);                         // Hesse L2: a small remainder does not turn the building
+  assert.deepEqual(pick((e, yaw) => yaw === 0.7 ? 0 : 0.6), [0.64, 0.7]);                // really hidden from this side: turn
 });
