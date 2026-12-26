@@ -6,6 +6,48 @@
 > rationale), `README.md` (public overview). The owner's research notes live in
 > an Obsidian vault outside this repo.
 
+## How to take on work here (2026-12-26)
+
+Owner request: apply the working habits Boris Cherny (Claude Code's creator)
+posted on 2026-12-23 to every session on this repo, cloud sessions included.
+Cloud sessions do not read the owner's personal rule files, so the rules are
+repeated here. The owner's direct instructions and the rest of this file win
+over this section.
+
+- **Goal in, steps yours.** Given a goal and a done condition, choose the steps
+  yourself. Come back to the owner only when really blocked or when a decision
+  is the owner's (see "Owner preferences" and the open decisions in
+  `PROJECT_STATUS.md`).
+- **Decide how you will check before you start.** The checks are in
+  `AGENT_HANDOFF.md` ("검증") and in the `verify` skill
+  (`.claude/skills/verify/SKILL.md`). A passing test run is not the same as a
+  working page: open the page for anything visible.
+- **Look for the same fault elsewhere.** Asked to fix one case, search for the
+  others and fix or report them.
+- **Split big work.** Hand independent parts to sub-agents in parallel, check
+  what they return yourself, and keep one writer per checkout.
+- **Missing context comes from the repo first.** The principles of this project
+  are already written down: "Hard-won invariants" below (what must not break),
+  `TWIN_GENERALIZATION_DESIGN.md` (design), `PROJECT_CONTEXT.md` (history),
+  "Secrets" below and `docs/DATA_SHARING.md` (what may be published). Read the
+  one that applies before guessing.
+- **Speed and size.** When page load, frame time, download size or CI time can
+  be improved, say so with a measurement. If asked to improve it: measure,
+  change, measure again on the same machine.
+- **Explain what you built.** After a complex change, consider whether a
+  diagram or a short page would help the owner follow it, and offer it.
+- **Do not shrink the task because it looks hard.** Try the whole thing; write
+  down exactly what stopped you for the part you could not do.
+- **Repeating chores** (flaky tests, stale documents, dead code): propose a
+  scheduled cloud task. Register one only after the owner agrees.
+- **Review before handing over.** Read your own diff once as a reviewer (in
+  Claude Code: `/code-review low`; `node v2.mjs review staged` where that
+  runner exists).
+- **What a cloud session cannot see.** Only pushed commits. Not the uncommitted
+  files on the owner's PC or Mac, `capture-local/`, `scan-assets/`,
+  `work/`, or anything that needs a GPU, a headset or a signed-in browser.
+  Say so instead of judging those parts.
+
 ## What this project is
 
 M.S. thesis project (Yoonsung Chung, UC Berkeley CEE, advisor Prof. Kenichi
