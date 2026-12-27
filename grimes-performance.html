@@ -402,7 +402,7 @@ async function boot(){
     if (mv.peak_measured_kw) {
       el('tPk').innerHTML = `${Math.round(mv.peak_measured_kw)} <small>kW</small>`;
       el('tPkS').textContent = `highest measured, ${mv.peak_measured_date}` +
-        (mv.peak_design_kw ? ` · design model ${Math.round(mv.peak_design_kw)} kW (${mv.peak_design_when ? 'coincident, ' + mv.peak_design_when : 'coincident'})` : '');
+        (mv.peak_design_kw ? ` · design model ${Math.round(mv.peak_design_kw)} kW (${mv.peak_design_when ? 'coincident, ' + mv.peak_design_when : 'sum of end-use peaks at different times, too high to compare'})` : '');
     }
     if (mv.weekday_avg_kwh && mv.weekend_avg_kwh) {
       const occ = Math.round((1 - mv.weekend_avg_kwh / mv.weekday_avg_kwh) * 100);
