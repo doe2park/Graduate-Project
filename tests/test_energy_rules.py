@@ -32,6 +32,17 @@ class Slots(unittest.TestCase):
                                            ("2026-12-01 01:15:00", True), ("2026-12-01 01:30:00", float("nan"))])[0], [])
 
 
+    def test_a_sum_never_mixes_two_readings_of_a_slot(self):
+        # Grimes 2026-10-16: meter 3 at 18:15:00 and 18:24:21, the others only at 18:24:22
+        def rows(*x):
+            return [(r.parse_pt(t), t, v) for t, v in x]
+        d = "2026-10-16 18:"
+        got = r.sum_slots({"3": rows((d + "15:00", 61.9), (d + "24:21", 39.1)), "76": rows((d + "24:22", 44.0)),
+                           "77": rows((d + "24:22", 26.0), (d + "30:01", 28.0))}, ["3", "76", "77"])
+        self.assertEqual([(ts[11:], kw, m) for _, ts, kw, m in got],
+                         [("18:24:22", 109.1, ["3", "76", "77"]), ("18:30:01", 28.0, ["77"])])
+
+
 class Registry(unittest.TestCase):
     def test_current_periods_match_the_live_mapping(self):
         live = {b["id"]: b for b in literal_buildings(ROOT / "bmo_fetch_campus.py")}

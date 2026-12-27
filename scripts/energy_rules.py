@@ -24,6 +24,7 @@ TS_FMT = "%Y-%m-%d %H:%M:%S"
 SLOT = timedelta(minutes=15)
 EARLY = timedelta(seconds=90)      # a row up to 90 s before the mark belongs to the coming slot
 PAIR_S = 60
+SPREAD_S = 120                     # a logger reads its meters within seconds; rows further apart are two readings
 REGISTRY = Path(__file__).resolve().parents[1] / "data" / "meter_registry.json"
 
 
@@ -76,6 +77,33 @@ def collapse_slots(rows):
         _, ts, kw = max(best, key=lambda r: r[2])
         out.append((slot, ts, kw))
     return out, counts
+
+
+def sum_slots(per_meter, expected):
+    """{meter: [(dt, ts, kw)]} -> [(slot, ts, kw_sum, meters)] ascending, one per 15-minute slot.
+
+    Only rows of one reading (within SPREAD_S) are added up: the reading with the most meters, then
+    the one nearest the quarter-hour mark. `meters` says which are in the sum; it is the building's
+    demand only when that equals `expected`, and that decision is the caller's."""
+    slots = {}
+    for m in expected:
+        for dt, ts, kw in per_meter.get(m) or []:
+            slots.setdefault(slot_of(dt), []).append((dt, ts, kw, m))
+    out = []
+    for slot in sorted(slots):
+        readings = []
+        for r in sorted(slots[slot]):
+            if readings and (r[0] - readings[-1][0][0]).total_seconds() <= SPREAD_S:
+                readings[-1].append(r)
+            else:
+                readings.append([r])
+        best = max(readings, key=lambda g: (len({r[3] for r in g}), -abs((g[0][0] - slot).total_seconds())))
+        got = {}
+        for r in sorted(best, key=lambda r: abs(r[0] - slot)):
+            got.setdefault(r[3], r)
+        out.append((slot, max(r[0:2] for r in got.values())[1], round(sum(round(r[2], 1) for r in got.values()), 1),
+                    [m for m in expected if m in got]))
+    return out
 
 
 # ── meter registry ──────────────────────────────────────────────────────────

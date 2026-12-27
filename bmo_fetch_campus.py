@@ -238,25 +238,6 @@ def fetch_latest_kw(session, mac, db, meter_id):
     return (rows[-1][1], rows[-1][0]) if rows else (None, None)
 
 
-def slot_sums(per_meter, expected):
-    """{meter: [(dt, ts, kw)]} -> [(slot, ts, kw_sum, meters)] ascending, one per 15-minute slot.
-
-    Per meter the row nearest the quarter-hour mark counts; only meters with a row in the slot
-    are summed, and `meters` says which. A sum is the building's demand only when `meters`
-    equals the expected set -- the caller decides, nothing is mixed across slots."""
-    slots = {}
-    for m, rows in per_meter.items():
-        if m not in expected:
-            continue
-        for dt, ts, kw in rows:
-            slot = rules.slot_of(dt)
-            old = slots.setdefault(slot, {}).get(m)
-            if old is None or abs(dt - slot) < abs(old[0] - slot):
-                slots[slot][m] = (dt, ts, kw)
-    return [(slot, max(got.values())[1], round(sum(v[2] for v in got.values()), 1), [m for m in expected if m in got])
-            for slot, got in sorted(slots.items())]
-
-
 def latest_sum(sums):
     """The slot to publish: most meters reporting among the last 45 minutes of data, then newest."""
     if not sums:
@@ -666,7 +647,7 @@ def run():
             per_meter[m] = [r for r in got if r[0] <= now_pt + rules.FUTURE and not is_ambiguous_pt(r[0])]
             dropped += len(got) - len(per_meter[m])
         # a slot whose mark lies before the window may lack its on-mark row
-        sums = [s for s in slot_sums(per_meter, expected[bid]) if s[0] >= rules.slot_of(start)]
+        sums = [s for s in rules.sum_slots(per_meter, expected[bid]) if s[0] >= rules.slot_of(start)]
         complete = [s for s in sums if s[3] == expected[bid]]
         storable = [(ts, kw) for slot, ts, kw, _ in complete if gap_from is None or slot < rules.slot_of(gap_from)]
         last = latest_sum(sums)
