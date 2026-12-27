@@ -25,8 +25,9 @@ test('the "i" button opens the pop-up', () => {
 });
 
 // The calm left panel in Look inside folds sections shut and puts notes behind an "i", but provenance stays on the page.
-test('layer rows keep their "inferred from photos" tag, and no Look inside rule hides it', () => {
-  assert.match(js, /if \(INFERRED\.has\(c\)\) label\.append\(h\('span', \{ class: 'tag', text: 'inferred from photos'/);
+// (Which rows carry the tag, and its words: tests/viewer-ui.test.mjs.)
+test('layer rows keep their "inferred" tag, and no Look inside rule hides it', () => {
+  assert.match(js, /if \(isInferred\(c\)\) label\.append\(h\('span', \{ class: 'tag'/);
   const calm = html.split('\n').filter(l => /body\.inside-rail|body\.inside-panel/.test(l)).join('\n');
   assert.ok(calm.length, 'Look inside panel rules missing');
   assert.doesNotMatch(calm, /\.tag\b/, 'a Look inside rule touches the tag');
