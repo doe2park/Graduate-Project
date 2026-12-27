@@ -1,0 +1,47 @@
+# Turns red (and GitHub mails the owner) when the published energy feed is stale, a meter is
+# lost, a reading is flat, or the collector and data/meter_registry.json disagree. Known,
+# accepted problems are in data/energy_known_issues.json. Reads only; commits nothing.
+
+name: BMO Data Health
+
+on:
+  schedule:
+    - cron: '41 */6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  health:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: bmo-health
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@v4   # main: the check, the collector's list, the registry
+        with:
+          persist-credentials: false
+
+      - uses: actions/checkout@v4   # data branch: only the files the check reads
+        with:
+          ref: data
+          path: _data
+          persist-credentials: false
+          sparse-checkout: |
+            /data/campus_energy.json
+            /data/campus_energy_history.json
+            /data/building_data.json
+          sparse-checkout-cone-mode: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        # Same pin as bmo-campus-energy.yml: the check imports the collector for its building list.
+        run: pip install requests==2.34.2
+
+      - name: Check the published feed
+        run: python scripts/check_energy_health.py --data _data/data
