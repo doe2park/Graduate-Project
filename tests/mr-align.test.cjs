@@ -172,7 +172,7 @@ test('landmark file: schema, BIM-derived labels, plan points per area, includes 
 });
 
 test('landmark file is reproducible from the GLBs (read-only Draco decode)', {skip: !fs.existsSync(path.join(ROOT, 'tools/node_modules/three/examples/jsm/libs/draco/gltf/draco_decoder.js')) && 'needs tools/node_modules/three'}, async () => {
-  const {build} = await import(path.join(ROOT, 'scripts/derive_mr_landmarks.mjs'));
+  const {build} = await import(require('node:url').pathToFileURL(path.join(ROOT, 'scripts/derive_mr_landmarks.mjs')).href);
   const fresh = await build();
   assert.deepEqual(fresh, LANDMARKS, 'buildings/grimes/mr-landmarks.json matches scripts/derive_mr_landmarks.mjs --write');
 });
@@ -191,7 +191,7 @@ test('shader mirror: lens floor outside the cone and the overlay-visibility dist
 test('scan-xr.html MR wiring: immersive-ar with local-floor + optional features, transparent services-only scene, honest labels, storage via MRAlign only', () => {
   const html = read('scan-xr.html');
   for (const s of ['twin/overlay-visibility.js', 'twin/mr-align.js']) assert.match(html, new RegExp(`<script src="${s.replace(/\./g, '\\.')}(\\?v=\\d+)?"></script>`));
-  assert.ok(html.includes("MR_SESSION_INIT={requiredFeatures:['local-floor'],optionalFeatures:['hit-test','anchors','plane-detection','mesh-detection','dom-overlay']}") && html.includes("navigator.xr.requestSession('immersive-ar',{...MR_SESSION_INIT,"), 'anchors requested as an optional feature; only local-floor required');
+  assert.ok(html.includes("MR_SESSION_INIT={requiredFeatures:['local-floor'],optionalFeatures:['hit-test','anchors','plane-detection','mesh-detection','dom-overlay']}") && html.includes("openXrSession('immersive-ar',{...MR_SESSION_INIT,"), 'anchors requested as an optional feature; only local-floor required');
   assert.ok(html.includes("isSessionSupported('immersive-ar')") && html.includes("const MODE_AR=q.get('mode')==='ar'"));
   assert.ok(html.includes("const MR_DEFAULT_LAYERS=['fire','duct','plumbing']"));
   assert.ok(html.includes("renderer.xr.setReferenceSpaceType('local-floor')") && html.includes('setFoveation(P.foveation)') && html.includes('updateTargetFrameRate(72)'));

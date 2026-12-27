@@ -66,7 +66,7 @@ every page is a self-contained HTML file.
 
 | Page | Role |
 |---|---|
-| `campus-twin/` → `plan-models/index.html?view=campus` | Hub (since 2026-12-10). 3D campus model; energy layer (`?layer=energy`, `?bldg=<id>`) reads the same data-branch files as the old map, buildings from `plan-models/campus-energy-buildings.json`. Viewer source is private (`work/new-building-kit/viewer/`), copied flat into `plan-models/` |
+| `campus-twin/` → `plan-models/index.html?view=campus` | Hub (since 2026-12-10). 3D campus model; energy layer (`?layer=energy`, `?bldg=<id>`) reads the same data-branch files as the old map, buildings from `plan-models/campus-energy-buildings.json`. On V2 `plan-models/` itself is the source of the viewer (`viewer.js`, `index.html` and the modules beside them) and is edited directly. It began as a copy of a private kit (`work/new-building-kit/viewer/`); **never copy the kit over it**, that would undo the V2 changes. Port single changes by hand if the kit has something new |
 | `legacy/grimes-campus-map-arcgis.html` | Retired ArcGIS map (Engineer panels, water/steam, LCA, chatbot), kept working; `grimes-campus-map-arcgis.html` is now a redirect to `campus-twin/?layer=energy` |
 | `grimes-bim-viewer.html` | Grimes element-tier BIM viewer (Three.js + draco GLB, no external BIM service) |
 | `campus-energy-dashboard.html` | Campus charts (Chart.js) |
@@ -128,7 +128,11 @@ element measurement. No documentary feedEvidence is currently attached.
 3. **The `data` branch is machine-written** by Actions — never commit to it
    by hand; pages fetch it via `raw.githubusercontent.com/.../data/data/*.json`.
 4. Keep pages self-contained single HTML files; CDN deps pinned
-   (three@0.169.0, ArcGIS 4.29, Chart.js 4.4).
+   (three@0.169.0, ArcGIS 4.29, Chart.js 4.4). Exceptions are small same-origin
+   files for logic that several pages must share and tests can run: `twin/*.js`
+   (for example `twin/element-cards.js`, `twin/meter-series.js` for summing
+   meters by quarter-hour, `twin/context-loss.js` for a lost WebGL context) and
+   the modules beside `plan-models/viewer.js` (`feed-refresh.js`, `viewer-ui.js`).
 5. Labels stay honest (survival counts, MODELLED badges, caveats like
    "Apr–Aug only, heating source unverified").
 

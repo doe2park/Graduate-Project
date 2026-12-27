@@ -61,7 +61,12 @@ button,input,select{font-family:inherit}
 .row input[type=checkbox]{accent-color:var(--cyan)}
 .row select{flex:1;min-width:0;font:12px var(--font);color:#e0e7f1;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);border-radius:4px;padding:2px 4px}
 .row select option{color:#111}
-.row.floor .elev{font:500 10.5px var(--mono);color:#6b7fa0;min-width:56px;text-align:right}
+/* a level row fits the 288 px panel (252 px inside, with a scroll bar): elevation and element count share one column */
+.row.floor{gap:4px}
+.row.floor .lv{flex:1;min-width:0;overflow:hidden;text-align:right;line-height:1.15}
+.row.floor .lv span{display:block;white-space:nowrap}
+.row.floor .mini{flex:none;padding:3px 7px}
+.row.floor .elev{font:500 10.5px var(--mono);color:#6b7fa0}
 .row.floor .lbl{font:600 12px var(--mono);color:#e0e7f1;min-width:28px}
 .row.floor.solo{background:rgba(253,181,21,.1)}
 .row.floor.solo .lbl{color:var(--gold)}
@@ -100,6 +105,8 @@ input[type=range]{width:100%;accent-color:var(--cyan)}
 #loading .bar i{display:block;height:100%;width:0;background:var(--cyan)}
 #loading .sub{font:500 10.5px/1.4 var(--mono);color:#64748b}
 #loading.err .msg{color:var(--red)}
+#loading.err .spinner,#loading.err .bar{display:none}
+#loading button{pointer-events:auto;margin-top:10px;padding:9px 16px;border:1px solid rgba(253,181,21,.7);background:#17263a;color:var(--gold);border-radius:6px;cursor:pointer;font:600 13px/1 var(--font)}
 #attrib{position:absolute;right:8px;bottom:6px;z-index:20;max-width:min(70%,640px);text-align:right;font:9px/1.4 var(--font);color:rgba(255,255,255,.88);background:rgba(8,12,24,.55);border-radius:4px;padding:2px 6px;pointer-events:none;text-shadow:0 0 3px rgba(0,0,0,.6)}
 #hint{position:absolute;left:14px;bottom:12px;z-index:20;font:10px/1.5 var(--mono);color:#6b7fa0;background:rgba(8,12,24,.8);border:1px solid var(--border);border-radius:5px;padding:5px 9px;pointer-events:none}
 
@@ -251,7 +258,8 @@ body.fly:not(.fly-slow) #loading{visibility:hidden}
 .campus-row:hover{background:rgba(255,255,255,.035)}
 .campus-row.sel{border-color:rgba(253,181,21,.45);background:rgba(253,181,21,.07)}
 .campus-row .cr-top{display:flex;align-items:center;gap:6px}
-.campus-row .cr-name{flex:1;font:600 12.5px/1.2 var(--font);color:#fff}
+.campus-row .cr-name{flex:1;font:600 12.5px/1.2 var(--font);color:#fff;background:none;border:0;padding:0;text-align:left;cursor:pointer}
+.campus-row button:focus-visible,#right button:focus-visible,#right a:focus-visible,#right summary:focus-visible{outline:2px solid #66dfef;outline-offset:2px}
 .campus-row .cr-line{font:500 10.5px/1.4 var(--mono);color:#94a3b8;margin-top:3px}
 .campus-row .cr-note{font:10px/1.4 var(--mono);color:#64748b}
 body.campus .bonly{display:none !important}
@@ -558,6 +566,46 @@ body.walking #energyChip,body.browsing #energyChip,body.entering #energyChip,bod
   } catch (e) { window.__nbkHandoff = null; }
 })();
 </script>
-<script type="module" src="viewer.js"></script>
+<script>
+// Failure screen. viewer.js can only report its own errors, so this classic script covers what happens before it runs: three.js comes from
+// cdn.jsdelivr.net, and when that (or viewer.js) cannot be fetched the module never starts and "Loading..." would stay for good.
+(function () {
+  var box = document.getElementById('loading'), started = false, WAIT_MS = 20000, STUCK_MS = 8000;
+  function open() { return box.style.display !== 'none' && !box.classList.contains('err'); }  // still loading, nothing reported yet
+  function say(msg, sub) {
+    box.querySelector('.msg').textContent = msg;
+    if (sub != null) box.querySelector('.sub').textContent = sub;
+    box.setAttribute('role', 'alert');
+    if (box.querySelector('button')) return;
+    var b = document.createElement('button');
+    b.type = 'button'; b.textContent = 'Reload the page';
+    b.addEventListener('click', function () { location.reload(); });
+    box.append(b);
+  }
+  function fail(msg, sub) {
+    clearTimeout(slow);
+    var shot = document.getElementById('handoffShot');  // a picture carried over from the last page would look like a working view
+    if (shot) shot.remove();
+    document.documentElement.style.visibility = '';
+    document.body.classList.remove('handoff', 'fly', 'fly-slow');
+    box.classList.remove('compact'); box.classList.add('err');
+    say(msg, sub);
+  }
+  function noLibrary() {
+    if (started || !open()) return;
+    fail('The 3D viewer could not be loaded.', 'It needs three.js from cdn.jsdelivr.net. Check the connection or a content blocker, then reload.');
+    document.getElementById('statusChip').textContent = 'load failed';
+  }
+  var slow = setTimeout(function () {
+    if (!started && open()) say('Still waiting for the 3D library...', 'cdn.jsdelivr.net has not answered yet. You can keep waiting or reload.');
+  }, WAIT_MS);
+  function broke(what) { if (started && open()) fail('The 3D view could not start.', String(what || '').slice(0, 160)); }
+  addEventListener('error', function (e) { if (e.message) broke(e.message); });
+  // a rejected promise may belong to an optional part: only a page that is still loading some seconds later has failed
+  addEventListener('unhandledrejection', function (e) { var m = e.reason && e.reason.message || e.reason; setTimeout(function () { broke(m); }, STUCK_MS); });
+  window.__viewerStart = { started: function () { started = true; clearTimeout(slow); }, fail: fail, noLibrary: noLibrary };
+})();
+</script>
+<script type="module" src="viewer.js" onerror="__viewerStart.noLibrary()"></script>
 </body>
 </html>

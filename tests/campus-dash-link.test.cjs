@@ -22,10 +22,10 @@ function viewer() {
     camToGeo: () => [37.87, -122.25, 140, 37.871, -122.251, 100, 45], fmtCam: g => g.join(','), history: {state: null, replaceState() {}}, location: {href: 'https://x.test/'},
     siteBar: bar, regById: new Map([['davis', {name: 'Davis Hall'}], ['grimes', {name: 'Grimes Engineering Center'}]]),
     lidar: {names: {}, shown: [{id: 'w777', name: 'McCone Hall'}]}, nameOf: id => ({w777: {name: 'McCone Hall'}})[id] || null,
-    fetchJson: async () => ({buildings: LIST}), energyLoad() {}, energyCardRefresh() {}, bsel: {id: null}, clearBuilding() {}, requestRender() {}, window: {}};
+    fetchJsonOrNull: async () => ({buildings: LIST}), feedPoller: () => ({run() {}, ensure() {}, arm() {}}), energyRead() {}, energyCardRefresh() {}, bsel: {id: null}, clearBuilding() {}, requestRender() {}, window: {}};
   vm.createContext(ctx);
   vm.runInContext('let noteBuilding = null; const en = { list: null, byId: new Map(), byReg: new Map(), byOsm: new Map(), feed: null, status: "off" };\n'
-    + slice(js, 'const regUrl = ', 'async function energyLoad() {') + '\nthis.api = { cur, setCur, energyListLoad, noteReg, noteOsm, dashLink, noteBuilding: () => noteBuilding };', ctx);
+    + slice(js, 'const regUrl = ', 'const hasHistory = ') + '\nthis.api = { cur, setCur, energyListLoad, noteReg, noteOsm, dashLink, noteBuilding: () => noteBuilding };', ctx);
   return {ctx, bar, el, api: ctx.api};
 }
 const b = href => href && new URL(href).searchParams.get('b');

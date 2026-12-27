@@ -26,7 +26,7 @@ function sandbox(extra = {}) {
 }
 const nowIso = (offsetMin = 0) => new Date(Date.now() + offsetMin * 60000).toISOString();
 // Shared pure helpers (twin/element-cards.js) are evaluated first, as the page loads them before its module script.
-const SHARED_CARDS = fs.readFileSync(path.join(__dirname, '../twin/element-cards.js'), 'utf8');
+const SHARED_CARDS = ['element-cards', 'meter-series'].map(f => fs.readFileSync(path.join(__dirname, `../twin/${f}.js`), 'utf8')).join('\n');
 const HELPERS = () => SHARED_CARDS + '\n' + block('/* ELEMENT DATA HELPERS */', '/* END ELEMENT DATA HELPERS */');
 const CORE = ['SYSTEMS', 'NAME_TO_SYS', 'NORM'];
 
