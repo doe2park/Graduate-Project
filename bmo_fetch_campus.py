@@ -1,20 +1,25 @@
 """
 BMO Campus-Wide Energy Fetcher v2
 ===================================
-- Correct meter/MAC per building (fixes offline buildings)
-- Stores 24hr history for trend analysis
-- Anomaly detection (flags >150% of rolling average)
-- CO2 + cost estimation
-- Prediction (weighted rolling average)
+- One logger (MAC) and a list of meters per building; data/meter_registry.json says which of them exist
+- Stores complete sums only: a slot where an expected meter is missing is published as partial, never as
+  the building's demand, and stays out of campus totals
+- Catches up to 7 days after an outage, in requests of at most 24 h
+- Refuses or converts an export whose clock is wrong (BMO answered in UTC on 2026-11-04 to 11-08)
+- Flags a reading far from the same clock time on earlier days
+- CO2 + cost estimation, prediction (weighted rolling average)
 
 Output: data/campus_energy.json + data/campus_energy_history.json (24 h)
-        + data/history/<Pacific date>.json (every observation, by Pacific date)
+        + data/history/<Pacific date>.json (every complete slot, by Pacific date; partial sums under "partial")
 """
 
 import os, csv, io, json, re, sys, statistics, requests
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
+
+sys.path.insert(0, str(Path(__file__).resolve().parent / "scripts"))
+import energy_rules as rules  # noqa: E402  (shared with the baseline, repair and health scripts)
 
 try:
     from dotenv import load_dotenv
@@ -90,8 +95,11 @@ HISTORY_FILE = OUTPUT_DIR / "campus_energy_history.json"
 # few hours, so a fixed row count says nothing about elapsed time.
 HISTORY_HOURS = 24         # rows kept, by BMO timestamp
 FIRST_RUN_WINDOW_H = 2     # request window when a building has no stored rows
-MAX_WINDOW_H = 24          # upper bound for catch-up requests after an outage
-SLOT_MIN = 5               # meters' rows are aligned to this grid before summing
+MAX_WINDOW_H = 7 * 24      # how far back a gap is filled after an outage
+REQUEST_H = 24             # longest range asked for in one request
+RECENT = timedelta(minutes=45)      # a meter this far behind the newest one is not reporting (LIVE limit)
+FLAT_ZERO = timedelta(hours=6)      # an unbroken 0 kW this long is a suspect meter, not an empty building
+REFERENCE_DAYS = 14        # stored days searched for the same clock time (anomaly check)
 
 PT = ZoneInfo("America/Los_Angeles")
 TS_FMT = "%Y-%m-%d %H:%M:%S"
@@ -116,16 +124,8 @@ def pacific_now():
     return now_utc().astimezone(PT).replace(tzinfo=None)
 
 
-def parse_pt(s):
-    try:
-        return datetime.strptime(str(s).strip()[:19], TS_FMT)
-    except (ValueError, TypeError):
-        return None
-
-
-def is_ambiguous_pt(naive):
-    """True for fall-back repeated hour or spring-forward gap: wall time maps to no single instant."""
-    return naive.replace(tzinfo=PT, fold=0).utcoffset() != naive.replace(tzinfo=PT, fold=1).utcoffset()
+parse_pt = rules.parse_pt
+is_ambiguous_pt = rules.is_ambiguous_pt
 
 
 def bmo_param_time(dt):
@@ -170,12 +170,11 @@ def _kw_from_row(row):
     return None
 
 
-def fetch_kw_rows(session, mac, db, meter_id, start, end):
-    """All interval rows in [start, end] (naive Pacific) -> [(ts, kw)] ascending.
+def request_kw_rows(session, mac, db, meter_id, start, end):
+    """One export request -> [(dt, ts, kw)] ascending, or None when the request failed.
 
-    Rows with an unparsable or DST-ambiguous timestamp are unknown and dropped.
-    Any failure yields [] (the caller treats that as "no data", never zero).
-    """
+    An empty list means BMO answered and has no rows. Rows with an unparsable or DST-ambiguous
+    timestamp are unknown and dropped."""
     url = f"{BMO_BASE}/members/mbdev_export.php/{mac}_{meter_id}.csv"
     params = {
         "DB": db, "AS": mac, "MB": meter_id, "DOWNLOAD": "YES",
@@ -186,20 +185,50 @@ def fetch_kw_rows(session, mac, db, meter_id, start, end):
     try:
         r = session.get(url, params=params, timeout=20)
         if r.status_code != 200 or "<html" in r.text[:200].lower():
-            return []
+            return None
         out = []
         for row in csv.DictReader(io.StringIO(r.text), delimiter="\t"):
-            ts = row.get(TS_COL, "")
+            ts = row.get(TS_COL) or ""
             dt = parse_pt(ts)
             if dt is None or is_ambiguous_pt(dt):
                 continue
             kw = _kw_from_row(row)
             if kw is not None:
                 out.append((dt, ts.strip(), kw))
-        out.sort(key=lambda x: x[0])
-        return [(ts, kw) for _, ts, kw in out]
-    except Exception:
-        return []
+        return sorted(out, key=lambda x: x[0])
+    except (requests.RequestException, csv.Error):
+        return None
+
+
+def fetch_kw_rows(session, mac, db, meter_id, start, end):
+    """[(ts, kw)] in [start, end]; [] for "no data" and for a failed request, never zero."""
+    return [(ts, kw) for _, ts, kw in request_kw_rows(session, mac, db, meter_id, start, end) or []]
+
+
+def fetch_building_rows(session, b, expected, start, now_pt):
+    """-> ({meter: [(dt, ts, kw)]}, gap_from).
+
+    The newest REQUEST_H come first. Older ranges are asked for only when every expected meter
+    is answering again, so a retired meter does not cost a week of requests on every run. If an
+    older request fails, gap_from is its start: slots from there on must not be stored yet,
+    because the next run continues from the last stored slot and would never see the gap."""
+    newest_from = max(start, now_pt - timedelta(hours=REQUEST_H))
+    got = {m: request_kw_rows(session, b["mac"], b["db"], m, newest_from, now_pt) for m in b["meters"]}
+    rows = {m: list(r or []) for m, r in got.items()}
+    if start >= newest_from:
+        return rows, None
+    if not all(rows.get(m) for m in expected):
+        return rows, newest_from
+    a = start
+    while a < newest_from:
+        z = min(a + timedelta(hours=REQUEST_H), newest_from)
+        for m in expected:
+            older = request_kw_rows(session, b["mac"], b["db"], m, a, z)
+            if older is None:
+                return rows, a
+            rows[m] += older
+        a = z
+    return rows, None
 
 
 def fetch_latest_kw(session, mac, db, meter_id):
@@ -209,79 +238,93 @@ def fetch_latest_kw(session, mac, db, meter_id):
     return (rows[-1][1], rows[-1][0]) if rows else (None, None)
 
 
-def _slot(dt):
-    base = dt.replace(minute=0, second=0, microsecond=0)
-    return base + timedelta(minutes=int(round((dt.minute + dt.second / 60) / SLOT_MIN)) * SLOT_MIN)
+def slot_sums(per_meter, expected):
+    """{meter: [(dt, ts, kw)]} -> [(slot, ts, kw_sum, meters)] ascending, one per 15-minute slot.
 
-
-def combine_meters(per_meter):
-    """{meter: [(ts, kw)]} -> ([(ts, kw_sum)] ascending, meters_used).
-
-    A building's load is the SUM of its meters. Only slots where every
-    responding meter has a row are emitted, so a lagging meter never produces
-    a stored partial sum. If no slot is complete (meters on unaligned grids),
-    fall back to the sum of each meter's latest row -- the legacy single
-    reading -- rather than reporting the building offline.
-    """
-    live = {mid: rows for mid, rows in per_meter.items() if rows}
-    if not live:
-        return [], []
+    Per meter the row nearest the quarter-hour mark counts; only meters with a row in the slot
+    are summed, and `meters` says which. A sum is the building's demand only when `meters`
+    equals the expected set -- the caller decides, nothing is mixed across slots."""
     slots = {}
-    for mid, rows in live.items():
-        for ts, kw in rows:
-            slots.setdefault(_slot(parse_pt(ts)), {})[mid] = (ts, kw)   # last row in slot wins
-    out = []
-    for key in sorted(slots):
-        got = slots[key]
-        if len(got) == len(live):
-            ts = max((v[0] for v in got.values()), key=parse_pt)
-            out.append((ts, round(sum(v[1] for v in got.values()), 1)))
-    if not out:
-        last = [rows[-1] for rows in live.values()]
-        out = [(max((t for t, _ in last), key=parse_pt), round(sum(k for _, k in last), 1))]
-    return out, sorted(live)
+    for m, rows in per_meter.items():
+        if m not in expected:
+            continue
+        for dt, ts, kw in rows:
+            slot = rules.slot_of(dt)
+            old = slots.setdefault(slot, {}).get(m)
+            if old is None or abs(dt - slot) < abs(old[0] - slot):
+                slots[slot][m] = (dt, ts, kw)
+    return [(slot, max(got.values())[1], round(sum(v[2] for v in got.values()), 1), [m for m in expected if m in got])
+            for slot, got in sorted(slots.items())]
 
 
-PARTIAL_GRACE_RUNS = 4   # runs a silent meter is waited for before the remaining meters are accepted as the building
+def latest_sum(sums):
+    """The slot to publish: most meters reporting among the last 45 minutes of data, then newest."""
+    if not sums:
+        return None
+    newest = sums[-1][0]
+    return max((s for s in sums if newest - s[0] <= RECENT), key=lambda s: (len(s[3]), s[0]))
 
 
-def partial_state(prev_entry, meters_used_ids):
-    """Is this run's sum missing a meter that the last complete run had? -> (partial, expected, streak).
+def flat_zero(sums, prev_entry, now_pt):
+    """{"type", "since"} when the reading has been exactly 0 kW for FLAT_ZERO or longer, plus the start of
+    the zero run (carried in the output, because a run only sees a few hours) -> (suspect, zero_since)."""
+    if not sums or sums[-1][2] != 0:
+        return None, None
+    since = sums[-1][1]
+    for _, ts, kw, _ in reversed(sums):
+        if kw != 0:
+            break
+        since = ts
+    else:
+        old = (prev_entry or {}).get("zero_since")
+        if parse_pt(old) and parse_pt(old) < parse_pt(since):
+            since = old
+    if now_pt - parse_pt(since) >= FLAT_ZERO:
+        return {"type": "flat_zero", "since": since}, since
+    return None, since
 
-    A transient single-meter failure (one timeout) must not be stored as the building total: it would enter the
-    history as a fraction of the real load, raise a false 'low' anomaly and bias the baselines. The expected set is
-    the meters of the last complete run (carried in the output file). After PARTIAL_GRACE_RUNS consecutive partial
-    runs the silent meter is treated as gone and the responding meters become the new complete set, so a retired
-    meter cannot stop a building's history for good."""
-    prev = prev_entry if isinstance(prev_entry, dict) else {}
-    expected = set(prev.get("meters_last_complete") or [m for m in str(prev.get("meter") or "").split("+") if m])
-    used = set(meters_used_ids or [])
-    if not used or not (expected - used):
-        return False, sorted(used), 0
-    streak = int(prev.get("partial_runs") or 0) + 1
-    if streak > PARTIAL_GRACE_RUNS:
-        return False, sorted(used), 0
-    return True, sorted(expected), streak
+
+def window_start(last_stored, now_pt):
+    """Request start: the last stored row, at least 2 h back (late uploads), at most MAX_WINDOW_H."""
+    recent = now_pt - timedelta(hours=FIRST_RUN_WINDOW_H)
+    if last_stored is None:
+        return recent
+    return max(min(last_stored, recent), now_pt - timedelta(hours=MAX_WINDOW_H))
 
 
-def window_start(history_rows, now_pt):
-    """Request start: last stored BMO timestamp, bounded to MAX_WINDOW_H; 2 h when nothing stored."""
-    stamps = [parse_pt(e.get("ts")) for e in history_rows or []]
-    stamps = [t for t in stamps if t]
-    if not stamps:
-        return now_pt - timedelta(hours=FIRST_RUN_WINDOW_H)
-    return max(max(stamps), now_pt - timedelta(hours=MAX_WINDOW_H))
+def merge_slots(existing, new_rows):
+    """[(ts, kw)] + complete new [(ts, kw)] -> {ts: kw}. A new row replaces every stored row of its slot."""
+    new = {rules.slot_of(parse_pt(ts)): (ts, kw) for ts, kw in new_rows}
+    out = {ts: kw for ts, kw in existing if parse_pt(ts) and rules.slot_of(parse_pt(ts)) not in new}
+    out.update(new.values())
+    return out
 
 
 def merge_history(existing, new_rows, now_pt, run_t):
-    """De-duplicate by timestamp, keep a HISTORY_HOURS window by BMO timestamp."""
-    by_ts = {e["ts"]: e for e in existing or [] if e.get("ts")}
-    for ts, kw in new_rows:
-        old = by_ts.get(ts)
-        by_ts[ts] = {"kw": kw, "ts": ts, "t": old["t"] if old and old.get("t") else run_t}
-    cutoff = now_pt - timedelta(hours=HISTORY_HOURS)
-    keep = [(parse_pt(ts), e) for ts, e in by_ts.items()]
-    return [e for t, e in sorted(((t, e) for t, e in keep if t and t >= cutoff), key=lambda x: x[0])]
+    """One row per new slot, no future stamps, a HISTORY_HOURS window by BMO timestamp."""
+    old = {e["ts"]: e for e in existing or [] if e.get("ts")}
+    merged = merge_slots([(ts, e.get("kw")) for ts, e in old.items()], new_rows)
+    cutoff, limit = now_pt - timedelta(hours=HISTORY_HOURS), now_pt + rules.FUTURE
+    return [{"kw": merged[ts], "ts": ts, "t": (old.get(ts) or {}).get("t") or run_t}
+            for ts in sorted(merged, key=parse_pt) if cutoff <= parse_pt(ts) <= limit]
+
+
+def load_days(day_dir, now_pt, days=REFERENCE_DAYS):
+    """The last stored day files -> ({bid: [[ts, kw]]}, index.json). Future stamps are ignored."""
+    out, limit = {}, now_pt + rules.FUTURE
+    for i in range(days, -1, -1):
+        day = (now_pt - timedelta(days=i)).strftime("%Y-%m-%d")
+        for bid, rows in (_read_json(Path(day_dir) / f"{day}.json").get("buildings") or {}).items():
+            out.setdefault(bid, []).extend(r for r in rows if parse_pt(r[0]) and parse_pt(r[0]) <= limit)
+    return out, _read_json(Path(day_dir) / "index.json")
+
+
+def _read_json(path):
+    try:
+        d = json.loads(Path(path).read_text(encoding="utf-8"))
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
 
 
 def write_json_atomic(path, obj, **dump_kw):
@@ -294,44 +337,67 @@ def write_json_atomic(path, obj, **dump_kw):
     os.replace(tmp, path)
 
 
-def save_pacific_days(history, out_dir, now_str, now_pt):
-    """Merge retained rows into data/history/<Pacific date>.json and refresh its index.
+def save_pacific_days(history, new_rows, partial_rows, out_dir, now_str, now_pt):
+    """Merge rows into data/history/<Pacific date>.json and refresh its index.
 
-    The 24 h campus_energy_history.json stays small because the campus map loads it;
-    these per-date files keep every observation for multi-day dashboard periods.
-    Dates are BMO's naive Pacific wall dates (America/Los_Angeles), never UTC run
-    dates. Existing rows are kept; a re-run only adds timestamps it has not seen.
-    Only configured buildings' rows inside the HISTORY_HOURS window are filed, so
-    stale rows of a building removed from BUILDINGS never create old date files.
-    """
+    The 24 h campus_energy_history.json stays small because the campus map loads it; these
+    per-date files keep every slot for multi-day periods. Dates are BMO's naive Pacific wall
+    dates (America/Los_Angeles), never UTC run dates.
+      new_rows      complete sums of this run, any age inside the catch-up window: one row per slot,
+                    replacing whatever the file holds for that slot
+      history       the 24 h file: only fills slots the day file does not have
+      partial_rows  {bid: [(ts, kw, "76+77")]}: sums that lack a meter, kept under "partial" until the
+                    complete sum of that slot arrives; never under "buildings"
+    Rows of buildings removed from BUILDINGS and future stamps are not filed."""
     active = {b["id"] for b in BUILDINGS}
-    cutoff = now_pt - timedelta(hours=HISTORY_HOURS)
+    cutoff, limit = now_pt - timedelta(hours=HISTORY_HOURS), now_pt + rules.FUTURE
     by_date = {}
+
+    def file_rows(kind, bid, rows):
+        for r in rows:
+            t = parse_pt(r[0])
+            if bid in active and t and t <= limit and rules.is_kw(r[1]):
+                by_date.setdefault(r[0][:10], {}).setdefault(bid, {}).setdefault(kind, []).append(tuple(r))
+
     for bid, rows in history.items():
-        if bid not in active:
-            continue
-        for e in rows or []:
-            ts, kw = e.get("ts"), e.get("kw")
-            t = parse_pt(ts)
-            if t is None or t < cutoff or isinstance(kw, bool) or not isinstance(kw, (int, float)):
-                continue
-            by_date.setdefault(ts[:10], {}).setdefault(bid, {})[ts] = kw
+        file_rows("fill", bid, [(e.get("ts"), e.get("kw")) for e in rows or []
+                                if parse_pt(e.get("ts")) and parse_pt(e.get("ts")) >= cutoff])
+    for bid, rows in new_rows.items():
+        file_rows("new", bid, rows)
+    for bid, rows in (partial_rows or {}).items():
+        file_rows("partial", bid, rows)
     day_dir = out_dir / "history"
     day_dir.mkdir(parents=True, exist_ok=True)
     for date, buildings in by_date.items():
         path = day_dir / f"{date}.json"
-        try:
-            stored = json.loads(path.read_text()).get("buildings") or {}
-        except (OSError, ValueError, AttributeError):
-            stored = {}
-        for bid, rows in buildings.items():
-            merged = {r[0]: r[1] for r in stored.get(bid, []) if isinstance(r, list) and len(r) == 2 and parse_pt(r[0])}
-            merged.update(rows)
-            stored[bid] = [[ts, merged[ts]] for ts in sorted(merged, key=parse_pt)]
-        write_json_atomic(path, {"date": date, "timezone": "America/Los_Angeles", "buildings": stored})
+        day = _read_json(path)
+        stored, partial = day.get("buildings") or {}, day.get("partial") or {}
+        for bid, kinds in buildings.items():
+            have = [(r[0], r[1]) for r in stored.get(bid, [])
+                    if isinstance(r, list) and len(r) == 2 and parse_pt(r[0]) and parse_pt(r[0]) <= limit]
+            taken = {rules.slot_of(parse_pt(ts)) for ts, _ in have}
+            fill = [r for r in kinds.get("fill", []) if rules.slot_of(parse_pt(r[0])) not in taken]
+            merged = merge_slots(have + fill, kinds.get("new", []))
+            if merged:
+                stored[bid] = [[ts, merged[ts]] for ts in sorted(merged, key=parse_pt)]
+            full = {rules.slot_of(parse_pt(ts)) for ts in merged}
+            part = {rules.slot_of(parse_pt(r[0])): list(r) for r in partial.get(bid, []) + kinds.get("partial", [])}
+            part = [part[s] for s in sorted(part) if s not in full]
+            if part:
+                partial[bid] = part
+            else:
+                partial.pop(bid, None)
+        day.update({"date": date, "timezone": "America/Los_Angeles", "buildings": stored})
+        day.pop("partial", None)
+        if partial:
+            day["partial"] = partial
+        write_json_atomic(path, day)
     dates = sorted(p.stem for p in day_dir.glob("????-??-??.json"))
+    index = _read_json(day_dir / "index.json")
     write_json_atomic(day_dir / "index.json",
-                      {"dates": dates, "timezone": "America/Los_Angeles", "updated_utc": now_str})
+                      {"dates": dates, "timezone": "America/Los_Angeles", "updated_utc": now_str,
+                       # rows filed from this moment on are complete sums, one per slot
+                       "complete_rows_from": index.get("complete_rows_from") or now_pt.strftime(TS_FMT)})
 
 
 def observed_interval_min(history):
@@ -493,26 +559,39 @@ def fetch_flow(session, mac, db, meter_ids):
 
 
 def load_history():
-    try:
-        with open(HISTORY_FILE) as f:
-            return json.load(f)
-    except (FileNotFoundError, json.JSONDecodeError):
-        return {}
+    return _read_json(HISTORY_FILE)
 
 
-def detect_anomaly(history, bid, kw):
-    if kw is None:
+def _day_type(dt):
+    return "special" if rules.special_day(dt) else "weekend" if dt.weekday() >= 5 else "weekday"
+
+
+def detect_anomaly(earlier, kw, ts):
+    """Is this reading far from the same clock time on earlier days of the same type?
+
+    `earlier` = [(slot, ts, kw)] valid stored slots. The reference is the median of the rows
+    within 30 minutes of the reading's clock time on earlier dates (weekday / weekend); it needs
+    two dates. Comparing with the last two hours instead (as before) flags every morning start-up
+    and includes the reading in its own reference. Holidays and the year-end closure get no verdict."""
+    now = parse_pt(ts)
+    if kw is None or now is None or _day_type(now) == "special":
         return None
-    pts = history.get(bid, [])
-    recent = [p["kw"] for p in pts[-8:] if p.get("kw")]
-    if len(recent) < 4:
+    minute = now.hour * 60 + now.minute
+    near, days = [], set()
+    for slot, _, v in earlier:
+        if slot.date() >= now.date() or _day_type(slot) != _day_type(now):
+            continue
+        if abs(slot.hour * 60 + slot.minute - minute) <= 30:
+            near.append(v)
+            days.add(slot.date())
+    if len(days) < 2:
         return None
-    avg = sum(recent) / len(recent)
-    if avg > 0 and kw > avg * 1.5:
-        return {"type": "high", "current": kw, "avg": round(avg, 1), "ratio": round(kw / avg, 2)}
-    if avg > 10 and kw < avg * 0.3:
-        return {"type": "low", "current": kw, "avg": round(avg, 1), "ratio": round(kw / avg, 2)}
-    return None
+    ref = statistics.median(near)
+    kind = "high" if kw > ref * 1.5 and kw - ref >= 5 else "low" if ref > 10 and kw < ref * 0.3 else None
+    if kind is None:
+        return None
+    return {"type": kind, "current": kw, "avg": round(ref, 1), "ratio": round(kw / ref, 2) if ref else None,
+            "basis": "median of the same clock time on %d earlier %ss" % (len(days), _day_type(now))}
 
 
 def predict_next(history, bid):
@@ -547,80 +626,122 @@ def run():
     print("  ✓ Logged in\n")
 
     history = load_history()
-    try:
-        prev_out = json.loads(OUTPUT_FILE.read_text())
-    except (OSError, ValueError):
-        prev_out = {}
-    prior_channels = (prev_out.get("buildings", {}).get("soda", {}) or {}).get("electricity_channels", [])
-    results = {}
-    online = 0
+    prev_out = _read_json(OUTPUT_FILE)
+    prev_b = prev_out.get("buildings") or {}
+    registry = rules.load_registry()
+    stored, index = load_days(OUTPUT_DIR / "history", now_pt)
+    complete_from = parse_pt(index.get("complete_rows_from"))
 
+    # 1. Read every building first: whether the export's clock is right only shows across all of them.
+    fetched, expected = {}, {}
     for b in BUILDINGS:
         bid = b["id"]
-        # Skip if already got data for this building (alias/fallback)
-        if bid in results and results[bid]["kw"] is not None:
-            continue
+        expected[bid] = rules.scope(registry, bid, b["mac"], b["meters"], [])["meters_expected"]
+        stamps = [parse_pt(r[0]) for r in stored.get(bid, [])] + [parse_pt(e.get("ts")) for e in history.get(bid) or []]
+        start = window_start(max((t for t in stamps if t and t <= now_pt + rules.FUTURE), default=None), now_pt)
+        fetched[bid] = (start, *fetch_building_rows(session, b, expected[bid], start, now_pt))
+    newest = sorted(max(r[-1][0] for r in rows.values() if r) for _, rows, _ in fetched.values() if any(rows.values()))
+    if not newest:
+        print("::error::0 buildings returned data (BMO outage?) — nothing written, previous files kept")
+        return 3
+    # one logger with a wrong clock is that building's problem; half of them or more is the export's
+    offset = rules.export_clock_offset(newest[len(newest) // 2], now_pt)
+    if offset is None:
+        print("::error::export stamps lie in the future and are not UTC either — nothing written, previous files kept")
+        return 4
+    if offset:
+        print(f"::warning::export answered in UTC, {offset} h ahead of Pacific — stamps converted")
 
-        # Sum every meter that responds — a building's load is the SUM of its
-        # meters (e.g. Grimes = #3 roof + #76 HVAC/lighting + #77 outlets).
-        # Request everything since the last stored row, parse ALL rows.
-        start = window_start(history.get(bid), now_pt)
-        per_meter = {mid: fetch_kw_rows(session, b["mac"], b["db"], mid, start, now_pt)
-                     for mid in b["meters"]}
-        rows, meters_used_ids = combine_meters(per_meter)
-        kw, ts = (rows[-1][1], rows[-1][0]) if rows else (None, None)
-        meter_used = "+".join(meters_used_ids) if meters_used_ids else None
-        partial, meters_complete, partial_runs = partial_state((prev_out.get("buildings") or {}).get(bid), meters_used_ids)
+    def fix(ts):
+        return rules.utc_stamp_to_pt(ts) if offset and ts else ts
 
-        if bid not in results or (kw is not None and (results.get(bid, {}).get("kw") is None)):
-            if kw is not None:
-                online += 1
-                # a sum that lacks a meter is shown (flagged) but never stored: history keeps complete totals only
-                history[bid] = merge_history(history.get(bid), [] if partial else rows, now_pt, run_t)
-            elif bid in history:
-                history[bid] = merge_history(history[bid], [], now_pt, run_t)
+    results, new_rows, partial_rows = {}, {}, {}
+    online = 0
+    for b in BUILDINGS:
+        bid, prev = b["id"], prev_b.get(b["id"]) or {}
+        start, rows, gap_from = fetched[bid]
+        per_meter, dropped = {}, 0
+        for m, got in rows.items():
+            got = [(parse_pt(fix(ts)), fix(ts), kw) for _, ts, kw in got] if offset else got
+            per_meter[m] = [r for r in got if r[0] <= now_pt + rules.FUTURE and not is_ambiguous_pt(r[0])]
+            dropped += len(got) - len(per_meter[m])
+        # a slot whose mark lies before the window may lack its on-mark row
+        sums = [s for s in slot_sums(per_meter, expected[bid]) if s[0] >= rules.slot_of(start)]
+        complete = [s for s in sums if s[3] == expected[bid]]
+        storable = [(ts, kw) for slot, ts, kw, _ in complete if gap_from is None or slot < rules.slot_of(gap_from)]
+        last = latest_sum(sums)
+        _, ts, kw, used = last or (None, None, None, [])
+        partial = kw is not None and used != expected[bid]
+        sc = rules.scope(registry, bid, b["mac"], b["meters"], used)
+        suspect, zero_since = flat_zero(sums, prev, now_pt)
+        in_total = kw is not None and sc["scope_complete"] and not suspect
 
-            anomaly = detect_anomaly(history, bid, None if partial else kw)
+        new_rows[bid] = storable
+        partial_rows[bid] = [(t, v, "+".join(m)) for _, t, v, m in sums if m != expected[bid]]
+        if kw is not None:
+            online += 1
+        if storable or bid in history:
+            history[bid] = merge_history(history.get(bid), storable, now_pt, run_t)
+
+        if partial:
+            anomaly = prediction = None
+        else:
+            earlier, _ = rules.usable_rows(registry, bid, stored.get(bid), complete_from=complete_from)
+            anomaly = detect_anomaly(earlier, kw, ts)
             prediction = predict_next(history, bid)
-            sparkline = [p["kw"] for p in history.get(bid, [])[-24:]]
-
-            results[bid] = {
-                "name": b["name"].replace(" (Legacy)", ""),
-                "kw": kw,
-                "status": "online" if kw is not None else "offline",
-                "timestamp": ts,
-                "mac": b["mac"],
-                "meter": meter_used,
-                "meters_configured": b["meters"],
-                "meters_last_complete": meters_complete if kw is not None else (prev_out.get("buildings") or {}).get(bid, {}).get("meters_last_complete"),
-                "partial": partial,
-                "partial_runs": partial_runs,
-                "predicted_kw": prediction,
-                "anomaly": anomaly,
-                "sparkline": sparkline,
-                "est_daily_kwh": round(kw * 24) if kw is not None else None,
-                "est_daily_cost": round(kw * 24 * COST_PER_KWH, 2) if kw is not None else None,
-                "est_daily_co2_kg": round(kw * 24 * CO2_PER_KWH, 1) if kw is not None else None,
-            }
+        whole = kw is not None and not partial
+        results[bid] = {
+            "name": b["name"].replace(" (Legacy)", ""),
+            "kw": kw,
+            "status": "offline" if kw is None else "suspect" if suspect else "online",
+            "timestamp": ts,
+            "mac": b["mac"],
+            "meter": "+".join(used) if used else None,
+            "meters_configured": b["meters"],
+            "meters_last_complete": expected[bid] if whole else prev.get("meters_last_complete"),
+            "partial": partial,
+            "partial_runs": int(prev.get("partial_runs") or 0) + 1 if partial else 0,
+            # which meters the kW stands for; only scope_complete readings enter the campus total
+            **sc,
+            "in_total": in_total,
+            "suspect": suspect,
+            "zero_since": zero_since,
+            "future_rows_dropped": dropped,
+            "predicted_kw": prediction,
+            "anomaly": anomaly,
+            "sparkline": [p["kw"] for p in history.get(bid, [])[-24:]],
+            "est_daily_kwh": round(kw * 24) if whole else None,
+            "est_daily_cost": round(kw * 24 * COST_PER_KWH, 2) if whole else None,
+            "est_daily_co2_kg": round(kw * 24 * CO2_PER_KWH, 1) if whole else None,
+        }
 
         if bid == "soda":
-            results[bid]["electricity_channels"] = fetch_soda_electric_channels(session, prior_channels)
+            channels = fetch_soda_electric_channels(session, (prev or {}).get("electricity_channels") or [])
+            for c in channels:
+                if c["kw"] is not None:
+                    c["timestamp"] = c["last_observed_at"] = fix(c["timestamp"])
+            results[bid]["electricity_channels"] = channels
             results[bid]["electricity_scope"] = "Separate demand channels; feeder overlap unverified; not summed"
 
         # flow channels (water/steam) where the logger exposes them
-        if bid in results and bid in FLOW_METERS and "flow" not in results[bid]:
-            results[bid]["flow"] = fetch_flow(session, b["mac"], b["db"], FLOW_METERS[bid])
+        if bid in FLOW_METERS:
+            flow = fetch_flow(session, b["mac"], b["db"], FLOW_METERS[bid])
+            flow["ts"] = fix(flow["ts"])
+            results[bid]["flow"] = flow
 
-        icon = "✅" if kw is not None else "·"
-        kw_str = f"{kw} kW (m#{meter_used})" if kw is not None else "no data"
-        anom = f" ⚠️ {results[bid].get('anomaly',{}).get('type','')}" if results.get(bid,{}).get("anomaly") else ""
-        print(f"  {icon} {b['name']:30s} {kw_str}{anom}")
+        text = "no data" if kw is None else f"{kw} kW (m#{results[bid]['meter']})"
+        notes = [n for n in ("partial, missing " + "+".join(sc["meters_missing"]) if partial else "",
+                             "flat 0 kW since " + suspect["since"] if suspect else "",
+                             "anomaly " + anomaly["type"] if anomaly else "") if n]
+        print(f"  {'✅' if kw is not None else '·'} {b['name']:30s} {text}{'  ⚠️ ' + '; '.join(notes) if notes else ''}")
 
-    if online == 0:
-        print("::error::0 buildings returned data (BMO outage?) — nothing written, previous files kept")
+    if online == 0:                       # rows came back, but none usable
+        print("::error::no usable reading from any building — nothing written, previous files kept")
         return 3
 
-    total_kw = round(sum(r["kw"] for r in results.values() if r["kw"] is not None), 1)
+    counted = {bid: r["kw"] for bid, r in results.items() if r["in_total"]}
+    left_out = {bid: r["kw"] for bid, r in results.items() if r["kw"] is not None and not r["in_total"]}
+    total_kw = round(sum(counted.values()), 1)
     anomalies = {k: v["anomaly"] for k, v in results.items() if v.get("anomaly")}
 
     output = {
@@ -629,7 +750,12 @@ def run():
         "update_interval_min": observed_interval_min(history) or prev_out.get("update_interval_min"),
         "buildings_total": len(results),
         "buildings_online": online,
-        "total_kw": total_kw,
+        "total_kw": total_kw,              # complete building readings only
+        "total_kw_all_readings": round(total_kw + sum(left_out.values()), 1),
+        "buildings_in_total": len(counted),
+        "buildings_incomplete": sorted(left_out),
+        "export_clock_offset_h": offset,
+        "registry_version": registry.get("version"),
         "total_daily_kwh": round(total_kw * 24),
         "total_daily_cost": round(total_kw * 24 * COST_PER_KWH, 2),
         "total_daily_co2_kg": round(total_kw * 24 * CO2_PER_KWH, 1),
@@ -642,7 +768,7 @@ def run():
     # Atomic writes: a cancelled run (the workflow cancels in-progress runs) must never commit truncated JSON.
     write_json_atomic(OUTPUT_FILE, output, indent=2)
     write_json_atomic(HISTORY_FILE, history, separators=(", ", ": "))
-    save_pacific_days(history, OUTPUT_DIR, now_str, now_pt)
+    save_pacific_days(history, new_rows, partial_rows, OUTPUT_DIR, now_str, now_pt)
 
     # ── Save daily snapshot (append to today's file) ──
     daily_dir = OUTPUT_DIR / "daily"
@@ -659,7 +785,8 @@ def run():
         "time": run_t,
         "total_kw": total_kw,
         "online": online,
-        "buildings": {bid: r["kw"] for bid, r in results.items() if r["kw"] is not None}
+        "buildings": counted,
+        "incomplete": left_out,          # shown, not summed: a meter is missing or not the whole building
     })
     write_json_atomic(daily_file, daily, separators=(", ", ": "))
 

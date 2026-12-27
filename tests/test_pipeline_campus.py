@@ -1,6 +1,7 @@
 """Pipeline tests for bmo_fetch_campus.py: backfill, Pacific window, outage safety."""
 import importlib.util
 import json
+import shutil
 import tempfile
 import unittest
 from datetime import datetime, timezone
@@ -77,6 +78,14 @@ class CampusBase(unittest.TestCase):
         with mock.patch.object(m, "create_session", return_value=session):
             return m.run()
 
+    def day_file(self, date, buildings, **extra):
+        (self.d / "history").mkdir(exist_ok=True)
+        (self.d / "history" / (date + ".json")).write_text(json.dumps(
+            {"date": date, "timezone": "America/Los_Angeles", "buildings": buildings, **extra}))
+
+    def out(self):
+        return json.loads((self.d / "campus_energy.json").read_text())
+
     def hist(self):
         return json.loads((self.d / "campus_energy_history.json").read_text())
 
@@ -101,12 +110,49 @@ class BackfillTests(CampusBase):
         self.run_with(s)
         self.assertEqual(s.calls[0][1]["DATE_RANGE_STARTTIME"], "2026-10-14+00:30:01")
 
-    def test_window_bounded_to_24h(self):
+    def test_an_outage_of_days_is_filled_in_requests_of_at_most_24h(self):
+        # MAX_WINDOW_H was 24: after a three-day outage two days were lost for good.
         (self.d / "campus_energy_history.json").write_text(json.dumps(
-            {"grimes": [{"kw": 15.0, "ts": "2026-10-10 00:30:01", "t": "07:31"}]}))
+            {"grimes": [{"kw": 15.0, "ts": "2026-10-11 00:30:00", "t": "07:31"}]}))
+        times = ["2026-10-%02d %02d:%02d:00" % (d, h, mi) for d in (11, 12, 13) for h in range(24) for mi in (0, 15, 30, 45)]
+        times = [t for t in times if t > "2026-10-11 00:30:00"] + ["2026-10-14 03:00:00"]
+        s = FakeSession(two_meter_rows(times))
+        self.assertEqual(self.run_with(s), 0)
+        for _, p, _ in s.calls:
+            a, b = (datetime.strptime(p[k].replace("+", " "), FMT) for k in ("DATE_RANGE_STARTTIME", "DATE_RANGE_ENDTIME"))
+            self.assertLessEqual((b - a).total_seconds(), 24 * 3600)
+        got = [r[0] for d in ("11", "12", "13", "14")
+               for r in json.loads((self.d / "history" / ("2026-10-%s.json" % d)).read_text())["buildings"]["grimes"]]
+        self.assertEqual(got, times)                                    # older than the 24 h file, still filed
+        self.assertTrue(all(e["ts"] >= "2026-10-13 03:07" for e in self.hist()["grimes"]))
+
+    def test_catch_up_is_bounded_to_seven_days(self):
+        self.day_file("2026-10-05", {"grimes": [["2026-10-05 00:30:00", 15.0]]})
         s = FakeSession(two_meter_rows(["2026-10-14 03:00:00"]))
         self.run_with(s)
-        self.assertEqual(s.calls[0][1]["DATE_RANGE_STARTTIME"], "2026-10-13+03:07:00")
+        self.assertEqual(min(p["DATE_RANGE_STARTTIME"] for _, p, _ in s.calls), "2026-10-07+03:07:00")
+
+    def test_a_silent_meter_does_not_cost_a_week_of_requests_per_run(self):
+        self.day_file("2026-10-10", {"grimes": [["2026-10-10 00:30:00", 15.0]]})
+        s = FakeSession({"AAA_3": [("2026-10-14 03:00:00", 10.0)], "AAA_76": []})
+        self.run_with(s)
+        self.assertEqual(len(s.calls), 2)
+
+    def test_a_failed_older_request_leaves_the_gap_open_for_the_next_run(self):
+        self.day_file("2026-10-12", {"grimes": [["2026-10-12 00:30:00", 15.0]]})
+        times = ["2026-10-12 12:00:00", "2026-10-14 03:00:00"]
+
+        class Flaky(FakeSession):
+            def get(self, url, params=None, timeout=None):
+                if params and params["DATE_RANGE_STARTTIME"].startswith("2026-10-12"):
+                    return Resp(504, "")
+                return super().get(url, params, timeout)
+        self.assertEqual(self.run_with(Flaky(two_meter_rows(times))), 0)
+        self.assertEqual(json.loads((self.d / "campus_energy.json").read_text())["buildings"]["grimes"]["kw"], 15.0)
+        self.assertNotIn("grimes", self.hist())                          # storing 03:00 would close the gap
+        self.run_with(FakeSession(two_meter_rows(times)))
+        self.assertEqual([r[0] for r in json.loads((self.d / "history" / "2026-10-12.json").read_text())["buildings"]["grimes"]],
+                         ["2026-10-12 00:30:00", "2026-10-12 12:00:00"])
 
     def test_all_interval_rows_merged_without_duplicates(self):
         times = ["2026-10-14 02:00:00", "2026-10-14 02:15:00", "2026-10-14 02:30:00",
@@ -132,11 +178,12 @@ class BackfillTests(CampusBase):
         ts = [e["ts"] for e in self.hist()["grimes"]]
         self.assertNotIn(old["ts"], ts)
         self.assertIn(keep["ts"], ts)
-        times = ["2026-10-13 %02d:%02d:00" % (h, mi) for h in range(4, 24) for mi in (0, 10, 20, 30, 40, 50)]
+        shutil.rmtree(self.d / "history")
+        times = ["2026-10-13 %02d:%02d:00" % (h, mi) for h in range(4, 24) for mi in (0, 15, 30, 45)]
         (self.d / "campus_energy_history.json").write_text(json.dumps(
             {"grimes": [{"kw": 1.0, "ts": "2026-10-13 03:10:00", "t": "x"}]}))
         self.run_with(FakeSession(two_meter_rows(times + ["2026-10-14 03:00:00"])))
-        self.assertGreater(len(self.hist()["grimes"]), 96)  # no MAX_HISTORY cap
+        self.assertEqual(len(self.hist()["grimes"]), 1 + 80 + 1)  # every slot, no MAX_HISTORY cap
         self.assertFalse(hasattr(m, "MAX_HISTORY"))
 
     def test_incomplete_slot_is_not_stored_as_partial_sum(self):
@@ -157,17 +204,108 @@ class BackfillTests(CampusBase):
         self.assertEqual([e["kw"] for e in self.hist()["grimes"]], [15.0, 15.0])
         self.assertFalse(json.loads((self.d / "campus_energy.json").read_text())["buildings"]["grimes"]["partial"])
 
-    def test_partial_state_waits_for_a_silent_meter_then_accepts_the_rest(self):
-        self.assertEqual(m.partial_state(None, ["3", "76"]), (False, ["3", "76"], 0))                      # first run ever
-        self.assertEqual(m.partial_state({"meter": "3+76"}, ["3", "76"]), (False, ["3", "76"], 0))          # complete
-        self.assertEqual(m.partial_state({"meter": "3+76"}, ["3"]), (True, ["3", "76"], 1))                 # meter 76 timed out
-        prev = {"meter": "3", "meters_last_complete": ["3", "76"], "partial_runs": 1}
-        self.assertEqual(m.partial_state(prev, ["3"]), (True, ["3", "76"], 2))                              # still waiting
-        self.assertEqual(m.partial_state(prev, ["3", "76"]), (False, ["3", "76"], 0))                       # it came back
-        gone = {"meter": "3", "meters_last_complete": ["3", "76"], "partial_runs": m.PARTIAL_GRACE_RUNS}
-        self.assertEqual(m.partial_state(gone, ["3"]), (False, ["3"], 0))                                   # retired meter: move on
-        self.assertEqual(m.partial_state({"meter": "3"}, ["3", "76"]), (False, ["3", "76"], 0))             # a meter was added
-        self.assertEqual(m.partial_state({"meter": "3+76"}, []), (False, [], 0))                            # offline is not partial
+    def test_surviving_meters_never_become_the_building(self):
+        # After PARTIAL_GRACE_RUNS (4) the remaining meters used to be stored as the building's demand.
+        self.run_with(FakeSession(two_meter_rows(["2026-10-14 02:45:00"])))
+        for n in range(1, 8):
+            self.assertEqual(self.run_with(FakeSession({"AAA_3": [("2026-10-14 03:00:00", 10.0)], "AAA_76": []})), 0)
+            g = self.out()["buildings"]["grimes"]
+            self.assertEqual((g["partial"], g["partial_runs"], g["kw"]), (True, n, 10.0))
+        self.assertEqual((g["meters_expected"], g["meters_reporting"], g["meters_missing"], g["scope_complete"]),
+                         (["3", "76"], ["3"], ["76"], False))
+        self.assertEqual([e["kw"] for e in self.hist()["grimes"]], [15.0])
+        day = json.loads((self.d / "history" / "2026-10-14.json").read_text())
+        self.assertEqual(day["buildings"]["grimes"], [["2026-10-14 02:45:00", 15.0]])
+        self.assertEqual(day["partial"]["grimes"], [["2026-10-14 03:00:00", 10.0, "3"]])
+        self.run_with(FakeSession(two_meter_rows(["2026-10-14 03:00:00"])))                   # the meter answers again
+        day = json.loads((self.d / "history" / "2026-10-14.json").read_text())
+        self.assertEqual(day["buildings"]["grimes"][-1], ["2026-10-14 03:00:00", 15.0])
+        self.assertNotIn("partial", day)
+
+    def test_incomplete_buildings_stay_out_of_the_campus_total(self):
+        other = {"id": "x", "name": "X", "mac": "BBB", "db": "DB", "meters": ["1", "2"]}
+        rows = two_meter_rows(["2026-10-14 03:00:00"])
+        rows["BBB_1"] = [("2026-10-14 03:00:00", 40.0)]
+        with mock.patch.object(m, "BUILDINGS", [BLDG, other]):
+            self.run_with(FakeSession(rows))
+        o = self.out()
+        self.assertEqual((o["total_kw"], o["total_kw_all_readings"], o["buildings_online"], o["buildings_in_total"], o["buildings_incomplete"]),
+                         (15.0, 55.0, 2, 1, ["x"]))
+        reading = json.loads((self.d / "daily" / "2026-10-14.json").read_text())["readings"][-1]
+        self.assertEqual((reading["total_kw"], reading["buildings"], reading["incomplete"]), (15.0, {"grimes": 15.0}, {"x": 40.0}))
+
+    def test_a_meter_that_is_only_part_of_the_building_is_not_a_building_total(self):
+        reg = {"buildings": {"grimes": {"periods": [{"mac": "AAA", "valid_to": None, "expected": ["3", "76"],
+                                                       "whole_building": "no", "scope_note": "submeter"}]}}}
+        with mock.patch.object(m.rules, "load_registry", lambda: reg):
+            self.run_with(FakeSession(two_meter_rows(["2026-10-14 03:00:00"])))
+        g = self.out()["buildings"]["grimes"]
+        self.assertEqual((g["partial"], g["scope_complete"], g["scope_note"], self.out()["total_kw"]), (False, False, "submeter", 0))
+        self.assertEqual(len(self.hist()["grimes"]), 1)                   # a valid series of that meter, kept
+
+    def test_configured_ids_the_logger_does_not_have_are_not_missing(self):
+        reg = {"buildings": {"grimes": {"periods": [{"mac": "AAA", "valid_to": None, "expected": ["76"]}]}}}
+        with mock.patch.object(m.rules, "load_registry", lambda: reg):
+            self.run_with(FakeSession({"AAA_76": [("2026-10-14 03:00:00", 5.0)]}))
+        g = self.out()["buildings"]["grimes"]
+        self.assertEqual((g["partial"], g["scope_complete"], g["meters_configured"]), (False, True, ["3", "76"]))
+
+    def test_a_long_flat_zero_is_suspect_not_online(self):
+        def zero(times):
+            return FakeSession(two_meter_rows(times, 0.0, 0.0))
+        self.run_with(zero(["2026-10-14 02:00:00", "2026-10-14 03:00:00"]))
+        g = self.out()["buildings"]["grimes"]
+        self.assertEqual((g["status"], g["suspect"], g["zero_since"]), ("online", None, "2026-10-14 02:00:00"))   # 1 h may be real
+        with mock.patch.object(m, "now_utc", lambda: datetime(2026, 10, 14, 15, 32, tzinfo=timezone.utc)):
+            self.run_with(zero(["2026-10-14 08:00:00", "2026-10-14 08:30:00"]))
+        g = self.out()["buildings"]["grimes"]
+        self.assertEqual((g["kw"], g["status"], g["suspect"]), (0.0, "suspect", {"type": "flat_zero", "since": "2026-10-14 02:00:00"}))
+        self.assertEqual(self.out()["buildings_in_total"], 0)
+
+    def test_two_rows_in_one_slot_are_stored_once(self):
+        # Loggers add rows between marks (07:07:55), and stored files held 14:00:00 next to 14:00:01.
+        self.day_file("2026-10-14", {"grimes": [["2026-10-14 02:00:00", 5.0], ["2026-10-14 02:00:01", 15.0]]})
+        self.run_with(FakeSession(two_meter_rows(["2026-10-14 02:00:01", "2026-10-14 02:07:55", "2026-10-14 02:15:00"])))
+        day = json.loads((self.d / "history" / "2026-10-14.json").read_text())["buildings"]["grimes"]
+        self.assertEqual(day, [["2026-10-14 02:00:01", 15.0], ["2026-10-14 02:15:00", 15.0]])
+
+    def test_an_export_in_utc_is_converted_and_other_future_stamps_are_refused(self):
+        # 2026-11-04 to 11-08: BMO ignored EXPORTTIMEZONE; rows were stored 7-8 h late and blocked the true ones.
+        class Utc(FakeSession):
+            def get(self, url, params=None, timeout=None):
+                r = super().get(url, None if params is None else params, timeout)
+                if params:
+                    r.text = r.text.replace("2026-10-14 02:45:00", "2026-10-14 09:45:00").replace("2026-10-14 03:00:00", "2026-10-14 10:00:00")
+                return r
+        self.assertEqual(self.run_with(Utc(two_meter_rows(["2026-10-14 02:45:00", "2026-10-14 03:00:00"]))), 0)
+        self.assertEqual([e["ts"] for e in self.hist()["grimes"]], ["2026-10-14 02:45:00", "2026-10-14 03:00:00"])
+        self.assertEqual((self.out()["export_clock_offset_h"], self.out()["buildings"]["grimes"]["timestamp"]), (7, "2026-10-14 03:00:00"))
+        before = (self.d / "campus_energy.json").read_bytes()
+
+        class Odd(FakeSession):
+            def get(self, url, params=None, timeout=None):
+                r = super().get(url, params, timeout)
+                if params:
+                    r.text = r.text.replace("2026-10-14 03:00:00", "2026-10-14 05:00:00")
+                return r
+        self.assertNotEqual(self.run_with(Odd(two_meter_rows(["2026-10-14 03:00:00"]))), 0)
+        self.assertEqual((self.d / "campus_energy.json").read_bytes(), before)
+
+    def test_one_logger_with_a_fast_clock_does_not_stop_the_campus(self):
+        def b(i):
+            return {"id": "b%d" % i, "name": "B%d" % i, "mac": "M%d" % i, "db": "DB", "meters": ["1"]}
+        rows = {"M%d_1" % i: [("2026-10-14 03:00:00", 9.0)] for i in range(3)}
+
+        class Fast(FakeSession):
+            def get(self, url, params=None, timeout=None):
+                r = super().get(url, params, timeout)
+                if params and "M2_" in url:
+                    r.text = r.text.replace("03:00:00", "06:00:00")
+                return r
+        with mock.patch.object(m, "BUILDINGS", [b(0), b(1), b(2)]):
+            self.assertEqual(self.run_with(Fast(rows)), 0)
+        o = self.out()["buildings"]
+        self.assertEqual((o["b0"]["kw"], o["b2"]["kw"], o["b2"]["future_rows_dropped"]), (9.0, None, 1))
 
     def test_dst_ambiguous_rows_are_unknown_not_stored(self):
         now = datetime(2026, 11, 1, 10, 30, tzinfo=timezone.utc)  # 02:30 PST
@@ -194,6 +332,35 @@ class BackfillTests(CampusBase):
         out = json.loads((self.d / "campus_energy.json").read_text())
         b = out["buildings"]["grimes"]
         self.assertEqual((b["kw"], b["timestamp"], b["status"]), (15.0, "2026-10-14 02:15:00", "online"))
+
+
+class AnomalyTests(unittest.TestCase):
+    """The old check compared a reading with the last two hours, itself included."""
+
+    def days(self, kw_at, dates=("2026-12-07", "2026-12-08", "2026-12-09")):
+        out = []
+        for d in dates:
+            for q in range(96):
+                dt = datetime.strptime(d, "%Y-%m-%d").replace(hour=q // 4, minute=q % 4 * 15)
+                out.append((dt, dt.strftime(FMT), kw_at(dt.hour + dt.minute / 60)))
+        return out
+
+    @staticmethod
+    def ramp(h):
+        return 40.0 if h < 6 else 160.0 if h >= 7 else 40.0 + 120 * (h - 6)
+
+    def test_a_morning_start_like_every_other_morning_is_no_anomaly(self):
+        self.assertIsNone(m.detect_anomaly(self.days(self.ramp), 130.0, "2026-12-10 06:45:00"))
+
+    def test_the_same_load_at_three_in_the_morning_is(self):
+        a = m.detect_anomaly(self.days(self.ramp), 130.0, "2026-12-10 03:00:00")
+        self.assertEqual((a["type"], a["avg"], a["ratio"]), ("high", 40.0, 3.25))
+        self.assertEqual(m.detect_anomaly(self.days(self.ramp), 12.0, "2026-12-10 12:00:00")["type"], "low")
+
+    def test_no_verdict_without_two_like_days_or_on_a_holiday(self):
+        self.assertIsNone(m.detect_anomaly(self.days(self.ramp, ("2026-12-09",)), 900.0, "2026-12-10 03:00:00"))
+        self.assertIsNone(m.detect_anomaly(self.days(self.ramp), 900.0, "2026-12-12 03:00:00"))        # Saturday, weekdays only
+        self.assertIsNone(m.detect_anomaly(self.days(self.ramp), 900.0, "2026-12-25 03:00:00"))        # year-end closure
 
 
 class PacificDayFileTests(CampusBase):
