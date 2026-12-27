@@ -68,20 +68,23 @@ function getArchiveDate(o){return shiftDate(archiveDays.at(-1),o*7)}
 function changeWeek(dir){weekOffset=Math.min(0,weekOffset+dir);init()}
 function finite(v){return typeof v==='number' && Number.isFinite(v) && v>=0}
 function summarizeDays(entries){
- const daily=[], buildings={};let all=[];
+ const daily=[], buildings={}, left={};let all=[],before=0,after=0;
  for(const [date,data] of entries){
   const rows=(data?.readings||[]).filter(r=>finite(r.total_kw));
   if(!rows.length)continue;
   const kws=rows.map(r=>r.total_kw),avg=kws.reduce((a,b)=>a+b,0)/kws.length;
   all.push(...kws);
   daily.push({date,day:new Date(date+'T12:00:00Z').toLocaleDateString('en-US',{weekday:'long',timeZone:'UTC'}),avg_kw:avg,peak_kw:Math.max(...kws),min_kw:Math.min(...kws),readings_count:kws.length,est_kwh:avg*24,est_cost:avg*24*.15,est_co2_kg:avg*24*.21});
+  for(const row of data.readings||[]){if(row.incomplete)after++;else before++;for(const id of Object.keys(row.incomplete||{}))left[id]=(left[id]||0)+1}
   for(const row of data.readings||[])for(const [id,kw]of Object.entries(row.buildings||{}))if(finite(kw)){buildings[id]??={values:[],dates:new Set()};buildings[id].values.push(kw);buildings[id].dates.add(date)}
  }
  const rank={};for(const [id,b]of Object.entries(buildings)){const avg=b.values.reduce((a,c)=>a+c,0)/b.values.length;rank[id]={avg_kw:avg,peak_kw:Math.max(...b.values),min_kw:Math.min(...b.values),readings:b.values.length,days:b.dates.size}}
- return {daily,rank:Object.fromEntries(Object.entries(rank).sort((a,b)=>b[1].avg_kw-a[1].avg_kw)),count:all.length,avg:all.length?all.reduce((a,b)=>a+b,0)/all.length:null,peak:all.length?Math.max(...all):null};
+ return {daily,rank:Object.fromEntries(Object.entries(rank).sort((a,b)=>b[1].avg_kw-a[1].avg_kw)),count:all.length,avg:all.length?all.reduce((a,b)=>a+b,0)/all.length:null,peak:all.length?Math.max(...all):null,left,mixedScope:before>0&&after>0};
 }
 function fmt(v){return finite(v)?v.toLocaleString('en-US',{maximumFractionDigits:1}):'—'}
 function safe(v){return String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+// buildings whose meters do not cover them: shown elsewhere, never summed or ranked here
+function scopeSentence(report){const ids=Object.keys(report.left);return (ids.length?' Not in the totals or the ranking while a meter is missing or the meters cover only part of the building: '+ids.map(id=>safe(names[id]||id)).join(', ')+'.':'')+(report.mixedScope?' This window also holds older snapshots that did sum such buildings, so the daily totals before and after differ in scope.':'')}
 function downloadCSV(){
  const rows=[['archive_date','samples','sample_mean_kw','sample_peak_kw','sample_min_kw','estimated_kwh_24h'],...currentRows.map(d=>[d.date,d.readings_count,d.avg_kw,d.peak_kw,d.min_kw,d.est_kwh])];
  const url=URL.createObjectURL(new Blob([rows.map(r=>r.join(',')).join('\n')],{type:'text/csv'}));const a=document.createElement('a');a.href=url;a.download='campus-week-ending-'+getArchiveDate(weekOffset)+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)
@@ -127,7 +130,7 @@ async function init(){
     <div class="stat"><div class="stat-lbl">Archive coverage</div><div class="stat-val">${days.length}<small> / 7 days</small></div><div class="stat-sub">${report.count} snapshots · irregular intervals</div></div>
     <div class="stat"><div class="stat-lbl">Estimated energy</div><div class="stat-val">${fmt(energy/1000)} <small>MWh</small></div><div class="stat-sub">Daily sample mean × 24 h, summed</div></div>
    </div>
-   <p class="notice">${failed?failed+' archive file(s) could not be loaded. ':''}Snapshots are not continuous meter histories. Missing dates stay empty; changing building coverage can affect campus totals. The latest day may be partial.</p>
+   <p class="notice">${failed?failed+' archive file(s) could not be loaded. ':''}Snapshots are not continuous meter histories. Missing dates stay empty; changing building coverage can affect campus totals. The latest day may be partial.${scopeSentence(report)}</p>
    <div class="grid2"><div class="card"><div class="card-title">Daily sample mean <span>kW · tap a bar</span></div><div class="chart-box"><canvas id="dailyBar" aria-label="Daily sample mean demand" role="img"></canvas></div></div><div class="card"><div class="card-title">Observed range <span>Peak / mean / minimum</span></div><div class="chart-box"><canvas id="peakLine" aria-label="Daily observed range" role="img"></canvas></div></div></div>
    <div class="card"><div class="card-title">Daily observations <button onclick="downloadCSV()">Download CSV</button></div><div class="table-scroll"><table class="tbl"><thead><tr><th>Date (UTC)</th><th>Samples</th><th>Mean kW</th><th>Peak kW</th><th>Est. kWh / day</th></tr></thead><tbody>${Array.from({length:7},(_,i)=>{const date=shiftDate(start,i),d=days.find(d=>d.date===date);return `<tr><td>${date}</td><td>${d?d.readings_count:'No data'}</td><td>${fmt(d?.avg_kw)}</td><td>${fmt(d?.peak_kw)}</td><td>${fmt(d?.est_kwh)}</td></tr>`}).join('')}</tbody></table></div></div>
    <div class="card"><div class="card-title">Building rankings <span>Sample mean · available readings only</span></div><div class="table-scroll"><table class="tbl"><thead><tr><th>Building</th><th>Mean kW</th><th>Peak kW</th><th>Days</th><th>Samples</th></tr></thead><tbody>${Object.entries(bldgs).map(([id,b])=>`<tr><td>${safe(names[id]||id)}</td><td>${fmt(b.avg_kw)}</td><td>${fmt(b.peak_kw)}</td><td>${b.days}/7</td><td>${b.readings}</td></tr>`).join('')}</tbody></table></div></div>

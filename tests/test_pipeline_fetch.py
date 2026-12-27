@@ -127,6 +127,38 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class ScopeAndClock(FetchBase):
+    def summary(self, meters):
+        self.assertEqual(self.run_with(FakeSession(meters)), 0)
+        return json.loads(self.out.read_text(encoding="utf-8"))
+
+    def test_a_silent_meter_makes_the_total_partial(self):
+        row = power_csv([("2026-10-14 20:15:00", 40)])
+        full = self.summary({"3": row, "76": row, "77": row})["summary"]
+        self.assertEqual((full["scope_complete"], full["meters_missing"], full["total_kw_now"]), (True, [], 120))
+        part = self.summary({"76": row, "77": row})["summary"]
+        self.assertEqual((part["scope_complete"], part["meters_missing"], part["meters_expected"]), (False, ["3"], ["3", "76", "77"]))
+
+    def test_a_meter_that_stopped_hours_ago_is_not_in_the_present_total(self):
+        now, old = power_csv([("2026-10-14 20:15:00", 40)]), power_csv([("2026-10-14 09:00:00", 99)])
+        out = self.summary({"3": old, "76": now, "77": now})
+        self.assertEqual((out["summary"]["total_kw_now"], out["summary"]["meters_missing"]), (80, ["3"]))
+        self.assertEqual(out["meters"]["3"]["latest"]["kw"], 99)   # still shown with its own time
+
+    def test_a_zero_reading_meter_is_reporting(self):
+        now, zero = power_csv([("2026-10-14 20:15:00", 40)]), power_csv([("2026-10-14 20:15:00", 0)])
+        self.assertTrue(self.summary({"3": zero, "76": now, "77": now})["summary"]["scope_complete"])
+
+    def test_utc_stamps_are_converted_and_unexplained_future_stamps_refused(self):
+        utc = power_csv([("2026-10-15 03:00:00", 40), ("2026-10-15 03:15:00", 41)])   # = 20:00, 20:15 Pacific
+        out = self.summary({"3": utc, "76": utc, "77": utc})
+        self.assertEqual((out["export_clock_offset_h"], out["meters"]["3"]["latest"]["timestamp"]), (7, "2026-10-14 20:15:00"))
+        before = self.out.read_text(encoding="utf-8")
+        odd = power_csv([("2026-10-15 01:00:00", 40)])
+        self.assertEqual(self.run_with(FakeSession({"3": odd, "76": odd, "77": odd})), 4)
+        self.assertEqual(self.out.read_text(encoding="utf-8"), before)
+
+
 class WaterUsage(unittest.TestCase):
     def rows(self, pairs):
         return [{"timestamp": t, "water1_total_cf": a, "water2_total_cf": b} for t, a, b in pairs]

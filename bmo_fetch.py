@@ -36,6 +36,9 @@ try:
 except ImportError:
     pass
 
+sys.path.insert(0, str(Path(__file__).resolve().parent / "scripts"))
+import energy_rules as rules  # noqa: E402  (shared with the campus fetch)
+
 # ── Config ────────────────────────────────────────────
 BMO_BASE = "https://www.buildingmanageronline.com"
 BMO_EXPORT_URL = f"{BMO_BASE}/members/mbdev_export.php"
@@ -282,6 +285,23 @@ def parse_water_csv(csv_text):
     return readings
 
 
+def fix_clock(per_meter, now):
+    """{meter: rows} -> (rows with Pacific stamps, hours the export ran ahead or None).
+
+    BMO answered in UTC from 2026-11-04 to 2026-11-08 although Pacific time was requested. Such
+    stamps are converted; None = future stamps with no known cause, so the export is unusable."""
+    newest = [rules.parse_pt(rows[-1]["timestamp"]) for rows in per_meter.values() if rows]
+    newest = sorted(t for t in newest if t)
+    offset = rules.export_clock_offset(newest[len(newest) // 2], now) if newest else 0
+    out = {}
+    for m, rows in per_meter.items():
+        if offset:
+            rows = [{**r, "timestamp": rules.utc_stamp_to_pt(r["timestamp"]) or ""} for r in rows]
+            rows = [r for r in rows if not _ambiguous_pt(r["timestamp"])]
+        out[m] = [r for r in rows if (rules.parse_pt(r["timestamp"]) or datetime.max) <= now + rules.FUTURE]
+    return out, offset
+
+
 def compute_stats(readings, key="kw"):
     values = [r[key] for r in readings if r.get(key) is not None]
     if not values:
@@ -408,21 +428,28 @@ def run(hours=24):
     answered = 0            # meters that returned >=1 valid row (a genuine 0 kW still counts)
     intervals = []
 
-    # ── Fetch power meters ──
+    # ── Fetch meters ──
+    parsed = {}
+    for meter_id in ["3", "76", "77", "250"]:
+        print(f"  Fetching meter #{meter_id} ({METERS[meter_id]['name']})...")
+        csv_text = fetch_meter_csv(session, meter_id, start, now)
+        if csv_text:
+            parsed[meter_id] = parse_water_csv(csv_text) if meter_id == "250" else parse_power_csv(csv_text, meter_id)
+    parsed, offset = fix_clock(parsed, now)
+    if offset is None:
+        print("::error::export stamps lie in the future and are not UTC either — building_data.json left untouched")
+        return 4
+    if offset:
+        print(f"::warning::export answered in UTC, {offset} h ahead of Pacific — stamps converted")
+    output["export_clock_offset_h"] = offset
+    power = {m: parsed[m] for m in ("3", "76", "77") if parsed.get(m)}
+    newest = max((rules.parse_pt(r[-1]["timestamp"]) for r in power.values()), default=None)
+    # a meter whose last row is older than the others' is not part of the present total
+    behind = [m for m, r in power.items() if newest - rules.parse_pt(r[-1]["timestamp"]) > timedelta(minutes=20)]
+
     for meter_id in ["3", "76", "77"]:
         name = METERS[meter_id]["name"]
-        print(f"  Fetching meter #{meter_id} ({name})...")
-
-        csv_text = fetch_meter_csv(session, meter_id, start, now)
-        if not csv_text:
-            output["meters"][meter_id] = {
-                "name": name,
-                "voltage": METERS[meter_id]["voltage"],
-                "status": "offline",
-            }
-            continue
-
-        readings = parse_power_csv(csv_text, meter_id)
+        readings = power.get(meter_id)
         if not readings:
             output["meters"][meter_id] = {
                 "name": name,
@@ -451,15 +478,13 @@ def run(hours=24):
         latest_kw = readings[-1].get("kw", 0) or 0
         print(f"    ✓ {len(readings)} readings, latest: {latest_kw} kW")
 
-        if latest_kw:
+        if latest_kw and meter_id not in behind:
             total_kw += latest_kw
             meter_count += 1
 
-    # ── Fetch water meter ──
-    print(f"  Fetching meter #250 (Water/Steam)...")
-    csv_text = fetch_meter_csv(session, "250", start, now)
-    if csv_text:
-        water_readings = parse_water_csv(csv_text)
+    # ── Water meter ──
+    if "250" in parsed:
+        water_readings = parsed["250"]
         today_water = get_today_readings(water_readings)
         output["water"] = {
             "status": "online",
@@ -485,6 +510,10 @@ def run(hours=24):
     output["summary"] = {
         "total_kw_now": round(total_kw, 2),
         "meters_online": meter_count,
+        "meters_expected": ["3", "76", "77"],
+        "meters_reporting": [m for m in power if m not in behind],
+        "meters_missing": [m for m in ("3", "76", "77") if m not in power or m in behind],
+        "scope_complete": len(power) == 3 and not behind,   # False: total_kw_now is part of the building
         "kw_main": output["meters"].get("3", {}).get("latest", {}).get("kw"),
         "kw_sub_a": output["meters"].get("76", {}).get("latest", {}).get("kw"),
         "kw_sub_b": output["meters"].get("77", {}).get("latest", {}).get("kw"),
@@ -496,7 +525,7 @@ def run(hours=24):
         json.dump(output, f, indent=2, ensure_ascii=False)
 
     print(f"\n  ✓ Saved → {OUTPUT_FILE}")
-    print(f"  ✓ Total: {total_kw:.1f} kW ({meter_count} meters online)")
+    print(f"  ✓ Total: {total_kw:.1f} kW ({meter_count} meters online)" + ("" if output["summary"]["scope_complete"] else " — PARTIAL, not the building"))
     return 0
 
 

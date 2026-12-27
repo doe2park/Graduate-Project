@@ -6,13 +6,15 @@ Generates data/weekly_report.json with:
 - Weekly totals, averages, peaks
 - Per-building weekly stats
 - Day-by-day breakdown
-- Week-over-week comparison
+- Which buildings are shown on the pages but not summed (a meter is missing, or the meters are part of the building)
+
+Days are UTC days of the collector clock; energy = mean of the snapshots x 24 h, an estimate, not a counter.
 
 Run: python generate_weekly_report.py
 """
 
 import json, os
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 DAILY_DIR = Path("./data/daily")
@@ -30,7 +32,7 @@ def load_day(date_str):
 
 
 def run():
-    today = datetime.now().date()
+    today = datetime.now(timezone.utc).date()   # daily files are named by the UTC date
 
     # Last 7 days
     days = []
@@ -97,17 +99,15 @@ def run():
         for r in data.get("readings", []):
             for bid, kw in r.get("buildings", {}).items():
                 if bid not in building_stats:
-                    building_stats[bid] = {"readings": [], "name": ""}
+                    building_stats[bid] = {"readings": []}
                 building_stats[bid]["readings"].append(kw)
 
-    # Get names from latest data
-    latest_day = days[-1][1] if days else None
-    if latest_day:
-        for r in latest_day.get("readings", []):
-            for bid in r.get("buildings", {}):
-                if bid in building_stats and not building_stats[bid]["name"]:
-                    # Try to get name from campus_energy.json
-                    pass
+    # snapshots per building that were left out of total_kw (daily files written before 2026-12 lack the field)
+    not_summed = {}
+    for ds, data in days:
+        for r in data.get("readings", []):
+            for bid in r.get("incomplete") or {}:
+                not_summed[bid] = not_summed.get(bid, 0) + 1
 
     building_weekly = {}
     for bid, bs in building_stats.items():
@@ -131,7 +131,7 @@ def run():
     week_kwh = round(week_avg * 24 * len(days), 0)
 
     report = {
-        "generated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S"),
         "period": {
             "start": days[0][0] if days else "",
             "end": days[-1][0] if days else "",
@@ -149,6 +149,8 @@ def run():
             "trees_equivalent": round(week_kwh * CO2_PER_KWH / 21.7),
         },
         "daily_breakdown": daily_summaries,
+        "not_summed": {"note": "Shown, but not in total_kw or the ranking: a meter is missing or the meters are part of the building. "
+                               "Values = snapshots left out.", "buildings": dict(sorted(not_summed.items()))},
         "building_rankings": dict(sorted(building_weekly.items(), key=lambda x: -x[1]["avg_kw"])),
     }
 
