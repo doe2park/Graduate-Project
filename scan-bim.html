@@ -447,6 +447,7 @@ try{if(window.top.location.origin===location.origin)qualityWindow=window.top;}ca
 const mobileQuality=qualityWindow.matchMedia('(max-width:768px), (pointer:coarse)').matches;
 document.body.dataset.quality=mobileQuality?'mobile':'full';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { createFrameQueue, spreadLoading } from './twin/frame-queue.mjs';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
@@ -535,6 +536,9 @@ draco.setWorkerLimit(mobileQuality ? 1 : 4);
 draco.setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.7/');
 draco.preload();   // fetch and compile the decoder now, not when the first compressed mesh arrives
 const loader = new GLTFLoader(); loader.setDRACOLoader(draco);
+/* In the Overlay somebody walks while the layers arrive: their parts are unpacked a few ms per frame, more while the camera rests. */
+let _movedAt = -Infinity;
+spreadLoading(loader, draco, createFrameQueue({ active: () => overlayOn, budget: () => performance.now() - _movedAt < 600 ? 6 : 24 }));
 
 const allMeshes = [];
 const sysMesh = {};                // system index → representative MEP mesh
@@ -1319,6 +1323,8 @@ window.toggleLayer = (key, {bulk=false}={}) => {
         const identityBinding = bindElementSourceIds(gltf);
         dropHiddenObjects(sourceGroup, st.hidden, meta);
         const built = await buildElementRenderTier(THREE, sourceGroup, meta, key);
+        for (const im of built.meshes) ovPatchMaterial(im.material);   // before compiling: the patch changes the program
+        await precompileMeshes(built.meshes);
         return {...built, identityBinding};
       }, releaseElementSource);
     st.meshes = tier.meshes; st.renderStats = tier.stats; st.identityBinding = tier.identityBinding;
@@ -2502,6 +2508,12 @@ const OV_UNIFORMS={ovOn:{value:0},ovFade:{value:new THREE.Vector2(OV.FAR_NONE,OV
 let ovPreset=OV.preset(OV.DEFAULT_RANGE),ovLensCss={on:false,x:0,y:0,r:0},ovPatched=0;
 const ovOcc={state:'idle',mesh:null,scene:new THREE.Scene(),rt:null,triangles:0,elements:0,error:null,level:null,source:null,run:0};
 const OV_OCC_L1_SOURCE='interior/enclosure-l1.glb (Walls)';
+/* Compile the programs of meshes that are about to be added while the driver can still do it beside the frames (parallel
+   shader compile): on their first drawn frame they otherwise stopped a walk for up to half a second (2026-12-28). */
+async function precompileMeshes(meshes){
+ if(!renderer.compileAsync||!meshes?.length)return;const g=new THREE.Group();g.children=[...meshes];   /* children only: the meshes keep their parent */
+ try{await Promise.race([renderer.compileAsync(g,camera,scene),new Promise(r=>setTimeout(r,3000))]);}catch{}
+}
 function ovPatchMaterial(material){
  if(!material||material.userData?.ovPatched)return;material.userData.ovPatched=true;ovPatched++;
  const prev=material.onBeforeCompile,prevKey=material.customProgramCacheKey.bind(material);
@@ -3112,6 +3124,7 @@ function _viewChanged() {
   for (let i = 0; i < 16; i++) { if (_viewSig[i] !== m[i]) { _viewSig[i] = m[i]; changed = true; } if (_viewSig[16 + i] !== p[i]) { _viewSig[16 + i] = p[i]; changed = true; } }
   const w = renderer.domElement.width, h = renderer.domElement.height;
   if (_viewSig[32] !== w || _viewSig[33] !== h) { _viewSig[32] = w; _viewSig[33] = h; changed = true; }
+  if (changed) _movedAt = performance.now();
   return changed;
 }
 renderer.setAnimationLoop((t) => {

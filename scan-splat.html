@@ -11,9 +11,9 @@ body.touch{--tb-h:44px}
 #movePad{position:absolute;bottom:8px;right:8px;display:flex;gap:4px;z-index:2}#movePad button{min-width:var(--tb-h);height:var(--tb-h);padding:0 6px;border:1px solid var(--tb-border);border-radius:var(--tb-radius);background:var(--tb-bg);font:700 13px Arial}
 @media(max-width:520px){#movePad{max-width:150px;flex-wrap:wrap;justify-content:flex-end}}
 </style>
-<script src="twin/scan-assets.js"></script><script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js","@mkkellogg/gaussian-splats-3d":"./twin/vendor/gaussian-splats-3d-0.4.7.mjs"}}</script>
+<script src="twin/scan-assets.js"></script><script src="twin/hosted-captures.js"></script><script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js","@mkkellogg/gaussian-splats-3d":"./twin/vendor/gaussian-splats-3d-0.4.7.mjs"}}</script>
 </head><body data-state="loading">
-<div id="tools"><span id="experiment">EXPERIMENT · May 6 capture</span><span id="zoneLabel" role="status"></span><span id="loading" role="status">Loading reconstruction…</span><button id="reset" disabled>Reset view</button><button id="retry" onclick="location.reload()">Retry</button></div>
+<div id="tools"><span id="experiment">EXPERIMENT · May 6 capture</span><span id="zoneLabel" role="status"></span><span id="loading" role="status">Loading reconstruction…</span><button id="reset" disabled>Reset view</button><button id="photoDetail" hidden title="While you stand still near the walked path, the nearest published 360° photos sharpen the picture where two of them agree. Appearance only, not a measurement.">Photo detail: on</button><button id="retry" onclick="location.reload()">Retry</button></div>
 <div id="movePad" aria-label="Move camera"><button data-move="left" aria-label="Move left">←</button><button data-move="forward" aria-label="Move forward">↑</button><button data-move="back" aria-label="Move backward">↓</button><button data-move="right" aria-label="Move right">→</button><button data-move="up" aria-label="Move up">+Y</button><button data-move="down" aria-label="Move down">−Y</button></div>
 <div id="status">Drag to look · WASD / arrows: move · Q/E: down/up · Shift: faster<br>Experimental appearance · not surveyed geometry · May contain holes and floaters</div>
 <script type="module">
@@ -256,14 +256,22 @@ function stayHeight(cells,x,y,z){let best=Infinity,h=null;for(const c of cells)f
    cells), which is why it is not the default. Pure functions here. */
 const AQ_SCALES=[1,.85,.7,.6,.5],AQ_WINDOW=24,AQ_UP_WAIT=4000,AQ_UP_MAX=60000,AQ_BUDGET_WAIT=5000,AQ_BUDGET_STEP=.75,AQ_STALL=250;
 function aqSlowMs(refreshMs){return Math.max(22,refreshMs*1.4);}   /* below about 45 frames/s on a 60 Hz display; never chases more than the display shows */
+/* When only the frames drawn on the move get smaller (front composer) a lower step costs nothing that lasts: aim at the display's own rate. */
+function aqTightMs(refreshMs){return Math.max(17.8,refreshMs*1.07);}
+/* The first guess, before any frame was measured: the finest step with at most AQ_START_PX pixels (a 1920 x 1080 window at
+   ratio 1.5 is 4.7 million). The measured frames take over from there, in both directions. */
+const AQ_START_PX=2600000;
+function aqStart(pixels){const i=AQ_SCALES.findIndex(s=>pixels*s*s<=AQ_START_PX);return i<0?AQ_SCALES.length-1:i;}
 function aqMedian(a){const v=[...a].sort((x,y)=>x-y);return v.length?v[v.length>>1]:0;}
+/* Frame times come in whole display intervals: with every fourth frame late the median still reads "on time". The mean without the two slowest (a sort or upload landing) does not. */
+function aqMean(a){const v=[...a].sort((x,y)=>x-y).slice(0,-2);return v.length?v.reduce((x,y)=>x+y,0)/v.length:0;}
 function aqState(){return {level:0,samples:[],goodMs:0,lowMs:0,upWait:AQ_UP_WAIT,raisedAt:null,budgetCuts:0,median:0};}
 /* one frame drawn while moving -> 'down' | 'up' | 'budget' | null (q is updated in place) */
-function aqStep(q,intervalMs,nowMs,refreshMs,maxBudgetCuts=0){
+function aqStep(q,intervalMs,nowMs,refreshMs,maxBudgetCuts=0,tight=false){
  if(!(intervalMs>0)||intervalMs>AQ_STALL)return null;   // a stall (cell build, tab switch) says nothing about drawing cost
  q.samples.push(intervalMs);if(q.samples.length>AQ_WINDOW)q.samples.shift();
  if(q.samples.length<AQ_WINDOW)return null;
- const med=q.median=aqMedian(q.samples),slow=aqSlowMs(refreshMs);
+ const slow=tight?aqTightMs(refreshMs):aqSlowMs(refreshMs),med=q.median=tight?aqMean(q.samples):aqMedian(q.samples);
  if(med>slow){
   q.goodMs=0;
   if(q.level<AQ_SCALES.length-1){if(q.raisedAt!==null&&nowMs-q.raisedAt<6000)q.upWait=Math.min(AQ_UP_MAX,q.upWait*2);q.raisedAt=null;q.level++;q.samples.length=0;q.lowMs=0;return 'down';}
@@ -271,7 +279,7 @@ function aqStep(q,intervalMs,nowMs,refreshMs,maxBudgetCuts=0){
   return null;
  }
  q.lowMs=0;
- if(med<=slow*.8){q.goodMs+=intervalMs;if(q.level>0&&q.goodMs>=q.upWait){q.level--;q.goodMs=0;q.raisedAt=nowMs;q.samples.length=0;return 'up';}}
+ if(med<=Math.max(slow*.8,Math.min(slow,refreshMs*1.02))){q.goodMs+=intervalMs;if(q.level>0&&q.goodMs>=q.upWait){q.level--;q.goodMs=0;q.raisedAt=nowMs;q.samples.length=0;return 'up';}}
  else q.goodMs=0;
  return null;
 }
@@ -384,7 +392,21 @@ try{
   for(const [u,e] of cellBytes)if(e.done&&!want.has(u))cellBytes.delete(u);   /* plan moved on: drop finished bytes nobody needs now */
   let inflight=0;for(const e of cellBytes.values())if(!e.done)inflight++;
   for(const u of want){if(inflight>=CELL_PREFETCH)break;if(cellBytes.has(u)||(cellLoading&&cellById.get(cellLoading.id).levels[cellLoading.level].url===u))continue;prefetchCell(u);inflight++;}}
- let cellLoading=null,cellLastLoad=0,cellNear=null,cellLabelKey='',cellMoved=0,cellPose='',cellOrder=[],cellOrderKey='',cellOcc=null;const cellFailed=new Map(),cellTiming={update:0,render:0},cellHidden=new Set();
+ let drawnMoving=false,lastDrawn=[],cellLoading=null,cellLastLoad=0,cellNear=null,cellLabelKey='',cellMoved=0,cellPose='',cellOrder=[],cellOrderKey='',cellOcc=null;const cellFailed=new Map(),cellTiming={update:0,render:0},cellHidden=new Set();
+ const framedParam=name=>params.get(name)??(()=>{try{return parent!==window?new URLSearchParams(parent.location.search).get(name):null;}catch{return null;}})();   /* this page's own, else the framing page's */
+ /* FRONT TO BACK (2026-12-28): the cells are drawn nearest first and finished pixels are skipped (twin/front-composer.mjs).
+    Same picture as far to near; ?front=0 = the old order. Phones keep the old order (their tiled GPUs were not measured); ?front=1 tries it there. */
+ let front=null,frontModes=null;
+ if(cellIndex&&framedParam('front')!=='0'&&(!mobile||framedParam('front')==='1'))try{const m=await import('./twin/front-composer.mjs');front=m.createFrontComposer(THREE,renderer,0x101923);frontModes=m;}catch(e){console.warn('front-to-back drawing unavailable',e);}
+ /* PHOTO DETAIL AT REST (2026-12-28, twin/photo-detail.mjs): while the camera stands still near the walked path, the two nearest
+    published 360° photos lend their detail to the picture where both agree on it. ?photo=0 or the button turns it off. */
+ const DETAIL_STILL=400;let detail=null,detailFading=false,restPicture=null,detailOn=framedParam('photo')!=='0',detailPose='',detailDue=0;const detailButton=document.getElementById('photoDetail');
+ if(front)try{const own=new URL(cellIndexHref).pathname,cap=(window.HostedCaptures?.HOSTED_CAPTURES.captures||[]).find(c=>c.gaussian&&own.endsWith(c.gaussian.path));
+  if(cap){const m=await import('./twin/photo-detail.mjs');detail=m.createPhotoDetail({THREE,renderer,camera,composer:front,background:0x101923,manifests:Object.values(cap.floors).map(f=>new URL(scanAssetURL(f.photo),location.href).href),placements:new URL(`twin/photo-stations-${cap.date}.json`,location.href).href,onChange:()=>{detailFading=true;}});
+   const mark=()=>{detailButton.setAttribute('aria-pressed',String(detailOn));detailButton.textContent=detailOn?'Photo detail: on':'Photo detail: off';};detailButton.hidden=false;mark();detailButton.onclick=()=>{detailOn=!detailOn;mark();detail.stop();detailDue=0;cellDirty=true;};
+   window.splatPhotoDetail=()=>detail.report();}}catch(e){console.warn('photo detail unavailable',e);detail=null;}
+ const frontPrepare=v=>{if(front&&!front.prepare(v)){if(residentCells.size||baseLayer)throw Error('cell cannot be drawn front to back');front.dispose();front=null;}};
+ const compileCell=v=>{const go=()=>renderer.compileAsync(v.splatMesh,camera).catch(()=>{});return renderer.compileAsync&&v.splatMesh?.material?(front?front.inTarget(go):go()):null;};
  if(cellIndex)window.splatCellViewer=id=>residentCells.get(id)?.viewer||null;   /* diagnosis */
  if(cellIndex)window.splatHideCells=ids=>{cellHidden.clear();for(const id of ids||[])cellHidden.add(id);cellDirty=true;return [...cellHidden];};   /* diagnosis: draw without these cells *//* main-thread ms per frame, moving averages */
  const CELL_VIEWS=!mobile&&params.get('views')!=='0';   /* phones: cells only (1 M budget); ?views=0 compares without views */
@@ -398,7 +420,10 @@ try{
  function releaseCell(id){const r=residentCells.get(id);if(!r)return;residentCells.delete(id);r.viewer.dispose().catch(()=>{});cellDirty=true;}
  // loadCell is serialized. One decoder serves all cells, independently of the
  // per-cell depth sorters. Keep the original loader for PLY and progressive mode.
- let decoder=null, decoderFailed=false, decoded=0;const precopied={centers:0,colors:0,packed:0,cov8:0};
+ /* A cell that cannot be downloaded says nothing about the decoder: the load fails and is tried again later (cellFailed). A
+    decoder that breaks is replaced; only after DECODER_TRIES failures in a row are cells unpacked on this thread for the rest
+    of the visit. Until 2026-12-28 one lost request was enough for that, and every later cell then stopped the walk. */
+ const DECODER_TRIES=3;let decoder=null, decoderFailed=false, decoderErrors=0, decoded=0;const precopied={centers:0,colors:0,packed:0,cov8:0};
   /* Texture layouts packed by the worker (2026-12-19). The library's two packing loops are static functions: while a cell
      whose worker sent the packed arrays is being built, a call for exactly that cell's whole range copies them instead.
      ?prepack=0 = the library's own loops. */
@@ -421,16 +446,14 @@ try{
  window.addEventListener('pagehide',()=>decoder?.terminate(),{once:true});
  async function buildStaticCell(v,lv,src,blob,ready=null){   /* ready: arrays already decoded elsewhere (the base layer's own worker) */
   let data=ready;
-  try{if(!data){
-   if(!blob){
-    const response=await fetch(src);
-    if(!response.ok)throw Error('cell '+response.status);
-    blob=await response.blob();
-   }
-   data=await decodeCell(blob,mobile?0:Math.min(shDegree,lv.sh));}
+  if(!data&&!blob){
+   for(let again=true;!blob;)try{const response=await fetch(src);if(!response.ok)throw Error('cell '+response.status);blob=await response.blob();}
+    catch(e){if(!again)throw e;again=false;await new Promise(r=>setTimeout(r,800));}   /* one lost request is not an outage */
+  }
+  try{if(!data){data=await decodeCell(blob,mobile?0:Math.min(shDegree,lv.sh));decoderErrors=0;}
   }catch(e){
-   decoder?.terminate();decoderFailed=true;
-   console.warn('Using synchronous cell loader',e);
+   decoder?.terminate();decoder=null;decoderFailed=++decoderErrors>=DECODER_TRIES;
+   console.warn('Using synchronous cell loader for this cell',e);
    return loadScene(v,src,false,GS.SceneFormat.KSplat);
   }
   const buffer=new GS.SplatBuffer(data.bytes), n=buffer.getSplatCount();
@@ -486,7 +509,7 @@ try{
    :await loadScene(v,src,CELL_PROGRESSIVE,blobURL?(/\.ply$/i.test(lv.url)?GS.SceneFormat.Ply:GS.SceneFormat.KSplat):undefined);
    /* compile its shader off the main thread (parallel shader compile) before the first draw: a new program variant (the
       first view viewer, with per-scene opacity) otherwise compiled on the frame it first appeared (measured 849 ms) */
-   if(renderer.compileAsync&&v.splatMesh?.material)await renderer.compileAsync(v.splatMesh,camera).catch(()=>{});
+   frontPrepare(v);await compileCell(v);
    /* upload its textures now, one cell at a time: views loaded ahead stay invisible, and their uploads (about 0.1 s per
       cell) otherwise all landed on the frame their zone became the camera's (measured 0.9-1.2 s) */
    for(const t of Object.values(v.splatMesh?.splatDataTextures||{}))for(const tex of [t?.texture,...(t?.textures||[])])if(tex?.isTexture)renderer.initTexture(tex);
@@ -506,7 +529,6 @@ try{
     its own (the base shows it), so the planner counts that level as free and the budget left is cellBudget minus the base.
     A cell that has a viewer of its own is left out of the base (baseCull: only the other cells' splats are sorted and
     drawn; drawing the base under the detail cost about 10 fps here). A cell being released is drawn until the base shows it again. */
- const framedParam=name=>params.get(name)??(()=>{try{return parent!==window?new URLSearchParams(parent.location.search).get(name):null;}catch{return null;}})();   /* this page's own, else the framing page's */
  const stayParam=framedParam('stay'),STAY=!cellIndex||stayParam===null||stayParam==='0'?0:Number(stayParam)>1&&Number(stayParam)<=10?Number(stayParam):STAY_DEFAULT;let stayEdge=-1e9;   /* metres from the nearest station the camera may go (0: free, as before) */
  const AWAY=!!cellIndex&&framedParam('away')==='1';let awayOn=false;
  const baseParam=params.get('base')??(()=>{try{return parent!==window?new URLSearchParams(parent.location.search).get('base'):null;}catch{return null;}})();
@@ -534,7 +556,7 @@ try{
       copy is chosen by the cell being built, so two builds must not overlap) */
    while(cellLoading)await new Promise(r=>setTimeout(r,50));
    let n;baseBuilding=true;try{n=await buildStaticCell(v,{sh:0},null,null,data);}finally{baseBuilding=false;}
-   if(renderer.compileAsync&&v.splatMesh?.material)await renderer.compileAsync(v.splatMesh,camera).catch(()=>{});
+   frontPrepare(v);await compileCell(v);
    for(const t of Object.values(v.splatMesh?.splatDataTextures||{}))for(const tex of [t?.texture,...(t?.textures||[])])if(tex?.isTexture)renderer.initTexture(tex);
    if(state==='error'){v.dispose().catch(()=>{});return;}
    const range=new Map(cellIndex.cells.map((c,i)=>[c.id,data.ranges[i]])),layer={viewer:v,count:n,range,hidden:new Set(),applied:new Set(),pending:null,drawn:n,culls:0,ms:Math.round(performance.now()-t0),mergeMs:Math.round(tMerged-t0)};
@@ -619,11 +641,12 @@ try{
   label.textContent=`${count.toLocaleString()} trained splats · ${residentCells.size} of ${cellIndex.cells.length} cells${cellLoading?' · loading…':''}${baseLayer?' · base':''}${qualityNote}`;
  }
  if(cellIndex)cellInspection=()=>({views:CELL_VIEWS?{active:activeZone,pending:pendingZone,soon:soonZone,next:nextZone,switches:viewSwitches,resident:[...residentCells].filter(([id])=>cellById.get(id).view).map(([id,r])=>id+':'+r.opacity.toFixed(2)).length,visible:[...residentCells].filter(([id,r])=>cellById.get(id).view&&r.opacity>.01).length}:null,mode:'cells',id:currentZoneId,cell:cellNear?.id||null,count:cellIndex.cells.length,loaded:loadedZones,resident:residentCells.size,
-  decoded,decoderFailed,precopied:{...precopied},stay:STAY,away:AWAY?awayOn:null,base:{state:baseState,wait:BASE_WAIT||basePace.wait,source:baseSource,fileNote:baseFileNote,calm:BASE_CALM,count:baseLayer?.count||0,drawn:baseLayer?.drawn??0,hidden:baseLayer?.applied.size??0,culls:baseLayer?.culls??0,retiring:baseRetiring.size,ms:baseLayer?.ms??null,mergeMs:baseLayer?.mergeMs??null,shown:baseShown,error:baseError},
+  front:!!front,decoded,decoderFailed,precopied:{...precopied},stay:STAY,away:AWAY?awayOn:null,base:{state:baseState,wait:BASE_WAIT||basePace.wait,source:baseSource,fileNote:baseFileNote,calm:BASE_CALM,count:baseLayer?.count||0,drawn:baseLayer?.drawn??0,hidden:baseLayer?.applied.size??0,culls:baseLayer?.culls??0,retiring:baseRetiring.size,ms:baseLayer?.ms??null,mergeMs:baseLayer?.mergeMs??null,shown:baseShown,error:baseError},
   loading:cellLoading?cellLoading.id+':'+cellById.get(cellLoading.id).levels[cellLoading.level].name:null,loadingSplats:cellLoading?cellLoading.viewer.splatMesh?.getSplatCount?.()??0:null,loadingMs:cellLoading?Math.round(performance.now()-cellLoading.started):null,walls:!!cellOcc,order:cellOrder.slice(-3),loadingBusy:cellLoading?{sort:!!cellLoading.viewer.sortRunning,waiting:cellLoading.viewer.runAfterNextSort?.length??null,init:!!cellLoading.viewer.initialized}:null,budget:cellBudget,updateMs:+cellTiming.update.toFixed(2),renderMs:+cellTiming.render.toFixed(2),
   levels:Object.fromEntries([...residentCells].map(([id,r])=>[id,cellById.get(id).levels[r.level].name]))});
+ window.splatDrawBench=(n=20)=>{const gl=renderer.getContext(),px=new Uint8Array(4),t=[];for(let i=0;i<n+2;i++){const a=performance.now();cellDirty=true;drawCells();gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,px);if(i>1)t.push(performance.now()-a);}t.sort((a,b)=>a-b);return +t[t.length>>1].toFixed(1);};   /* diagnosis: median ms of a full draw with the GPU waited for */
  function drawCells(){   /* every resident cell sorts itself; if any needs a new frame, all are drawn far to near */
-  {const c=camera.position,q=camera.quaternion,k=`${c.x.toFixed(2)},${c.y.toFixed(2)},${c.z.toFixed(2)},${q.x.toFixed(3)},${q.y.toFixed(3)},${q.z.toFixed(3)}`;if(k!==cellPose){cellPose=k;cellMoved=performance.now();}}
+  {const c=camera.position,q=camera.quaternion,k=`${c.x.toFixed(2)},${c.y.toFixed(2)},${c.z.toFixed(2)},${q.x.toFixed(3)},${q.y.toFixed(3)},${q.z.toFixed(3)},${q.w.toFixed(3)}`;if(k!==cellPose){cellPose=k;cellMoved=performance.now();}}
   if(baseLayer){const n=performance.now();if(basePaceAt&&n-cellMoved<CELL_STILL)basePace=paceStep(basePace,n-basePaceAt);basePaceAt=n;}   /* only while moving */
   if(baseLayer)baseCull();   /* first: it may release cells */
   const t0=performance.now(),p=camera.position,key=cellPose+'|'+residentCells.size+'|'+loadedZones;
@@ -631,15 +654,23 @@ try{
   /* With camera-zone views the camera's zone is drawn last, over everything else, as zones mode shows it alone: the other
      zones only fill what its model lacks, and their haze near the camera cannot cover it. */
   const resident=cellOrder.filter(id=>residentCells.has(id)),layers=activeZone?viewLayers(resident,units,activeZone,lastPlan,residentCells,[p.x,p.y,p.z]):null;
-  const order=layers?[...layers.under,...layers.top]:resident;let draw=cellDirty;
+  const order=layers?[...layers.under,...layers.top]:resident;let draw=cellDirty||(!!front&&drawnMoving&&t0-cellMoved>=CELL_STILL);   /* one full picture when the camera comes to rest */
   const dt=Math.min(.1,(t0-lastDraw)/1000);lastDraw=t0;
   for(const id of order){const r=residentCells.get(id);if(r.opacity===undefined||!cellById.get(id).view)continue;   // cross-fade of the camera zone's views
    const target=layers?.targets.get(id)??0;if(r.opacity!==target){r.opacity=fadeToward(r.opacity,target,dt);setViewOpacity(r);draw=true;}}
   if(baseLayer){const v=baseLayer.viewer;v.update();if(v.shouldRender())draw=true;v.renderNextFrame=false;}
   for(const id of order){const v=residentCells.get(id).viewer;v.update();if(v.shouldRender())draw=true;v.renderNextFrame=false;}
   const t1=performance.now();cellTiming.update=cellTiming.update*.95+(t1-t0)*.05;
-  if(!draw)return;renderer.clear();if(baseLayer&&baseShown)baseLayer.viewer.render();   /* under everything: it shows only where no cell covers it */
-  for(const id of order){const r=residentCells.get(id);if(!cellHidden.has(id)&&!(r.opacity<=.01))r.viewer.render();}cellOverlay?.draw();cellDirty=false;cellTiming.render=cellTiming.render*.95+(performance.now()-t1)*.05;
+  if(detail&&detailPose!==cellPose){detail.stop();detailPose=cellPose;detailDue=t0+DETAIL_STILL;}
+  if(!draw){   /* nothing changed: time for the photo detail, or its fade */
+   if(detail&&detailOn&&detailDue&&t0>=detailDue&&lastDrawn.length&&!drawnMoving){detailDue=0;detail.start(lastDrawn,restPicture);}
+   else if(detailFading){detailFading=detail.show();cellOverlay?.draw();}
+   return;}
+  const drawn=[];if(baseLayer&&baseShown)drawn.push(baseLayer.viewer);   /* under everything: it shows only where no cell covers it */
+  for(const id of order){const r=residentCells.get(id);if(!cellHidden.has(id)&&!(r.opacity<=.01))drawn.push(r.viewer);}
+  const moving=t0-cellMoved<CELL_STILL;drawnMoving=moving;
+  lastDrawn=drawn;if(front){const picture=front.draw(drawn.reverse(),{...(moving?frontModes.MOVING:frontModes.REST),scale:moving?AQ.applied:1});if(!moving&&detail){restPicture=picture;detailDue=t0+DETAIL_STILL;if(detailOn)detail.show();}}else{renderer.clear();for(const v of drawn)v.render();}
+  cellOverlay?.draw();cellDirty=false;cellTiming.render=cellTiming.render*.95+(performance.now()-t1)*.05;
  }
  if(cellIndex?.occupancy){const o=cellIndex.occupancy;   /* optional: without it the order is by plain station distance */
   try{const r=await fetch(o.url);if(r.ok){const bits=new Uint8Array(await r.arrayBuffer());if(bits.length*8>=o.shape[0]*o.shape[1]*o.shape[2])cellOcc={...o,bits};}}catch{}}
@@ -689,18 +720,21 @@ try{
  // Loading can outlast a parent role handshake: announce only once the asset is usable.
  send({type:'grimes-camera-ready'});claim();if(BASE_ON)loadBase();
  const forward=new THREE.Vector3(),right=new THREE.Vector3(),move=new THREE.Vector3(),up=new THREE.Vector3(0,1,0);let previous=performance.now(),lastZoneCheck=0,outside=false;
- /* ADAPTIVE QUALITY runtime (QUALITY LOGIC above). Off unless asked for (owner's decision 2026-12-18: the picture keeps its
-    quality by default). ?aq=1 turns it on: resolution while moving only. ?aq=budget also lets it cut the splat budget (a cut
+ /* ADAPTIVE QUALITY runtime (QUALITY LOGIC above). On by default for the cells since 2026-12-28 (the owner asked for the
+    full-screen lag to go; until then it was off, decision of 2026-12-18, because the canvas itself was resized): only frames
+    drawn while the camera moves are smaller, the picture at rest is always the full one. ?aq=0 turns it off, ?aq=1 on. ?aq=budget also lets it cut the splat budget (a cut
     stays for the visit, also at rest). The switch is read from this page's address or, inside scan-compare.html, from that page's. */
  const aqMode=params.get('aq')??(()=>{try{return parent!==window?new URLSearchParams(parent.location.search).get('aq'):null;}catch{return null;}})();
- const AQ={on:aqMode==='1'||aqMode==='budget',ratio:renderer.getPixelRatio(),q:aqState(),applied:1,refresh:1000/60,idle:[],lastMove:-1e9,pos:camera.position.clone(),quat:camera.quaternion.clone(),changes:0,cuts:aqMode==='budget'?(mobile?2:3):0};
- const aqApply=scale=>{if(scale===AQ.applied)return;AQ.applied=scale;renderer.setPixelRatio(Math.max(.5,AQ.ratio*scale));redraw();};
+ const AQ={on:aqMode==='1'||aqMode==='budget'||(!!front&&aqMode!=='0'),ratio:renderer.getPixelRatio(),q:aqState(),applied:1,refresh:1000/60,idle:[],lastMove:-1e9,pos:camera.position.clone(),quat:camera.quaternion.clone(),changes:0,cuts:aqMode==='budget'?(mobile?2:3):0};
+ AQ.q.level=AQ.on&&front?aqStart(renderer.domElement.width*renderer.domElement.height):0;
+ const aqSlow=()=>front?aqTightMs(AQ.refresh):aqSlowMs(AQ.refresh);
+ const aqApply=scale=>{if(scale===AQ.applied)return;AQ.applied=scale;if(!front)renderer.setPixelRatio(Math.max(.5,AQ.ratio*scale));redraw();};   /* the front composer draws into a smaller target instead: the canvas keeps its size */
  const aqNote=()=>{qualityNote=AQ.q.level||AQ.q.budgetCuts?' · reduced detail while moving, to stay smooth on this device':'';cellLabelKey='';if(!cellIndex&&state==='ready')showZone(qualityNote);};
  const aqFrame=(t,interval)=>{
   const moved=!camera.position.equals(AQ.pos)||!camera.quaternion.equals(AQ.quat);AQ.pos.copy(camera.position);AQ.quat.copy(camera.quaternion);
   if(moved){
    const fresh=t-AQ.lastMove>400;AQ.lastMove=t;aqApply(AQ_SCALES[AQ.q.level]);if(fresh)return;   // the first frame after a rest carries the resize
-   const act=aqStep(AQ.q,interval,t,AQ.refresh,cellIndex?AQ.cuts:0);if(!act)return;AQ.changes++;
+   const act=aqStep(AQ.q,interval,t,AQ.refresh,cellIndex?AQ.cuts:0,!!front);if(!act)return;AQ.changes++;
    if(act==='budget'){cellBudget=Math.round(cellBudget*AQ_BUDGET_STEP);}else aqApply(AQ_SCALES[AQ.q.level]);
    aqNote();
   }else if(t-AQ.lastMove>400){
@@ -708,7 +742,7 @@ try{
    if(interval>0&&interval<AQ_STALL){AQ.idle.push(interval);if(AQ.idle.length>AQ_WINDOW)AQ.idle.shift();if(AQ.idle.length===AQ_WINDOW)AQ.refresh=Math.min(34,Math.max(4,aqMedian(AQ.idle)));}
   }
  };
- window.splatQuality=on=>{if(on!==undefined){AQ.on=!!on;if(!AQ.on)aqApply(1);}return aqReport();};const aqReport=()=>({on:AQ.on,budgetCutsAllowed:cellIndex?AQ.cuts:0,scale:AQ_SCALES[AQ.q.level],applied:AQ.applied,pixelRatio:renderer.getPixelRatio(),fullPixelRatio:AQ.ratio,refreshMs:+AQ.refresh.toFixed(2),slowMs:+aqSlowMs(AQ.refresh).toFixed(2),medianMs:+AQ.q.median.toFixed(2),upWaitMs:AQ.q.upWait,budget:cellIndex?cellBudget:null,budgetStart:cellIndex?cellBudgetStart:null,budgetCuts:AQ.q.budgetCuts,changes:AQ.changes});
+ window.splatQuality=on=>{if(on!==undefined){AQ.on=!!on;if(!AQ.on)aqApply(1);}return aqReport();};const aqReport=()=>({on:AQ.on,budgetCutsAllowed:cellIndex?AQ.cuts:0,scale:AQ_SCALES[AQ.q.level],applied:AQ.applied,pixelRatio:renderer.getPixelRatio()*(front?AQ.applied:1),fullPixelRatio:AQ.ratio,refreshMs:+AQ.refresh.toFixed(2),slowMs:+aqSlow().toFixed(2),medianMs:+AQ.q.median.toFixed(2),upWaitMs:AQ.q.upWait,budget:cellIndex?cellBudget:null,budgetStart:cellIndex?cellBudgetStart:null,budgetCuts:AQ.q.budgetCuts,changes:AQ.changes});
  renderer.setAnimationLoop(t=>{const frameMs=t-previous,dt=Math.min(.05,Math.max(0,frameMs/1000));previous=t;if(document.hidden)return;if(AQ.on&&state==='ready')aqFrame(t,frameMs);
   if(held.size&&(!linked||driver==='scan')&&!pendingClaim){forward.set(-Math.sin(yaw),0,-Math.cos(yaw));right.crossVectors(forward,up);move.set(0,0,0);if(held.has('forward'))move.add(forward);if(held.has('back'))move.sub(forward);if(held.has('right'))move.add(right);if(held.has('left'))move.sub(right);if(held.has('up'))move.y++;if(held.has('down'))move.y--;if(move.lengthSq()){move.normalize().multiplyScalar(dt*(held.has('fast')?4:1.4));
    if(STAY){const c=camera.position,s=stayStep(cellIndex.cells,[c.x,c.y,c.z],[move.x,move.y,move.z],STAY);if(s[0]!==move.x||s[1]!==move.y||s[2]!==move.z){stayEdge=t;move.set(s[0],s[1],s[2]);}
