@@ -15,7 +15,7 @@ const args=['--yes','--prefer-offline','--package=esbuild@'+version,'esbuild',so
   '--bundle','--format=esm','--platform=browser','--target=es2022',
   '--external:three','--external:three/*','--legal-comments=inline','--charset=utf8','--log-level=warning'];
 const bundled=spawnSync(process.platform==='win32'?'npx.cmd':'npx',args,{
-  cwd:root,encoding:'utf8',maxBuffer:10*1024*1024,shell:false
+  cwd:root,encoding:'utf8',maxBuffer:10*1024*1024,shell:process.platform==='win32'   // Node no longer starts .cmd files without one; the arguments are constants
 });
 if(bundled.error)throw bundled.error;
 if(bundled.status!==0)throw new Error(bundled.stderr||'Pinned esbuild invocation failed.');

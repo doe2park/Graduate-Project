@@ -28,7 +28,18 @@ async function buildElementRenderTier(THREE, sceneGroup, meta, layerKey, options
   const INSTANCE_MIN_TRIANGLES = Number.isFinite(options.instanceMinTriangles) ? options.instanceMinTriangles : 2000;
   const fragments = [], repeated = new Map(), mergeBuckets = new Map(), meshes = [];
   const stats = { sourceObjects: 0, unidentifiedObjects: 0, unidentifiedNames: [], sourceTriangles: 0, renderTriangles: 0, sourceSegments: 0, renderSegments: 0, mergedMeshes: 0, instancedMeshes: 0, instances: 0, drawCalls: 0 };
-  const tick = () => new Promise(resolve => setTimeout(resolve, 0));
+  /* Until after the next picture: with a bare setTimeout(0) the slices ran back to back and the browser held its frames back to one
+     every 100 ms. The 60 ms timer covers a pane that gets no frames. */
+  const tick = () => new Promise(resolve => {
+    if (typeof requestAnimationFrame !== 'function' || hidden()) { setTimeout(resolve, 0); return; }
+    const late = setTimeout(resolve, 60); requestAnimationFrame(() => { clearTimeout(late); setTimeout(resolve, 0); });
+  });
+  /* Merging a floor takes about 2 s in all, during which someone may be walking in the scan next to it: hand the thread back
+     after SLICE_MS (it ran up to 0.4 s in one go until 2026-12-28). Not in a hidden tab, whose timers fire once a second. */
+  const SLICE_MS = 8, now = () => performance.now(), hidden = () => typeof document !== 'undefined' && document.hidden;
+  let sliceStart = now();
+  const due = () => now() - sliceStart > SLICE_MS && !hidden();
+  const rest = async () => { await tick(); sliceStart = now(); };
   const identity = object => {
     for (let p = object; p; p = p.parent) {
       const id = p.userData.elementId ?? p.name;
@@ -36,8 +47,10 @@ async function buildElementRenderTier(THREE, sceneGroup, meta, layerKey, options
     }
     return null;
   };
-  sceneGroup.traverse(object => {
-    if (!(object.isMesh || object.isLine) || !object.geometry?.attributes.position) return;
+  const sources = [];
+  sceneGroup.traverse(object => { if ((object.isMesh || object.isLine) && object.geometry?.attributes.position) sources.push(object); });
+  for (const object of sources) {
+    if (due()) await rest();
     stats.sourceObjects++;
     const id = identity(object), info = meta[id] || {}, geometry = object.geometry;
     if (id === null) {
@@ -65,7 +78,7 @@ async function buildElementRenderTier(THREE, sceneGroup, meta, layerKey, options
       else stats.sourceSegments += object.isLineSegments ? Math.floor((end-start)/2) : Math.max(0,end-start-1) + (object.isLineLoop && end-start > 1 ? 1 : 0);
       fragments.push(part);
     }
-  });
+  }
   const prepareMaterial = original => {
     const material = original.clone();
     if (!options.preserveMaterial && layerKey === 'structural' && material.emissive) { material.emissive.setHex(0x1e293b); material.emissiveIntensity = 0.25; }
@@ -95,9 +108,25 @@ async function buildElementRenderTier(THREE, sceneGroup, meta, layerKey, options
     decorate(mesh,p,{ ids:parts.map(p=>p.id), renderTier:'instanced' });
     stats.instancedMeshes++; stats.instances += parts.length;
     stats.renderTriangles += Math.floor((p.end-p.start)/3)*parts.length;
-    if (++work % 100 === 0) await tick();
+    if (++work % 100 === 0 || due()) await rest();
   }
-  const normalMatrix = new THREE.Matrix3(), vector = new THREE.Vector3();
+  const normalMatrix = new THREE.Matrix3();
+  /* Vector3.applyMatrix4 / applyMatrix3().normalize() / transformDirection written out: the same double arithmetic in the
+     same order, so the stored floats are identical, without a method call per vertex. */
+  const movePoints = (a, at, n, size, e) => {
+    for (const end = at + n * size; at < end; at += size) {
+      const x = a[at], y = a[at+1], z = a[at+2], w = 1 / (e[3]*x + e[7]*y + e[11]*z + e[15]);
+      a[at] = (e[0]*x + e[4]*y + e[8]*z + e[12]) * w; a[at+1] = (e[1]*x + e[5]*y + e[9]*z + e[13]) * w; a[at+2] = (e[2]*x + e[6]*y + e[10]*z + e[14]) * w;
+    }
+  };
+  const turnUnit = (a, at, n, size, e, c1, c2) => {   // c1, c2: where the 2nd and 3rd column of e start
+    for (const end = at + n * size; at < end; at += size) {
+      const x = a[at], y = a[at+1], z = a[at+2];
+      const u = e[0]*x + e[c1]*y + e[c2]*z, v = e[1]*x + e[c1+1]*y + e[c2+1]*z, w = e[2]*x + e[c1+2]*y + e[c2+2]*z;
+      const s = 1 / (Math.sqrt(u*u + v*v + w*w) || 1);
+      a[at] = u * s; a[at+1] = v * s; a[at+2] = w * s;
+    }
+  };
   /* Merged colour storage. The attribute exists for the selection highlight and is white unless a source supplies vertex
      colours, so it is stored as normalized integers: Uint8 when every value is exactly representable (white fill, or
      Uint8-normalized source colours), Uint16 for Uint16-normalized sources (Uint8 values map exactly too: 257 x v).
@@ -115,7 +144,7 @@ async function buildElementRenderTier(THREE, sceneGroup, meta, layerKey, options
   };
   for (const parts of mergeBuckets.values()) {
     let chunk = [], vertices = 0;
-    const flush = () => {
+    const flush = async () => {
       if (!chunk.length) return;
       const p = chunk[0].part, sourceAttrs = p.geometry.attributes;
       const geometry = new THREE.BufferGeometry(), arrays = {}, sizes = {}, colour = colourStorage(chunk), white = colour ? colour.max : 1;
@@ -124,6 +153,7 @@ async function buildElementRenderTier(THREE, sceneGroup, meta, layerKey, options
       const indexCount = chunk.reduce((n,c)=>n+c.indices.length,0), indices = new (vertices>65535?Uint32Array:Uint16Array)(indexCount);
       const ranges = [];let vertexOffset=0,indexOffset=0;
       for (const {part,indices:localIndices,sourceVertices} of chunk) {
+        if (due()) await rest();
         normalMatrix.getNormalMatrix(part.matrix);
         /* One pass per attribute (not per vertex): the attribute list, the plain-array fast path and the determinant are
            resolved once per fragment. Output arrays are bit-identical to the per-vertex getComponent() loop. */
@@ -140,9 +170,9 @@ async function buildElementRenderTier(THREE, sceneGroup, meta, layerKey, options
             const source=attribute.array;
             for (let i=0;i<count;i++) { const from=sourceVertices[i]*size, at=base+i*size; for (let k=0;k<size;k++) array[at+k]=source[from+k]; }
           } else for (let i=0;i<count;i++) { const sourceIndex=sourceVertices[i], at=base+i*size; for (let k=0;k<size;k++) array[at+k]=attribute.getComponent(sourceIndex,k); }
-          if (name==='position') for (let i=0,at=base;i<count;i++,at+=size) { vector.fromArray(array,at).applyMatrix4(part.matrix);vector.toArray(array,at); }
-          else if (name==='normal') for (let i=0,at=base;i<count;i++,at+=size) { vector.fromArray(array,at).applyMatrix3(normalMatrix).normalize();vector.toArray(array,at); }
-          else if (name==='tangent') for (let i=0,at=base;i<count;i++,at+=size) { vector.fromArray(array,at).transformDirection(part.matrix);vector.toArray(array,at);if(size===4&&flip)array[at+3]*=-1; }
+          if (name==='position') movePoints(array,base,count,size,part.matrix.elements);
+          else if (name==='normal') turnUnit(array,base,count,size,normalMatrix.elements,3,6);
+          else if (name==='tangent') { turnUnit(array,base,count,size,part.matrix.elements,4,8);if(size===4&&flip)for(let i=0,at=base+3;i<count;i++,at+=size)array[at]*=-1; }
         }
         for(let i=0;i<localIndices.length;i++) indices[indexOffset+i]=vertexOffset+localIndices[i];
         if(!part.isLine && part.matrix.determinant()<0)for(let i=0;i<localIndices.length;i+=3){const at=indexOffset+i+1,tmp=indices[at];indices[at]=indices[at+1];indices[at+1]=tmp;}
@@ -159,17 +189,18 @@ async function buildElementRenderTier(THREE, sceneGroup, meta, layerKey, options
       chunk=[];vertices=0;
     };
     for(const part of parts) {
+      if (due()) await rest();
       // Compact each fragment independently: no cross-element vertex sharing,
       // so highlighting one identity cannot change its neighbours.
       const localIndices=[],sourceVertices=[],remap=new Map();
       const append = offset => {const source=part.geometry.index?part.geometry.index.getX(offset):offset;let local=remap.get(source);if(local===undefined){local=sourceVertices.length;remap.set(source,local);sourceVertices.push(source);}localIndices.push(local);};
       if(part.isLine&&!part.object.isLineSegments){for(let i=part.start;i+1<part.end;i++){append(i);append(i+1);}if(part.object.isLineLoop&&part.end-part.start>1){append(part.end-1);append(part.start);}}
       else {const step=part.isLine?2:3,end=part.end-(part.end-part.start)%step;for(let i=part.start;i<end;i++)append(i);}
-      const appendChunk = (indices, sourceVertices) => {
-        if(vertices+sourceVertices.length>MAX_VERTICES)flush();
+      const appendChunk = async (indices, sourceVertices) => {
+        if(vertices+sourceVertices.length>MAX_VERTICES)await flush();
         chunk.push({part,indices,sourceVertices});vertices+=sourceVertices.length;
       };
-      if(sourceVertices.length<=MAX_VERTICES)appendChunk(localIndices,sourceVertices);
+      if(sourceVertices.length<=MAX_VERTICES)await appendChunk(localIndices,sourceVertices);
       else {
         // Bound even one unusually large element; 180000 is divisible by both
         // triangle and line primitive sizes, so no primitive is cut in half.
@@ -180,13 +211,13 @@ async function buildElementRenderTier(THREE, sceneGroup, meta, layerKey, options
             if(local===undefined){local=subVertices.length;subMap.set(source,local);subVertices.push(source);}
             subIndices.push(local);
           }
-          appendChunk(subIndices,subVertices);
-          await tick();
+          await appendChunk(subIndices,subVertices);
+          await rest();
         }
       }
-      if(++work%250===0)await tick();
+      if(++work%250===0)await rest();
     }
-    flush();
+    await flush();
   }
   stats.drawCalls=meshes.length;
   return {meshes,stats};
