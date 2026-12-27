@@ -66,7 +66,7 @@ test('validateRegistration accepts candidates for the right capture only',()=>{
 });
 test('canonical pairs hash matches the Python mirror byte for byte',()=>{
  const d=fixture(),text=RC.canonicalPairsText(d);
- const py=spawnSync('python3',['-c',`import importlib.util,json,sys;s=importlib.util.spec_from_file_location('r',sys.argv[1]);m=importlib.util.module_from_spec(s);s.loader.exec_module(m);sys.stdout.write(m.canonical_pairs_text(json.load(open(sys.argv[2]))))`,path.join(__dirname,'../scripts/registration_fit.py'),FIXTURE],{encoding:'utf8'});
+ const py=spawnSync('python3',['-c',`import importlib.util,json,sys;s=importlib.util.spec_from_file_location('r',sys.argv[1]);m=importlib.util.module_from_spec(s);s.loader.exec_module(m);sys.stdout.buffer.write(m.canonical_pairs_text(json.load(open(sys.argv[2],encoding='utf-8'))).encode('utf-8'))`,path.join(__dirname,'../scripts/registration_fit.py'),FIXTURE],{encoding:'utf8'});
  if(py.status!==0)return;  // python unavailable: covered by the Python suite
  assert.equal(text,py.stdout);
 });

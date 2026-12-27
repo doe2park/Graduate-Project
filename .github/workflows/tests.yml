@@ -1,0 +1,57 @@
+# .github/workflows/tests.yml
+# Unit tests of the V2 branch: no browser, no GPU, no secrets, nothing is published or written back.
+# Files that are not in a plain checkout (scan-assets/, capture-local/, work/) make the tests that need them skip with a reason.
+
+name: Tests
+
+on:
+  push:
+    branches: [codex/campus-twin-v2]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  node:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      # Some tests compare the page's numbers with the Python script that does the same work.
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - run: pip install numpy==2.2.6 tzdata==2026.6
+      - name: Install three.js for the tests
+        run: npm ci
+        working-directory: tools
+      - run: node --test tests/*.test.mjs tests/*.test.cjs
+        env:
+          THREE_MODULE: ${{ github.workspace }}/tools/node_modules/three/build/three.module.js
+          PYTHONDONTWRITEBYTECODE: '1'
+
+  python:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      # Same pins as the pipelines where they have one (requirements-gaussian.txt, bmo-fetch.yml).
+      - run: pip install -r requirements-gaussian.txt requests==2.34.2 python-dotenv==1.2.4 tzdata==2026.6 PyYAML==6.0.5 matplotlib==3.11.2
+      - run: python -m unittest discover -s tests -p 'test_*.py'
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'

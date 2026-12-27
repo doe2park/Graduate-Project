@@ -74,9 +74,11 @@ test('simulator: deterministic, labelled, valid, follows the scenario patterns',
   assert.equal(a['leak-puck'].value, 0, 'leak puck dry');
 });
 
-test('python generator == browser simulator (same values and timestamps); snapshot files valid', async () => {
+/* Windows Python carries no time zone data of its own; without the tzdata package the generator cannot run. Never skipped in CI. */
+const NO_ZONES = !process.env.CI && require('node:child_process').spawnSync('python3', ['-c', "import zoneinfo; zoneinfo.ZoneInfo('America/Los_Angeles')"]).status !== 0;
+test('python generator == browser simulator (same values and timestamps); snapshot files valid', {skip: NO_ZONES && 'python3 without time zone data (pip install tzdata)'}, async () => {
   const out = fs.mkdtempSync(path.join(os.tmpdir(), 'sensor-sim-'));
-  execFileSync('python3', [path.join(root, 'tools/sensor_sim.py'), '--at', '2026-10-26T10:00:00-07:00', '--out', out, '--history'], {env: {...process.env, PYTHONDONTWRITEBYTECODE: '1'}});
+  execFileSync('python3', [path.join(root, 'tools/sensor_sim.py'), '--at', '2026-10-26T10:00:00-07:00', '--out', out, '--history'], {env: {...process.env, PYTHONDONTWRITEBYTECODE: '1', PYTHONUTF8: '1'}});
   const snap = JSON.parse(fs.readFileSync(path.join(out, 'latest.json'), 'utf8')), hist = JSON.parse(fs.readFileSync(path.join(out, 'history', '2026-10-26.json'), 'utf8'));
   assert.deepEqual(V.validate(FS, snap, refs), []); assert.deepEqual(V.validate(FS, hist, refs), []);
   assert.equal(snap.simulated, true); assert.equal(hist.observations.length, 24 * REG.sensors.length);
