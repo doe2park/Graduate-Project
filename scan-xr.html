@@ -81,7 +81,7 @@ body.mr #capture,body.mr #prev,body.mr #station,body.mr #next,body.mr #hires,bod
  .b input[type=range]{height:40px}
 }
 </style>
-<script src="twin/scan-assets.js"></script><script src="twin/hosted-captures.js?v=1"></script><script src="registration-core.js"></script><script src="twin/element-cards.js"></script><script src="twin/xr-core.js?v=11"></script><script src="twin/overlay-visibility.js?v=2"></script><script src="twin/mr-align.js?v=4"></script><script src="twin/sensor-xr.js?v=5"></script><script src="twin/xr-ask.js?v=16"></script>
+<script src="twin/scan-assets.js"></script><script src="twin/hosted-captures.js?v=1"></script><script src="registration-core.js"></script><script src="twin/element-cards.js"></script><script src="twin/context-loss.js?v=1"></script><script src="twin/xr-core.js?v=11"></script><script src="twin/overlay-visibility.js?v=2"></script><script src="twin/mr-align.js?v=4"></script><script src="twin/sensor-xr.js?v=5"></script><script src="twin/xr-ask.js?v=16"></script>
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link rel="preconnect" href="https://www.gstatic.com" crossorigin><link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js" crossorigin>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/","@mkkellogg/gaussian-splats-3d":"https://cdn.jsdelivr.net/npm/@mkkellogg/gaussian-splats-3d@0.4.7/build/gaussian-splats-3d.module.js"}}</script>
 </head><body>
@@ -971,8 +971,14 @@ $('cone').oninput=e=>{state.coneDeg=Number(e.target.value);applyShaderState();};
 $('hires').onclick=()=>setHiRes(!state.hiRes);$('fire').onclick=()=>setFire(!fireOn());$('scene').onclick=()=>setScene(X.toggleScene(gauss.scene));
 $('statsBtn').onclick=()=>{const s=$('stats');s.hidden=!s.hidden;$('statsBtn').setAttribute('aria-pressed',String(!s.hidden));updateStats();};
 addEventListener('resize',()=>{if(renderer.xr.isPresenting||!innerWidth||!innerHeight)return;camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);invalidate();});
-cvs.addEventListener('webglcontextlost',e=>{e.preventDefault();status('Graphics paused · reload this page',true);});
+/* Lost graphics context: a running headset session would only show black, so it is ended and the page shows the message with a reload button. */
+ContextLoss.watch(cvs,{host:document.body,onLost(){status('Graphics stopped · reload this page',true);xrSession?.end().catch(()=>{});}});
 /* ── WebXR (Quest Browser) ── immersive-vr, 'local' reference space, controllers in the rig, snap turn, no smooth locomotion. */
+/* A session that was granted but could not be started is ended again: otherwise the headset stays in it, black, and no button can leave it. */
+async function openXrSession(mode,init){const session=await navigator.xr.requestSession(mode,init);
+ try{await renderer.xr.setSession(session);}catch(e){await dropXrSession(session);throw e;}
+ return session;}
+async function dropXrSession(session){xrSession=null;try{await session?.end();}catch(e){/* already ended */}}
 let xrSession=null,xrSupported=false,xrARSupported=false,activeController=null,pendingPlace=0;
 /* Pointing feedback (2026-10-22): each tracked controller shows a tapered laser ray and a reticle where it hits (menu button = gold,
    service element = amber, assumed floor = flat white ring); hovering a button highlights it and gives a short haptic tick. */
@@ -1041,15 +1047,14 @@ const setT=(id,t)=>{const e=$(id).querySelector('.t');if(e)e.textContent=t;};
 const VR_LABEL=document.getElementById('enterVR')?.querySelector('.t')?.textContent||'Anywhere · VR',MR_LABEL=document.getElementById('enterMR')?.querySelector('.t')?.textContent||'At Grimes · MR';
 /* Which buttons are big: both (nothing chosen yet), or this page's own (an explicit ?place=, or arriving from the other mode's button with &chosen=1). */
 $('entry').dataset.layout=q.get('chosen')==='1'||(MODE_AR&&q.has('place'))?(MODE_AR?'mr':'vr'):'pair';
-$('enterVR').onclick=async()=>{if(xrSession)return xrSession.end();try{
+$('enterVR').onclick=async()=>{if(xrSession)return xrSession.end();let session=null;try{
  renderer.xr.setFramebufferScaleFactor(P.xrScale);
- const session=await navigator.xr.requestSession('immersive-vr',{optionalFeatures:['hand-tracking']});
- await renderer.xr.setSession(session);renderer.xr.setFoveation(P.foveation);xrSession=session;
+ session=await openXrSession('immersive-vr',{optionalFeatures:['hand-tracking']});renderer.xr.setFoveation(P.foveation);xrSession=session;
  if(gauss.dropIn&&gauss.asset?.shDegree>0)gauss.dropIn.setActiveSphericalHarmonicsDegrees(0);   // SH0 in XR even if the desktop loaded the full file
  rig.rotation.set(0,yaw,0);camera.position.set(0,0,0);camera.quaternion.identity();pendingPlace=3;hideCard();setMenu(false);hideAim();deskAim=null;coneFromView();
  session.addEventListener('end',()=>{xrSession=null;hideAim();toast.mesh.visible=false;for(const c of controllers){c.userData.aiming=false;c.userData.reticle.visible=false;setHover(c,null);}U.cone2On.value=0;if(gauss.dropIn&&gauss.asset?.shDegree>0)gauss.dropIn.setActiveSphericalHarmonicsDegrees(gauss.asset.shDegree);rig.rotation.set(0,0,0);camera.position.set(0,0,0);setDesktopLook();setMenu(false);tag.mesh.visible=false;for(const c of controllers)c.userData.ray.visible=false;placeRig();camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);setT('enterVR',VR_LABEL);invalidate();});
  setT('enterVR','Exit VR');
-}catch(e){console.error(e);status('Could not start VR: '+(e.message||e));}};
+}catch(e){console.error(e);await dropXrSession(session);status('Could not start VR: '+(e.message||e));}};
 const prevButtons=new Map();
 /* VR input per frame. LEFT = move hand: stick ↑ hold = aim (arc + target marker + name/distance), release = go, pull back = cancel;
    stick ↓ = step back along the route; ←/→ = snap turn 30°. RIGHT = flashlight: cone follows its ray, trigger = info card,
@@ -1370,14 +1375,13 @@ function mrOnSessionEnd(){xrSession=null;mr.restore=null;if(mrDemoOn()){mr.demo=
  setT('enterMR',MR_LABEL);mr.note='MR session ended · the alignment belonged to that session';mrRefresh();}
 /* Only local-floor is required; 'anchors' (persistent anchors, per origin) is optional so a refusal never blocks MR. */
 const MR_SESSION_INIT={requiredFeatures:['local-floor'],optionalFeatures:['hit-test','anchors','plane-detection','mesh-detection','dom-overlay']};
-const startMR=async()=>{if(xrSession)return xrSession.end();if(!mr.area){status('Landmarks not loaded yet');return;}try{
+const startMR=async()=>{if(xrSession)return xrSession.end();if(!mr.area){status('Landmarks not loaded yet');return;}let session=null;try{
  renderer.xr.setReferenceSpaceType('local-floor');renderer.xr.setFramebufferScaleFactor(P.xrScale);
- const session=await navigator.xr.requestSession('immersive-ar',{...MR_SESSION_INIT,domOverlay:{root:$('mr')}});
- await renderer.xr.setSession(session);renderer.xr.setFoveation(P.foveation);xrSession=session;
+ session=await openXrSession('immersive-ar',{...MR_SESSION_INIT,domOverlay:{root:$('mr')}});renderer.xr.setFoveation(P.foveation);xrSession=session;
  try{if(session.updateTargetFrameRate&&session.supportedFrameRates&&[...session.supportedFrameRates].includes(72))await session.updateTargetFrameRate(72);}catch(e){}
  rig.position.set(0,0,0);rig.rotation.set(0,0,0);camera.position.set(0,0,0);camera.quaternion.identity();hideCard();coneFromView();
  session.addEventListener('end',mrOnSessionEnd);setT('enterMR','Exit MR');mrOnSessionStart(session);
-}catch(e){console.error(e);renderer.xr.setReferenceSpaceType('local');status('Could not start MR: '+(e.message||e));}};
+}catch(e){console.error(e);await dropXrSession(session);renderer.xr.setReferenceSpaceType('local');status('Could not start MR: '+(e.message||e));}};
 $('enterMR').onclick=()=>{if(!xrSession&&$('entry').dataset.layout==='pair'&&mrModeIsDemo()&&mr.ready)mrSetMode('align');return startMR();};   // chooser: At Grimes · MR never starts a demo armed earlier
 /* This room · MR demo: arms Demo here and starts the passthrough session in the same tap (WebXR needs the gesture). On the VR page it opens the MR page armed. */
 $('enterDemo').onclick=()=>{if(!MODE_AR){const u=new URLSearchParams(location.search);u.set('mode','ar');u.set('place','demo');u.set('chosen','1');location.search='?'+u;return;}
@@ -1844,7 +1848,8 @@ function askInspection(){if(!ASK?.on)return {on:false,available:XAOK,state:$('as
    per message and shown in the headset; the photo and services keep rendering. */
 let xrFrameErrors=0,lastXrFrameError=null;
 function xrFrameSafe(){try{if(MODE_AR){if(BD.state!=='off'&&BD.state!=='idle')mrBackdropOff();mrFrame();}else{if(pendingPlace&&--pendingPlace===0){placeRig();if(active>=0)placeTag();}xrInput();}sensorsTick();}
- catch(e){xrFrameErrors++;const m=String(e?.message||e);if(m!==lastXrFrameError){lastXrFrameError=m;console.error('XR frame error (rendering continues):',e);try{status('XR controls error · '+m);}catch(_){}}}}
+ catch(e){xrFrameError(e,'XR controls error');}}
+function xrFrameError(e,label){xrFrameErrors++;const m=String(e?.message||e);if(m!==lastXrFrameError){lastXrFrameError=m;console.error(label+' (the loop continues):',e);try{status(label+' · '+m);}catch(_){}}}
 /* Frame guard (X.frameGuardStep): watches the XR frame interval and lowers the quality when it stays slow. &guard=0 turns it off. */
 let guardWasXr=false,guardT=0;const GUARD_ON=q.get('guard')!=='0'&&!!X?.frameGuardStep;
 function guardApply(announce){updateRadius();const L=FG.levels[guard.level];if(announce)status('Slow frames · quality lowered to '+L.label);if(state.menu)drawMenu();}
@@ -1854,7 +1859,9 @@ function guardFrame(t){const xr=renderer.xr.isPresenting;
  try{if(X.frameGuardStep(guard,dt))guardApply(true);
   const s=FG.levels[guard.level].scale;if(s<1){const f=renderer.xr.getFrame(),ref=renderer.xr.getReferenceSpace(),pose=f&&ref?f.getViewerPose(ref):null;if(pose)for(const v of pose.views)v.requestViewportScale?.(s);}}
  catch(e){if(!guard.error){guard.error=String(e?.message||e);console.warn('frame guard',e);}}}
-renderer.setAnimationLoop((t)=>{
+/* The drawing itself is guarded too, for the same reason: one failed frame is reported and the next one is still asked for. */
+renderer.setAnimationLoop(t=>{try{drawFrame(t);}catch(e){xrFrameError(e,'Drawing error');}});
+function drawFrame(t){
  const xr=renderer.xr.isPresenting;guardFrame(t);
  if(xr)xrFrameSafe();
  else{if(!pointerInside&&!drag)coneFromViewIfIdle();try{sensorsTick();}catch(e){console.error('sensors',e);}}
@@ -1864,7 +1871,7 @@ renderer.setAnimationLoop((t)=>{
  renderer.render(scene,camera);renderCount++;const r=renderer.info.render;lastInfo={calls:r.calls,triangles:r.triangles,lines:r.lines,points:r.points};
  // The splat sort triggers on the camera's LOCAL pose; rig moves (jump, teleport, snap turn) do not change it, so force one sort.
  const v=gauss.dropIn?.viewer;if(gauss.pendingSort&&v&&gauss.dropIn.visible&&v.initialized&&!v.sortRunning){gauss.pendingSort=false;v.runSplatSort(true);gauss.busyFrames=3;}
-});
+}
 /* Outside XR the page renders on demand; while a splat sort is in flight (worker), keep drawing until it lands. */
 function gaussBusy(){const d=gauss.dropIn;if(!d||!d.visible)return false;if(d.viewer.sortRunning||gauss.pendingSort){gauss.busyFrames=3;return true;}if(gauss.busyFrames>0){gauss.busyFrames--;return true;}return false;}
 let lastIdleCone='';function coneFromViewIfIdle(){const s=camera.quaternion.toArray().join();if(s!==lastIdleCone){lastIdleCone=s;coneFromView();}}

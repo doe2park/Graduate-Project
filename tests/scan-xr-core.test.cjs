@@ -73,12 +73,12 @@ test('placement consistency with scan-compare convert(): same camera-relative di
   }
 });
 
-test('photo sphere orientation matches scan-photo stationOrientation (Three.js)', async () => {
+test('photo sphere orientation matches scan-photo stationOrientation (Three.js)', SCANS, async t => {
   let THREE;
   for (const c of [process.env.THREE_MODULE, path.join(root, 'tools/node_modules/three/build/three.module.js')].filter(Boolean)) {
     try { THREE = await import(pathToFileURL(c).href); break; } catch {}
   }
-  if (!THREE) return test.skip?.('three not installed');
+  if (!THREE) return t.skip('three not installed');
   const axis = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2), center = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
   const ref = (e57, d) => { const q = new THREE.Quaternion().copy(axis).multiply(new THREE.Quaternion().fromArray(e57)).multiply(axis.clone().invert()).multiply(center); return d ? new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), d * Math.PI / 180).multiply(q) : q; };
   for (const e57 of [MANIFESTS.may.stations[0].e57Quaternion, MANIFESTS.sep.stations[5].e57Quaternion, [0.1, 0.2, 0.3, 0.927].map((v, _, a) => v / Math.hypot(...a))]) for (const d of [0, 3.5, -170]) {
