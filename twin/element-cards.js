@@ -1,6 +1,8 @@
 /* twin/element-cards.js — shared, pure element-card helpers (no DOM, no network, no Three.js).
    Single source for the Walk-mode gaze card in grimes-bim-viewer.html and the Overlay-Lens info card in
    scan-compare.html / scan-bim.html. See docs/ELEMENT_FEEDS.md for the tier ladder.
+   Also the one source of the reading-status rules (timestamp parser, age text, LIVE / LATEST, which readings count as a
+   building): plan-models/campus-energy.js and campus-energy-dashboard.html take them from here.
 
    Honesty rules (thesis principle, do not weaken):
    - LIVE only for a finite reading <= 45 min old from an explicit element feed (element-feeds.json).
@@ -20,40 +22,103 @@
 
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-/* BMO naive timestamps are America/Los_Angeles wall time; DST-fold readings are ambiguous -> NaN (TIME UNKNOWN). */
+const NO_READING_TEXT = 'No reading in this window';
+/* ── Reading status: the shared rules ──
+   LIVE = finite value no older than 45 min. LATEST = older, grey, with its Pacific time and age. A stamp more than 5 min ahead
+   of now, or inside a DST fold or gap, names no usable instant: time unknown, never LIVE. No value = em dash, never 0. */
+const LIVE_MAX_MS = 45 * 60000, FUTURE_MS = 5 * 60000;
+const PT_FULL = new Intl.DateTimeFormat('en-US', {timeZone: 'America/Los_Angeles', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23'});
+const PT_CLOCK = new Intl.DateTimeFormat('en-US',{timeZone:'America/Los_Angeles',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+const stampCache = new Map();
+/* BMO naive timestamps are America/Los_Angeles wall time -> epoch ms. NaN when the wall time names no instant (DST gap, 30 Feb) or two (fold). */
 function bmoTimestamp(raw) {
   const text = String(raw || '').trim();
   if (/Z$|[+-]\d{2}:?\d{2}$/.test(text)) return Date.parse(text);
   const m = text.match(/^(\d{4})-(\d\d)-(\d\d)[ T](\d\d):(\d\d)(?::(\d\d))?$/);
   if (!m) return NaN;
-  const target = Date.UTC(+m[1],+m[2]-1,+m[3],+m[4],+m[5],+(m[6]||0));
-  const fmt = new Intl.DateTimeFormat('en-US',{timeZone:'America/Los_Angeles',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
-  const wall = at => { const p=Object.fromEntries(fmt.formatToParts(at).map(x=>[x.type,x.value]));return Date.UTC(+p.year,+p.month-1,+p.day,+p.hour,+p.minute,+p.second); };
-  let at=target;
-  for(let i=0;i<3;i++) at+=target-wall(at);
-  // Naive readings during a DST fold cannot identify which occurrence was measured.
-  if(wall(at)!==target || wall(at-3600000)===target || wall(at+3600000)===target) return NaN;
+  if (stampCache.has(text)) return stampCache.get(text);
+  const want = [+m[1], +m[2], +m[3], +m[4], +m[5], +(m[6] || 0)], wall = Date.UTC(want[0], want[1] - 1, ...want.slice(2)), hits = [];
+  for (const offset of [7, 8]) {
+    const at = wall + offset * 3600000, p = {};
+    for (const x of PT_FULL.formatToParts(at)) p[x.type] = +x.value;
+    if ([p.year, p.month, p.day, p.hour, p.minute, p.second].every((v, i) => v === want[i])) hits.push(at);
+  }
+  const at = hits.length === 1 ? hits[0] : NaN;
+  if (stampCache.size > 200000) stampCache.clear();
+  stampCache.set(text, at);
   return at;
+}
+function ageText(ms) {
+  if (ms < 45000) return 'just now';
+  if (ms < 3600000) return Math.max(1, Math.round(ms / 60000)) + ' min ago';
+  if (ms < 86400000) return Math.floor(ms / 3600000) + 'h ago';
+  return Math.floor(ms / 86400000) + 'd ago';
+}
+/* -> {state: missing | unknown | live | latest, at, ageMs, badge, text}; at is null unless the time is usable. */
+function readingStatus(value, ts, now = Date.now()) {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return {state: 'missing', at: null, badge: 'NO READING', text: NO_READING_TEXT};
+  const at = bmoTimestamp(ts);
+  if (!Number.isFinite(at) || at > now + FUTURE_MS) return {state: 'unknown', at: null, badge: 'LATEST', text: 'LATEST · time unknown'};
+  const ageMs = Math.max(0, now - at);
+  if (ageMs <= LIVE_MAX_MS) return {state: 'live', at, ageMs, badge: 'LIVE', text: 'LIVE · BMO'};
+  return {state: 'latest', at, ageMs, badge: 'LATEST', text: 'LATEST · ' + PT_CLOCK.format(at) + ' · ' + ageText(ageMs)};
+}
+/* May this row of campus_energy.json stand for a whole building (totals, rankings)? Not when an expected meter is missing,
+   the meters are known to be only part of the building, or the meter has read a flat 0 for hours. Rows of an older feed
+   without these fields count as before. */
+function countsAsBuilding(row) {
+  return !!row && Number.isFinite(row.kw) && !row.partial && row.scope_complete !== false && !row.suspect;
+}
+/* Why a row does not count, in words, or ''. */
+function scopeText(row) {
+  if (!row || !Number.isFinite(row.kw)) return '';
+  const ids = v => Array.isArray(v) ? v.join(', ') : '';
+  const out = [];
+  if (row.partial) {
+    const missing = ids(row.meters_missing), got = ids(row.meters_reporting) || String(row.meter || '').split('+').join(', ');
+    out.push('Partial: ' + (got ? 'meter ' + got + ' only' : 'a meter is missing') + (missing ? ', no reading from ' + missing : ''));
+  } else if (row.scope_complete === false) out.push('Part of the building' + (row.scope_note ? ': ' + row.scope_note : ''));
+  if (row.suspect) out.push('0 kW without a break since ' + (row.suspect.since || 'unknown') + ': meter suspect');
+  return out.join(' · ');
+}
+/* Stored points [{x: epoch ms, kw}] -> one per 15-minute slot, as scripts/energy_rules.py collapse_slots: rows within 60 s are one
+   observation (keep the higher: a sum that lacks a meter is never above the complete sum), then the one nearest the quarter hour. */
+function oneRowPerSlot(points) {
+  const slots = new Map(), SLOT = 900000;
+  for (const p of points) { const k = Math.floor((p.x + 90000) / SLOT); if (slots.has(k)) slots.get(k).push(p); else slots.set(k, [p]); }
+  const out = [];
+  for (const [k, rows] of slots) {
+    const groups = [];
+    for (const p of rows.sort((a, b) => a.x - b.x)) { const g = groups[groups.length - 1]; if (g && p.x - g[g.length - 1].x <= 60000) g.push(p); else groups.push([p]); }
+    const near = groups.reduce((a, b) => Math.abs(b[0].x - k * SLOT) < Math.abs(a[0].x - k * SLOT) ? b : a);
+    out.push(near.reduce((a, b) => b.kw > a.kw ? b : a));
+  }
+  return out.sort((a, b) => a.x - b.x);
+}
+/* Why a stored row must not be read as this building's demand (data/meter_registry.json), or null. Naive Pacific stamps compare as text.
+   opts: repaired = the row is from a repaired day file; completeFrom = index.json complete_rows_from. */
+function excludedReason(registry, id, ts, opts = {}) {
+  const p = registry?.buildings?.[id]?.periods?.filter(x => x.valid_to == null).pop();
+  if (p?.valid_from && ts < p.valid_from) return 'read from another logger or meter set';
+  if (opts.repaired) return null;
+  for (const x of registry?.excluded_periods || []) {
+    if (x.buildings !== 'all' && !(x.buildings || []).includes(id)) continue;
+    const to = x.to || opts.completeFrom;
+    if (ts >= x.from && (!to || ts <= to)) return x.reason || 'excluded period';
+  }
+  return null;
 }
 function meterReading(m) {
   const kw = m?.latest?.kw;
   const value = Number.isFinite(kw) ? kw : null;
   const raw = m?.latest?.t || m?.latest?.timestamp;
-  const at = bmoTimestamp(raw);
-  const age = Date.now() - at;
-  return {value, at, state: value == null ? 'OFFLINE' : !Number.isFinite(at) ? 'TIME UNKNOWN'
-    : age > 45 * 60 * 1000 || age < -5 * 60 * 1000 ? 'STALE' : 'LIVE'};
+  const s = readingStatus(value, raw), at = value == null ? bmoTimestamp(raw) : s.at ?? NaN;
+  return {value, at, state: {missing: 'OFFLINE', unknown: 'TIME UNKNOWN', live: 'LIVE', latest: 'STALE'}[s.state]};
 }
-/* Shared reading vocabulary (weekly-report safe): LIVE = finite value no older than 45 min;
-   LATEST = older finite value, neutral grey, with its Pacific-time age; no value = em dash. */
-const PT_CLOCK = new Intl.DateTimeFormat('en-US',{timeZone:'America/Los_Angeles',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
 function readingAgeText(at, now = Date.now()) {
   if (!Number.isFinite(at)) return 'Last reading time unavailable';
-  const mins = Math.max(0, Math.round((now - at) / 60000));
-  const ago = mins < 60 ? mins + 'm ago' : mins < 2880 ? Math.floor(mins / 60) + 'h ago' : Math.floor(mins / 1440) + 'd ago';
-  return `Last reading ${PT_CLOCK.format(at)} · ${ago}`;
+  return `Last reading ${PT_CLOCK.format(at)} · ${ageText(Math.max(0, now - at))}`;
 }
-const NO_READING_TEXT = 'No reading in this window';
 function readingDisplay(r) {
   if (r.value == null) return {label: 'NO READING', cls: 'badge na', note: NO_READING_TEXT, live: false};
   if (r.state === 'LIVE') return {label: 'LIVE', cls: 'badge', note: '', live: true};
@@ -215,7 +280,8 @@ function lensCardPosition({cx, cy, r, w, h, vw, vh, mobile, bottomInset = 0, mar
   return {x: Math.round(x), y: Math.round(y)};
 }
 
-return {esc, bmoTimestamp, meterReading, PT_CLOCK, readingAgeText, NO_READING_TEXT, readingDisplay, aggregateReadings, fmtKw, modelledShare,
+return {LIVE_MAX_MS, FUTURE_MS, ageText, readingStatus, countsAsBuilding, scopeText, oneRowPerSlot, excludedReason,
+  esc, bmoTimestamp, meterReading, PT_CLOCK, readingAgeText, NO_READING_TEXT, readingDisplay, aggregateReadings, fmtKw, modelledShare,
   GAZE_DWELL_MS, GAZE_GRACE_MS, GAZE_TIER_CLASS, elementFeedEntry, elementFeedTier, gazeDwell, adjustmentLine, gazeCardHtml,
   LENS_PROBE, LENS_PICK, cardMeta, lensProbeMessage, parseLensProbe, lensPickMessage, parseLensPick, lensCardPosition};
 });

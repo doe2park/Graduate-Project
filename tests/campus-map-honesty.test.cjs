@@ -1,5 +1,6 @@
 // Pure-function tests for the data-honesty helpers of the retired campus map (legacy/grimes-campus-map-arcgis.html) and of the
-// 3D campus energy layer (plan-models/campus-energy.js), which carries the same helper block verbatim.
+// 3D campus energy layer (plan-models/campus-energy.js). The layer takes its timestamp and LIVE / LATEST rules from twin/element-cards.js;
+// the retired map keeps its frozen copy, and tests/reading-rules.test.cjs holds the two to the same answers.
 // No browser needed: extracts the /* MAP DATA HELPERS */ block and runs it in a vm sandbox.
 const {test}=require('node:test');const assert=require('node:assert/strict');const fs=require('fs'),vm=require('vm'),path=require('path');
 const file=process.env.CAMPUS_MAP||path.join(__dirname,'../legacy/grimes-campus-map-arcgis.html');
@@ -153,11 +154,9 @@ test('"typical" comes from the current Pacific hour-of-week baseline, not the re
 const root=path.join(__dirname,'..');
 const energySrc=fs.readFileSync(path.join(root,'plan-models/campus-energy.js'),'utf8');
 function blockOf(src,start,end){const a=src.indexOf(start);if(a<0)return '';const b=src.indexOf(end,a);return b<0?'':src.slice(a,b)}
+const sharedSrc=fs.readFileSync(path.join(root,'twin/element-cards.js'),'utf8');
 function loadEnergy(){const ctx={console,Date,Number,Math,Intl,String,Object,Array,isFinite,isNaN,parseInt,parseFloat};vm.createContext(ctx);
-  vm.runInContext(blockOf(energySrc,'/* MAP DATA HELPERS */','/* END MAP DATA HELPERS */')+blockOf(energySrc,'/* ENERGY LAYER','/* END ENERGY LAYER */'),ctx);return ctx}
-test('3D energy layer carries the map helper block verbatim',()=>{
-  const a=block('/* MAP DATA HELPERS */','/* END MAP DATA HELPERS */'),b=blockOf(energySrc,'/* MAP DATA HELPERS */','/* END MAP DATA HELPERS */');
-  assert.ok(a.length>100);assert.equal(b,a)});
+  vm.runInContext(sharedSrc+'\n'+blockOf(energySrc,'/* MAP DATA HELPERS */','/* END MAP DATA HELPERS */')+blockOf(energySrc,'/* ENERGY LAYER','/* END ENERGY LAYER */'),ctx);return ctx}
 test('kW classes are the old legend: <100 low, 100-300 medium, >300 high, no reading grey',()=>{const c=loadEnergy();
   assert.equal(c.kwClass(99.9),'lo');assert.equal(c.kwClass(100),'mid');assert.equal(c.kwClass(300),'mid');assert.equal(c.kwClass(300.1),'hi');
   assert.equal(c.kwClass(0),'lo');assert.equal(c.kwClass(null),'na');assert.equal(c.kwClass(NaN),'na')});
@@ -196,7 +195,7 @@ test('old map address forwards to the 3D campus energy layer; legacy copy uses p
   assert.match(source,/return '\.\.\/campus-twin\/\?'/)});
 // ---- shared latest-reading block (3D card and energy dashboard) ----
 function loadReading(){const ctx={console,Date,Number,Math,Intl,String,Object,Array,isFinite,isNaN,parseInt,parseFloat};vm.createContext(ctx);
-  vm.runInContext(blockOf(energySrc,'/* MAP DATA HELPERS */','/* END MAP DATA HELPERS */')+blockOf(energySrc,'/* ENERGY LAYER','/* END ENERGY LAYER */')+blockOf(energySrc,'/* READING BLOCK','/* END READING BLOCK */'),ctx);return ctx}
+  vm.runInContext(sharedSrc+'\n'+blockOf(energySrc,'/* MAP DATA HELPERS */','/* END MAP DATA HELPERS */')+blockOf(energySrc,'/* ENERGY LAYER','/* END ENERGY LAYER */')+blockOf(energySrc,'/* READING BLOCK','/* END READING BLOCK */'),ctx);return ctx}
 test('reading block: same words as the 3D card, escaped, no guess when stale',()=>{const c=loadReading();
   const b168=new Array(168).fill(50);b168[0*24+11]=40;const base={buildings:{x:{baseline168:b168,n_hours:800}}};
   const feed={buildings:{x:{name:'X <Hall>',kw:146,timestamp:'2026-09-07 11:45:00'},old:{name:'Old',kw:500,timestamp:'2026-09-05 11:00:00'},s:{name:'S',kw:null,electricity_channels:[{kw:4}]}}};

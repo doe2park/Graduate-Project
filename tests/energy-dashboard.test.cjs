@@ -1,6 +1,6 @@
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict'),{test}=require('node:test');
 const html=fs.readFileSync('campus-energy-dashboard.html','utf8');
-const source=html.match(/<script id="energy-model">([\s\S]*?)<\/script>/)?.[1]||'';
+const source=fs.readFileSync('twin/element-cards.js','utf8')+'\n'+(html.match(/<script id="energy-model">([\s\S]*?)<\/script>/)?.[1]||'');
 const c={Intl,Date};vm.createContext(c);vm.runInContext(source,c);
 test('Pacific observations convert independently of machine timezone, DST ambiguity is unavailable',()=>{
  assert.equal(typeof c.observedTime,'function');
@@ -22,10 +22,10 @@ test('period uses elapsed observation time, not a last-96 assumption; no-data st
 });
 test('data age is explicit without an arbitrary stale classification',()=>{
  assert.equal(typeof c.freshness,'function');const now=Date.parse('2026-10-13T02:00:00Z');
- assert.equal(c.freshness({kw:0,timestamp:'2026-10-12 18:45:00'},now).label,'15 minutes ago');
- assert.equal(c.freshness({kw:10,timestamp:'2026-10-11 18:45:00'},now).label,'1 day ago');
+ assert.equal(c.freshness({kw:0,timestamp:'2026-10-12 18:45:00'},now).label,'LIVE · 15 min ago');
+ assert.equal(c.freshness({kw:10,timestamp:'2026-10-11 18:45:00'},now).label,'LATEST · 18:45 · 1d ago');
  assert.equal(c.freshness({kw:null,timestamp:'2026-10-12 18:45:00'},now).label,'No reading');
- assert.equal(c.freshness({kw:10,timestamp:'2026-10-14 18:45:00'},now).label,'Time unknown');
+ assert.equal(c.freshness({kw:10,timestamp:'2026-10-14 18:45:00'},now).label,'LATEST · time unknown');
 });
 test('CSV retains source observations and units, quotes cells and neutralizes formula text',()=>{
  assert.equal(typeof c.exportCSV,'function');

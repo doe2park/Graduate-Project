@@ -68,7 +68,7 @@ test('bar tab, panel link and the notes link all read the chosen building when u
 // ---- dashboard: the default building is labelled as the default
 function dashboard(search) {
   const elements = {}; const element = id => elements[id] ??= ({id, innerHTML: '', textContent: '', value: '', hidden: true, href: 'https://example.test/source', addEventListener() {}, insertAdjacentHTML(_, v) { this.innerHTML += v; }});
-  const source = html.match(/<script id="energy-model">([\s\S]*?)<\/script>/)[1];
+  const source = fs.readFileSync(path.join(root, 'twin/element-cards.js'), 'utf8') + '\n' + html.match(/<script id="energy-model">([\s\S]*?)<\/script>/)[1];
   const ui = html.match(/<script>\nconst DATA_URL[\s\S]*?<\/script>/)[0].replace(/^<script>/, '').replace(/<\/script>$/, '').replace('load();setInterval(load,60000);', '');
   const ctx = {Intl, Date, URL, URLSearchParams, document: {getElementById: element, querySelectorAll: () => []}, location: {search, href: 'https://x.test/campus-energy-dashboard.html' + search}, history: {state: null, replaceState() {}}};
   vm.createContext(ctx); vm.runInContext(source + ui, ctx);

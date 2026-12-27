@@ -1,32 +1,18 @@
 // Campus energy layer for the campus view (viewer.js loads it with import() in ?view=campus only). Data and wording, no three.js.
 // The energy dashboard (../campus-energy-dashboard.html) imports it too, for the shared reading block and the kW colour classes.
-// The MAP DATA HELPERS block below is a verbatim copy of the one in legacy/grimes-campus-map-arcgis.html: the 3D card reads a building
-// exactly as the retired map did (Pacific timestamps, LIVE / LATEST ladder, "No reading in this window"). tests/campus-map-honesty.test.cjs
-// checks that both copies are identical and unit-tests them.
+// Timestamps, age text, LIVE / LATEST and "does this row stand for the building" come from ../twin/element-cards.js, the one source of
+// these rules for this module, the element cards and the energy dashboard. tests/reading-rules.test.cjs holds the three together.
 // Data: the machine-owned `data` branch, read only (campus_energy.json, campus_energy_history.json, energy_baseline.json).
+import '../twin/element-cards.js';
 /* MAP DATA HELPERS */
 /* Pure functions, unit-tested by tests/campus-map-honesty.test.cjs.
    Vocabulary (AGENTS.md data-honesty ladder): LIVE (finite value, <=45 min old) ·
    LATEST · HH:MM · Nh ago (older, neutral grey, Pacific) · "—" + "No reading in this window".
    BMO timestamps are naive America/Los_Angeles wall time. Nothing here assumes sample spacing. */
-var LIVE_MAX_MS=45*60000;
+var {LIVE_MAX_MS,FUTURE_MS,bmoTimestamp,ageText,readingStatus,countsAsBuilding,scopeText,excludedReason}=globalThis.ElementCards;
 var HOME_KW=1.25; // rough continuous demand of an average US home (~11 MWh/yr, EIA RECS); illustrative only
 var PT_ZONE='America/Los_Angeles';
 function escHtml(v){return String(v==null?'':v).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
-function bmoTimestamp(raw){
-  var text=String(raw||'').trim();
-  if(/Z$|[+-]\d{2}:?\d{2}$/.test(text))return Date.parse(text);
-  var m=text.match(/^(\d{4})-(\d\d)-(\d\d)[ T](\d\d):(\d\d)(?::(\d\d))?$/);
-  if(!m)return NaN;
-  var target=Date.UTC(+m[1],+m[2]-1,+m[3],+m[4],+m[5],+(m[6]||0));
-  var fmt=new Intl.DateTimeFormat('en-US',{timeZone:PT_ZONE,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
-  function wall(at){var p={};fmt.formatToParts(at).forEach(function(x){p[x.type]=x.value});return Date.UTC(+p.year,+p.month-1,+p.day,+p.hour,+p.minute,+p.second)}
-  var at=target;
-  for(var i=0;i<3;i++)at+=target-wall(at);
-  // A naive reading inside a DST fold cannot say which occurrence was measured.
-  if(wall(at)!==target||wall(at-3600000)===target||wall(at+3600000)===target)return NaN;
-  return at;
-}
 function ptParts(ms){
   var fmt=new Intl.DateTimeFormat('en-US',{timeZone:PT_ZONE,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',weekday:'short',hourCycle:'h23'});
   var p={};fmt.formatToParts(ms).forEach(function(x){p[x.type]=x.value});
@@ -34,27 +20,17 @@ function ptParts(ms){
   return {hour:+p.hour,dow:dow,hhmm:p.hour+':'+p.minute,day:p.year+'-'+p.month+'-'+p.day};
 }
 function baselineKey(ms){var p=ptParts(ms);return {wdayMon0:p.dow,hr:p.hour}}
-function ageText(ms){
-  if(ms<45000)return 'just now';
-  if(ms<3600000)return Math.max(1,Math.round(ms/60000))+' min ago';
-  if(ms<86400000)return Math.floor(ms/3600000)+'h ago';
-  return Math.floor(ms/86400000)+'d ago';
-}
 function fmtKw(v){return v>=100?Math.round(v).toLocaleString('en-US'):v.toFixed(1)}
 function readingState(kw,ts,now){
-  if(typeof kw!=='number'||!isFinite(kw))return {state:'missing',kw:null,at:null,badge:'NO READING',text:'No reading in this window',value:'—'};
-  var at=bmoTimestamp(ts);
-  if(!isFinite(at)||at>now+300000)return {state:'unknown',kw:kw,at:null,badge:'LATEST',text:'LATEST · time unknown',value:fmtKw(kw)};
-  var age=Math.max(0,now-at);
-  if(age<=LIVE_MAX_MS)return {state:'live',kw:kw,at:at,ageMs:age,badge:'LIVE',text:'LIVE · BMO',value:fmtKw(kw)};
-  return {state:'latest',kw:kw,at:at,ageMs:age,badge:'LATEST',text:'LATEST · '+ptParts(at).hhmm+' · '+ageText(age),value:fmtKw(kw)};
+  var s=readingStatus(kw,ts,now);
+  return Object.assign({kw:s.state==='missing'?null:kw,value:s.state==='missing'?'—':fmtKw(kw)},s);
 }
 function timedSeries(history,now){
   var seen={},out=[];
   (Array.isArray(history)?history:[]).forEach(function(p){
     if(!p||typeof p.kw!=='number'||!isFinite(p.kw))return;
     var x=bmoTimestamp(p.ts);
-    if(!isFinite(x)||x>now+300000||seen[x])return;
+    if(!isFinite(x)||x>now+FUTURE_MS||seen[x])return;
     seen[x]=1;out.push({x:x,kw:p.kw,ts:p.ts});
   });
   return out.sort(function(a,b){return a.x-b.x});
@@ -161,7 +137,9 @@ function vsTypical(kw,atMs,doc,id){
   if(!bl||!(bl.mean>0))return null;
   var pct=(kw-bl.mean)/bl.mean*100,bk=baselineKey(atMs);
   var dayLbl=['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'][bk.wdayMon0],hrLbl=(bk.hr%12||12)+(bk.hr<12?' AM':' PM');
-  var r={pct:pct,typicalKw:bl.mean,tier:bl.tier,tierNote:bl.tier===1?'':bl.tier===2?'broad estimate':'rough estimate'};
+  // the baseline holds ordinary days only (scripts/build_baseline.py special_days): say so on a holiday
+  var special=doc.special_days&&doc.special_days[ptParts(atMs).day]||null;
+  var r={pct:pct,typicalKw:bl.mean,tier:bl.tier,special:special,tierNote:special?special+': compared with an ordinary day':bl.tier===1?'':bl.tier===2?'broad estimate':'rough estimate'};
   if(Math.abs(pct)<8){r.dir='flat';r.sym='≈';r.summary='right around what\'s usual for a '+dayLbl+' '+hrLbl}
   else if(pct>0){r.dir='up';r.sym='+'+Math.round(pct)+'%';r.summary='above what\'s typical for a '+dayLbl+' '+hrLbl}
   else{r.dir='down';r.sym=Math.round(pct)+'%';r.summary='below what\'s typical for a '+dayLbl+' '+hrLbl}
@@ -190,11 +168,11 @@ function energyCard(id,feed,hist,base,now,onRoster){
   var stale=rs.state==='missing'||rs.state==='unknown'||!(rs.ageMs<=STALE_MS);
   var pts=last24h(hist&&hist[id],now),peak=null;
   if(pts)pts.forEach(function(p){if(peak===null||p.kw>peak)peak=p.kw});
-  var cmp=!stale&&rs.at?vsTypical(rs.kw,rs.at,base,id):null;
-  var meters=live?meterTopology(live.meter,live.meters_configured):[],on=meters.filter(function(m){return m.active});
-  return {id:id,name:live&&live.name||null,inFeed:!!live,onRoster:!!onRoster,rs:rs,stale:stale,cls:stale?'na':kwClass(rs.kw),
+  var cmp=!stale&&rs.at&&!(live&&(live.partial||live.suspect))?vsTypical(rs.kw,rs.at,base,id):null;
+  var meters=live?meterTopology(live.meter,live.meters_expected||live.meters_configured):[],on=meters.filter(function(m){return m.active});
+  return {id:id,name:live&&live.name||null,inFeed:!!live,onRoster:!!onRoster,rs:rs,stale:stale,cls:stale||live.partial||live.suspect?'na':kwClass(rs.kw),
     observed:rs.at?ptParts(rs.at):null,typical:cmp,pts:pts,span:spanLabel(pts),peak:peak,
-    meters:on.map(function(m){return 'M'+m.id}).join(' + ')||null,partial:meters.length>on.length&&on.length>0,
+    meters:on.map(function(m){return 'M'+m.id}).join(' + ')||null,partial:meters.length>on.length&&on.length>0,scope:scopeText(live),
     absent:!live?(onRoster?'This building is on the BMO feed list, but the latest pull has no reading for it.':'This building is not metered in the live feed.'):null};
 }
 // Feed rows are meter scopes, not necessarily individual buildings.
@@ -206,7 +184,7 @@ function scopeLabel(id){ return Object.hasOwn(sharedScopes,id) ? sharedScopes[id
 function campusNow(feed,now){
   const b=feed?.buildings||{}, rows=[];
   for(const [id,x] of Object.entries(b)){
-    if(!x || x.partial) continue;
+    if(!countsAsBuilding(x)) continue;
     const rs=readingState(x.kw,x.timestamp,now);
     if(rs.state==='live') rows.push({id,name:scopeLabel(id)||x.name||id,kw:x.kw,at:rs.at});
   }
@@ -229,7 +207,7 @@ function readingBlockHtml(c,live,link,dashboard=false){
   const shared=scopeLabel(c.id);
   if(shared) out+='<div class="scope-flag">Shared meter · '+escHtml(shared)+' · group total only</div>';
   const channels=(live?.electricity_channels||[]).filter(x=>Number.isFinite(x.kw));
-  if(live?.partial) return out+'<div class="scope-flag">Partial meter coverage · excluded from total</div>';
+  if(c.scope) out+='<div class="scope-flag">'+escHtml(c.scope)+' · excluded from the campus total</div>';
   if(c.stale && channels.length){
     out+='<div class="scope-flag">'+channels.length+' separate electric channels · total unavailable</div>';
     out+='<div class="enote">'+(dashboard?'See individual readings below.':'Open the dashboard for individual readings.')+'</div>';
@@ -237,10 +215,10 @@ function readingBlockHtml(c,live,link,dashboard=false){
   else if(!c.stale){
 
     var k=ENERGY_CLASSES.filter(function(x){return x.k===c.cls})[0];
-    out+='<div class="ehero"><i class="edot '+c.cls+'"></i><b>'+escHtml(c.rs.value)+'</b><span class="eunit">kW</span><span class="ebadge '+c.rs.state+'">'+escHtml(c.rs.badge)+'</span><span class="ecls">'+escHtml(k.label+' · '+k.range)+'</span></div>';
+    out+='<div class="ehero"><i class="edot '+c.cls+'"></i><b>'+escHtml(c.rs.value)+'</b><span class="eunit">kW</span><span class="ebadge '+c.rs.state+'">'+escHtml(c.rs.badge)+'</span>'+(k.range?'<span class="ecls">'+escHtml(k.label+' · '+k.range)+'</span>':'')+'</div>';
     out+='<div class="pt"><span class="k">Reading time</span><span class="v">'+escHtml([when,c.rs.ageMs!=null?ageText(c.rs.ageMs):null].filter(Boolean).join(' · ')||'time unknown')+'</span></div>';
     if(c.typical)out+='<div class="etyp '+c.typical.dir+'"><b>'+escHtml(c.typical.sym)+'</b><span>'+escHtml(c.typical.summary+' (typical ≈ '+fmtKw(c.typical.typicalKw)+' kW)')+'</span>'+(c.typical.tierNote?'<em>'+escHtml(c.typical.tierNote)+'</em>':'')+'</div>';
-    else out+='<div class="enote">No typical value for this hour in the baseline file.</div>';
+    else if(!c.scope) out+='<div class="enote">No typical value for this hour in the baseline file.</div>';
   }else{
     out+='<div class="ehero na"><i class="edot na"></i><b>—</b><span class="eunit">No live reading</span></div>';
     if(c.inFeed&&c.rs.kw!=null)out+='<div class="enote">'+escHtml('Last reading '+c.rs.value+' kW'+(when?' at '+when:'')+(c.rs.ageMs!=null?' ('+ageText(c.rs.ageMs)+')':'')+': older than 24 h, so it is not shown as current.')+'</div>';
@@ -249,12 +227,13 @@ function readingBlockHtml(c,live,link,dashboard=false){
   if(link&&link.href)out+='<a class="ejump" href="'+escHtml(link.href)+'">'+escHtml(link.text)+' →</a>';
   return out+'</div>';
 }
-// Class of a feed row for colouring (pins, dashboard bars and dots): the energyCard rule, grey when missing, of unknown time or older than 24 h.
+// Class of a feed row for colouring (pins, dashboard bars and dots): the energyCard rule, grey when missing, partial, suspect, of unknown time
+// or older than 24 h.
 function rowClass(row,now){
   var rs=readingState(row?row.kw:null,row?row.timestamp:null,now);
-  return rs.state==='missing'||rs.state==='unknown'||!(rs.ageMs<=STALE_MS)?'na':kwClass(rs.kw);
+  return rs.state==='missing'||rs.state==='unknown'||!(rs.ageMs<=STALE_MS)||row.partial||row.suspect?'na':kwClass(rs.kw);
 }
 /* END READING BLOCK */
 export { escHtml, bmoTimestamp, ptParts, ageText, fmtKw, readingState, timedSeries, spanLabel, meterTopology, homesEquivalent,
   ENERGY_DATA_BASE, ENERGY_SOURCE, ENERGY_SOURCE_NOTE, STALE_MS, ENERGY_CLASSES, kwClass, baselineAt, vsTypical, last24h, sparkSvg, energyCard, campusNow,
-  readingBlockHtml, rowClass, scopeLabel };
+  readingBlockHtml, rowClass, scopeLabel, countsAsBuilding, scopeText, excludedReason };
