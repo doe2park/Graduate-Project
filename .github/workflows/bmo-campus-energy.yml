@@ -5,8 +5,8 @@ name: BMO Campus Energy Fetch
 #
 # NOTE: GitHub fires `schedule:` far less often than the cron says (observed ~every
 # 4-5 h). The data stays correct regardless: each run back-fills every BMO interval
-# row since the last stored timestamp. An external 15-min workflow_dispatch trigger
-# only makes the pages fresher.
+# row since the last stored timestamp, up to 7 days back. An external 15-min
+# workflow_dispatch trigger only makes the pages fresher.
 
 on:
   schedule:
@@ -32,8 +32,11 @@ jobs:
           path: _data
 
       - name: Seed working data dir from data branch
-        # Scripts append to history/caches, so they must see the latest outputs.
-        run: rsync -a _data/data/ data/
+        # Scripts append to history/caches, so they must see the latest outputs. The data branch
+        # also holds older copies of main's own files (registry, design model, LEED): main's win.
+        run: |
+          rsync -a _data/data/ data/
+          git checkout -- data/
 
       - uses: actions/setup-python@v5
         with:
@@ -44,7 +47,7 @@ jobs:
         run: pip install requests==2.34.2 python-dotenv==1.2.4 numpy==2.5.4
 
       - name: Fetch campus energy data
-        # Exits non-zero WITHOUT writing when BMO is down / returns nothing; every later
+        # Exits non-zero WITHOUT writing when BMO is down / returns nothing / answers with future stamps; every later
         # step (including the data commit) is then skipped and the old files stay published.
         id: fetch
         env:
@@ -60,7 +63,7 @@ jobs:
         run: python generate_weekly_report.py
 
       - name: Build energy baseline / anomaly stats
-        # Rebuilds energy_baseline_cache.json once automatically when it lacks version 2.
+        # Hours are recomputed from data/history on every run; an older cache version is dropped.
         id: baseline
         continue-on-error: true
         run: python scripts/build_baseline.py

@@ -3,7 +3,9 @@
 # Main stays code-only; pages fetch from raw.githubusercontent.com/<repo>/data/
 #
 # NOTE: GitHub fires `schedule:` far less often than the cron says (observed ~every
-# 4-5 h); the script requests a 24 h window, so no data is lost between runs.
+# 4-5 h); the script requests a 24 h window, so no data is lost between runs. After an
+# outage of more than 24 h the per-meter rows of the gap are missing here; the building
+# rows are filled in by bmo-campus-energy.yml.
 
 name: BMO Data Fetch
 

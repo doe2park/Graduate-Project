@@ -65,6 +65,11 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("::warning", text)
         self.assertIn("GITHUB_STEP_SUMMARY", text)
 
+    def test_main_static_files_win_over_the_data_branch_copies(self):
+        # the data branch holds an older bechtel_leed.json; seeding must not feed it to build_mv.py
+        run = next(s["run"] for s in steps(load(self.CAMPUS)) if "rsync -a _data/data/ data/" in s.get("run", ""))
+        self.assertLess(run.index("rsync"), run.index("git checkout -- data/"))
+
     def test_fetch_failure_blocks_commit(self):
         for name, script in ((self.CAMPUS, "bmo_fetch_campus.py"), (self.FETCH, "bmo_fetch.py")):
             ss = steps(load(name))

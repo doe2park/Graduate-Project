@@ -154,6 +154,18 @@ class BackfillTests(CampusBase):
         self.assertEqual([r[0] for r in json.loads((self.d / "history" / "2026-10-12.json").read_text())["buildings"]["grimes"]],
                          ["2026-10-12 00:30:00", "2026-10-12 12:00:00"])
 
+    def test_a_long_catch_up_is_spread_over_runs(self):
+        # 37 buildings x 7 days of requests do not fit into one 15-minute workflow run.
+        self.day_file("2026-10-11", {"grimes": [["2026-10-11 00:30:00", 15.0]]})
+        times = ["2026-10-11 12:00:00", "2026-10-12 12:00:00", "2026-10-14 03:00:00"]
+        with mock.patch.object(m, "CATCH_UP_S", -1):
+            self.assertEqual(self.run_with(FakeSession(two_meter_rows(times))), 0)
+        self.assertEqual(json.loads((self.d / "campus_energy.json").read_text())["buildings"]["grimes"]["kw"], 15.0)
+        self.assertNotIn("grimes", self.hist())                          # the present is shown, the gap stays open
+        self.run_with(FakeSession(two_meter_rows(times)))
+        got = [r[0] for d in ("11", "12", "14") for r in json.loads((self.d / "history" / ("2026-10-%s.json" % d)).read_text())["buildings"]["grimes"]]
+        self.assertEqual(got, ["2026-10-11 00:30:00"] + times)
+
     def test_all_interval_rows_merged_without_duplicates(self):
         times = ["2026-10-14 02:00:00", "2026-10-14 02:15:00", "2026-10-14 02:30:00",
                  "2026-10-14 02:45:00", "2026-10-14 03:00:00"]

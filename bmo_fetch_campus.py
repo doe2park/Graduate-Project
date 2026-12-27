@@ -13,7 +13,7 @@ Output: data/campus_energy.json + data/campus_energy_history.json (24 h)
         + data/history/<Pacific date>.json (every complete slot, by Pacific date; partial sums under "partial")
 """
 
-import os, csv, io, json, re, sys, statistics, requests
+import os, csv, io, json, re, sys, statistics, time, requests
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -97,6 +97,8 @@ HISTORY_HOURS = 24         # rows kept, by BMO timestamp
 FIRST_RUN_WINDOW_H = 2     # request window when a building has no stored rows
 MAX_WINDOW_H = 7 * 24      # how far back a gap is filled after an outage
 REQUEST_H = 24             # longest range asked for in one request
+CATCH_UP_S = 300           # seconds of a run in which older ranges may still be asked for; the next run does the rest.
+                           # The workflow stops after 15 min and is cancelled by the next trigger.
 RECENT = timedelta(minutes=45)      # a meter this far behind the newest one is not reporting (LIVE limit)
 FLAT_ZERO = timedelta(hours=6)      # an unbroken 0 kW this long is a suspect meter, not an empty building
 REFERENCE_DAYS = 14        # stored days searched for the same clock time (anomaly check)
@@ -205,12 +207,12 @@ def fetch_kw_rows(session, mac, db, meter_id, start, end):
     return [(ts, kw) for _, ts, kw in request_kw_rows(session, mac, db, meter_id, start, end) or []]
 
 
-def fetch_building_rows(session, b, expected, start, now_pt):
+def fetch_building_rows(session, b, expected, start, now_pt, deadline=float("inf")):
     """-> ({meter: [(dt, ts, kw)]}, gap_from).
 
     The newest REQUEST_H come first. Older ranges are asked for only when every expected meter
     is answering again, so a retired meter does not cost a week of requests on every run. If an
-    older request fails, gap_from is its start: slots from there on must not be stored yet,
+    older request fails or the deadline (time.monotonic) has passed, gap_from is its start: slots from there on must not be stored yet,
     because the next run continues from the last stored slot and would never see the gap."""
     newest_from = max(start, now_pt - timedelta(hours=REQUEST_H))
     got = {m: request_kw_rows(session, b["mac"], b["db"], m, newest_from, now_pt) for m in b["meters"]}
@@ -221,6 +223,8 @@ def fetch_building_rows(session, b, expected, start, now_pt):
         return rows, newest_from
     a = start
     while a < newest_from:
+        if time.monotonic() > deadline:
+            return rows, a
         z = min(a + timedelta(hours=REQUEST_H), newest_from)
         for m in expected:
             older = request_kw_rows(session, b["mac"], b["db"], m, a, z)
@@ -614,13 +618,13 @@ def run():
     complete_from = parse_pt(index.get("complete_rows_from"))
 
     # 1. Read every building first: whether the export's clock is right only shows across all of them.
-    fetched, expected = {}, {}
+    fetched, expected, deadline = {}, {}, time.monotonic() + CATCH_UP_S
     for b in BUILDINGS:
         bid = b["id"]
         expected[bid] = rules.scope(registry, bid, b["mac"], b["meters"], [])["meters_expected"]
         stamps = [parse_pt(r[0]) for r in stored.get(bid, [])] + [parse_pt(e.get("ts")) for e in history.get(bid) or []]
         start = window_start(max((t for t in stamps if t and t <= now_pt + rules.FUTURE), default=None), now_pt)
-        fetched[bid] = (start, *fetch_building_rows(session, b, expected[bid], start, now_pt))
+        fetched[bid] = (start, *fetch_building_rows(session, b, expected[bid], start, now_pt, deadline))
     newest = sorted(max(r[-1][0] for r in rows.values() if r) for _, rows, _ in fetched.values() if any(rows.values()))
     if not newest:
         print("::error::0 buildings returned data (BMO outage?) — nothing written, previous files kept")
