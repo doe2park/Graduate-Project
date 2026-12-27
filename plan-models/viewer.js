@@ -6664,7 +6664,7 @@ if (campusMode) searchList($('bq'), $('bresults'), {
 });
 // ---- campus energy layer (campus view only) -----------------------------------------------------------------------------------------
 // Latest electricity demand per building from the BMO feed on the machine-owned data branch (read only): the same files and the same
-// reading rules as the retired ArcGIS map (campus-energy.js holds its helper block verbatim). One HTML pin per building of
+// reading rules as the retired ArcGIS map (campus-energy.js, with the rules shared through twin/element-cards.js). One HTML pin per building of
 // campus-energy-buildings.json that is drawn here, on its roof: colour = the old map's three classes, grey = no reading in the last
 // 24 h; ring = the five largest readings. On with ?layer=energy (the old map's address forwards here with it) or the panel switch;
 // ?bldg=<energy id> opens that building's card. While it is off, the three files are read once, only when a card of a metered building
@@ -6812,7 +6812,6 @@ function energyPinRow(id, now) {
     const kw=replay.rows.get(id)?.kw;
     return {cls:en.E.kwClass(kw),stale:kw==null,rs:{kw,value:kw==null?'—':en.E.fmtKw(kw),text:replay.label}};
   }
-  if(en.feed?.buildings[id]?.partial) return {cls:'na',stale:true,rs:{kw:null}};
   if (!en.E || !en.feed) return null;
   if (!en.E.rowClass) return energyRow(id);  // an older cached campus-energy.js
   const live = en.feed.buildings[id], cls = en.E.rowClass(live, now);
@@ -6993,7 +6992,7 @@ function energyBlock(id) {  // the energy part of a card: latest kW, reading tim
     box.append(sp);
   } else if (c.inFeed && en.histAt) box.append(h('div', { class: 'enote', text: 'Fewer than three readings in the last 24 h of the history file: no line drawn.' }));
   if (c.inFeed && en.histError) box.append(h('div', { class: 'enote', text: histNote() }));
-  if (c.meters && !c.stale) box.append(h('div', { class: 'enote', text: 'Sum of meters ' + c.meters + (c.partial ? ' · some configured meters returned no reading, so this may be only part of the building' : '') }));
+  if (c.meters && !c.stale) box.append(h('div', { class: 'enote', text: 'Sum of meters ' + c.meters + (c.scope ? ' · ' + c.scope : '') }));
   const links = h('div', { class: 'elinks' });
   if (r && r.berkeleyUrl) links.append(h('a', { href: r.berkeleyUrl, target: '_blank', rel: 'noopener', text: 'berkeley.edu' }));
   if (links.childNodes.length) box.append(links);

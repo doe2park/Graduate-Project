@@ -26,8 +26,9 @@ test('a cell planned at its lightest level gets no viewer of its own once the ba
  const resident=new Map([['a~5',2]]),work=nextCellWork(cells,plan,resident,0,0,1.5);
  assert.ok([...plan.values()].every(l=>l<2));assert.ok(work.release.includes('a~5'),'a light cell left over from before the base is released');
  assert.ok(work.load&&plan.get(work.load.id)<2);});
-test('the base is drawn first and a failure leaves the cells as they were',()=>{
- assert.match(src,/renderer\.clear\(\);if\(baseLayer&&baseShown\)baseLayer\.viewer\.render\(\);/);
+test('the base is drawn under every cell and a failure leaves the cells as they were',()=>{
+ assert.match(src,/const drawn=\[\];if\(baseLayer&&baseShown\)drawn\.push\(baseLayer\.viewer\);[^\n]*\n  for\(const id of order\)/,'the base comes before every cell');
+ assert.match(src,/front\.draw\(drawn\.reverse\(\)/,'near to far: the base is then the last');assert.match(src,/renderer\.clear\(\);for\(const v of drawn\)v\.render\(\);/,'far to near: the base is the first');
  assert.match(src,/baseState='failed';baseError=/);
  assert.match(src,/const planUnits=baseLayer\?baseUnits:units,budget=baseLayer\?Math\.max\(0,cellBudget-baseLayer\.count\):cellBudget;/);});
 test('the merge worker keeps each cell as one run of indexes and reports the runs',()=>{

@@ -112,7 +112,7 @@ def main(argv=None):
     if now.tzinfo is None:
         sys.exit('--at needs a timezone, e.g. 2026-10-26T10:00:00-07:00')
     now_ms = int(now.timestamp() * 1000)
-    reg = json.loads(REGISTRY.read_text())
+    reg = json.loads(REGISTRY.read_text(encoding='utf-8'))
     out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
     snap = snapshot(reg, now_ms)
     assert all(valid_observation(o) for o in snap['observations'])
