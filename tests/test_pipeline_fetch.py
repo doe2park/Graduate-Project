@@ -79,12 +79,13 @@ class FetchTests(FetchBase):
         self.assertTrue(all(c[2] for c in s.calls))
 
     def test_stats_today_uses_pacific_date_not_utc(self):
-        mixed = power_csv([("2026-10-14 08:00:00", 5), ("2026-10-14 20:00:00", 11), ("2026-10-15 00:00:00", 99)])
+        # (a stamp of 10-15 would lie in the future, which the export-clock guard refuses)
+        mixed = power_csv([("2026-10-13 23:45:00", 99), ("2026-10-14 08:00:00", 5), ("2026-10-14 20:00:00", 11)])
         s = FakeSession({"3": mixed, "76": mixed, "77": mixed})
         self.assertEqual(self.run_with(s), 0)
         d = json.loads(self.out.read_text())
         st = d["meters"]["3"]["stats_today"]["kw"]
-        self.assertEqual(st["count"], 2)       # 10-14 rows only; not UTC '10-15'
+        self.assertEqual(st["count"], 2)       # 10-14 rows only; the UTC date is 10-15
         self.assertEqual(st["max"], 11)
 
     def test_get_today_readings_helper(self):
