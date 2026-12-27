@@ -14,7 +14,7 @@ set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 PORT=${PORT:-8765}
 PYTHON=${PYTHON:-$HOME/.venvs/ask-twin/bin/python}
-LOG=$(mktemp -t ask-twin-tunnel)
+LOG=$(mktemp "${TMPDIR:-/tmp}/ask-twin-tunnel.XXXXXX")   # macOS and Linux
 command -v cloudflared >/dev/null || { echo "cloudflared not found: brew install cloudflared" >&2; exit 1; }
 
 cloudflared tunnel --no-autoupdate --url "http://127.0.0.1:$PORT" >"$LOG" 2>&1 &
