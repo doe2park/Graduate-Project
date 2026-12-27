@@ -14,6 +14,16 @@ compatibility_date = "2026-04-20"
 [ai]
 binding = "AI"
 
+# Usage limits (ChatQuota in chatbot-worker.js): a SQLite Durable Object, included in the Workers Free plan. Without this binding the
+# worker answers 503 and asks the model nothing. Counts can be changed with [vars] CHAT_PER_MINUTE, CHAT_PER_DAY, CHAT_ALL_PER_DAY.
+[[durable_objects.bindings]]
+name = "CHAT_QUOTA"
+class_name = "ChatQuota"
+
+[[migrations]]
+tag = "chat-quota-v1"
+new_sqlite_classes = ["ChatQuota"]
+
 # (Optional) Route the worker behind your own subdomain instead of workers.dev:
 # [[routes]]
 # pattern = "chatbot.example.com/*"
