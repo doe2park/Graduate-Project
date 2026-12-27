@@ -52,6 +52,16 @@ jobs:
           python-version: '3.12'
       # Same pins as the pipelines where they have one (requirements-gaussian.txt, bmo-fetch.yml).
       - run: pip install -r requirements-gaussian.txt requests==2.34.2 python-dotenv==1.2.4 tzdata==2026.6 PyYAML==6.0.5 matplotlib==3.11.2
-      - run: python -m unittest discover -s tests -p 'test_*.py'
+      # The pipelines print ::error:: lines on purpose, also in their tests: those must not become notes on the run. The failed tests do.
+      - name: Python tests
+        shell: bash
+        run: |
+          stop="stop-$RANDOM$RANDOM"
+          echo "::stop-commands::$stop"
+          code=0; python -m unittest discover -s tests -p 'test_*.py' > "$RUNNER_TEMP/py.log" 2>&1 || code=$?
+          cat "$RUNNER_TEMP/py.log"
+          echo "::$stop::"
+          awk '/^(ERROR|FAIL): /{if(n)print n" -> "l; n=$0; l=""} n&&/^[A-Za-z_.]*(Error|Exception|Exit)/{l=$0} /^Ran /{if(n)print n" -> "l; n=""}' "$RUNNER_TEMP/py.log" | cut -c1-400 | sed 's/^/::error title=Python test::/'
+          exit $code
         env:
           PYTHONDONTWRITEBYTECODE: '1'
