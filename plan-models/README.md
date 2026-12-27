@@ -48,11 +48,13 @@ demand" switch) puts a pin on the roof of each building of the energy feed:
 
 - **Data:** UC Berkeley BMO feed (legacy), read only from the `data` branch:
   `campus_energy.json`, `campus_energy_history.json`, `energy_baseline.json`, the same
-  files the old map read. `campus-energy.js` carries the old map's helper block verbatim
-  (`tests/campus-map-honesty.test.cjs` checks both copies).
+  files the old map read. `campus-energy.js` takes its timestamp and LIVE / LATEST rules
+  from `twin/element-cards.js`, as the energy dashboard does (`tests/reading-rules.test.cjs`).
 - **Colours:** the old map legend: low < 100 kW, medium 100-300 kW, high > 300 kW; grey
   when there is no reading or it is older than 24 h ("No live reading"). Ring: the five
   largest users now.
+- **Scope:** a building with a missing meter, or whose meters are only part of the load, is shown
+  with that note and stays out of the campus total and the ring.
 - **Card:** latest kW, reading time (Pacific), the hour-of-week "typical" comparison,
   the readings of the last 24 h, meters summed, and a link to the energy dashboard
   (`campus-energy-dashboard.html?b=<id>`).

@@ -212,8 +212,9 @@ def fetch_building_rows(session, b, expected, start, now_pt, deadline=float("inf
 
     The newest REQUEST_H come first. Older ranges are asked for only when every expected meter
     is answering again, so a retired meter does not cost a week of requests on every run. If an
-    older request fails or the deadline (time.monotonic) has passed, gap_from is its start: slots from there on must not be stored yet,
-    because the next run continues from the last stored slot and would never see the gap."""
+    older request fails, or the deadline (time.monotonic) has passed, gap_from is its start:
+    slots from there on must not be stored yet, because the next run continues from the last
+    stored slot and would never see the gap."""
     newest_from = max(start, now_pt - timedelta(hours=REQUEST_H))
     got = {m: request_kw_rows(session, b["mac"], b["db"], m, newest_from, now_pt) for m in b["meters"]}
     rows = {m: list(r or []) for m, r in got.items()}
