@@ -231,7 +231,7 @@ def fetch_building_rows(session, b, expected, start, now_pt, deadline=float("inf
             older = request_kw_rows(session, b["mac"], b["db"], m, a, z)
             if older is None:
                 return rows, a
-            rows[m] += older
+            rows[m] = sorted(rows[m] + older, key=lambda x: x[0])   # in time order: the last row is the newest
         a = z
     return rows, None
 

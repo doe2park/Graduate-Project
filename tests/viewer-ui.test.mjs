@@ -200,3 +200,6 @@ test('a level row fits the building panel: 252 px beside a scroll bar', () => {
   assert.ok(row.children.length >= 6 && /1770 el\./.test(row.textContent));
   assert.ok(total <= 252, 'needs ' + total.toFixed(0) + ' px');
 });
+test('a building card asks for the feed only once it is open: a waiting retry is timed for open cards', () => {
+  assert.match(viewer, /energyBlockFor = reg => \{[^\n]*queueMicrotask\(energyEnsure\); return energyBlock\(/);
+});

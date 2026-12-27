@@ -4,7 +4,7 @@ import json
 import shutil
 import tempfile
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
@@ -153,6 +153,16 @@ class BackfillTests(CampusBase):
         self.run_with(FakeSession(two_meter_rows(times)))
         self.assertEqual([r[0] for r in json.loads((self.d / "history" / "2026-10-12.json").read_text())["buildings"]["grimes"]],
                          ["2026-10-12 00:30:00", "2026-10-12 12:00:00"])
+
+    def test_older_ranges_come_back_in_time_order(self):
+        # the caller reads the last row as the newest: the export's clock is judged by it (2026-12-28)
+        now = datetime(2026, 10, 14, 3, 7)
+        rows = [((now - timedelta(hours=h)).strftime(FMT), 5.0) for h in range(60, -1, -1)]
+        got, gap = m.fetch_building_rows(FakeSession({"AAA_3": rows, "AAA_76": rows}), BLDG, ["3", "76"], now - timedelta(hours=60), now)
+        self.assertIsNone(gap)
+        for r in got.values():
+            self.assertEqual([x[0] for x in r], sorted(x[0] for x in r))
+            self.assertEqual(r[-1][0], now)
 
     def test_a_long_catch_up_is_spread_over_runs(self):
         # 37 buildings x 7 days of requests do not fit into one 15-minute workflow run.

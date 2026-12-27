@@ -6943,7 +6943,8 @@ energyPickAt = (cx, cy) => {
   return '@energy:' + row.id;
 };
 energyOfLidar = osm => energyListLoad().then(() => { if (en.byOsm.has(osm)) showEnergyCard(en.byOsm.get(osm).id); else noteOsm(osm); });
-energyBlockFor = reg => campusMode && en.byReg.has(reg) ? (energyEnsure(), energyBlock(en.byReg.get(reg).id)) : null;
+// energyEnsure only after the card is up: a read that has to wait for its next try is timed for an open card only
+energyBlockFor = reg => { if (!campusMode || !en.byReg.has(reg)) return null; queueMicrotask(energyEnsure); return energyBlock(en.byReg.get(reg).id); };
 function energyFocus(id, fly) {
   const r = en.byId.get(id);
   if (r && r.reg) {
