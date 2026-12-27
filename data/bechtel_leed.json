@@ -1,5 +1,5 @@
 {
-  "_doc": "LEED v4 EAp2/EAc1 energy performance data for UCB Bechtel Engineering Center (Grimes Hall). Extracted from 20240529_Bechtel_LEEDv4MinEnergyPerfCalc.xlsm (Performance_Outputs_Summary). baseline = ASHRAE 90.1-2010 code minimum; proposed = as-designed energy model output (eQuest).",
+  "_doc": "LEED v4 EAp2/EAc1 energy performance data for UCB Bechtel Engineering Center (Grimes Hall). Extracted from 20240529_Bechtel_LEEDv4MinEnergyPerfCalc.xlsm (Performance_Outputs_Summary). baseline = ASHRAE 90.1-2010 code minimum; proposed = as-designed energy model output (IES VE, see design_model.json); *_kw are per-end-use peaks and totals.*_peak_kw their non-coincident sums.",
   "_source_file": "20240529_Bechtel_LEEDv4MinEnergyPerfCalc.xlsm",
   "_extracted": "2026-05-22",
   "building": {
@@ -122,7 +122,7 @@
     }
   ],
   "meter_end_use_map": {
-    "_doc": "Maps BMO meter IDs to LEED end-use categories. M76 = 480/277V mechanical, M77 = 208/120V plug+lighting, M3 = Roof Electric (rooftop mechanical feeder; verified 2026-07-24, three parallel feeders, no double counting).",
+    "_doc": "Maps BMO meter IDs to LEED end-use categories. M3 = Roof Electric, 480 V (rooftop mechanical), M76 = 480/277 V, M77 = 208/120 V; three parallel feeders, no double counting (2026-07-24). The end uses listed for 76 and 77 are an assumption from voltage, not verified. \"_all_\" for meter 3 is only the key the legacy map uses for the whole building.",
     "76": [
       "Space heating",
       "Space cooling",

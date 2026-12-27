@@ -134,6 +134,48 @@ class DailyTests(MVBase):
         self.assertEqual(set(out["daily"][0]) - {"pk", "tc"}, {"d", "t", "m3", "m76", "m77", "we"})
 
 
+    def test_a_snapshot_with_utc_stamps_is_placed_at_its_true_time(self):
+        # archive files of 2026-11-04 to 11-07: rows 8 h ahead of generated_at
+        for d in (10, 11, 13, 14):
+            self.snap(datetime(2026, 10, d, 9, 0))
+        doc = archive_doc(datetime(2026, 10, 12, 9, 0), {m: [{"t": "2026-10-12 16:00:00", "v": 50.0}] for m in KW})
+        for m in doc["meters"].values():
+            m["latest"]["timestamp"] = "2026-10-12 16:00:00"
+        doc["generated_at"] = "2026-10-12 16:05:00"                       # UTC = 09:05 Pacific
+        (self.data / "archive" / "buildings_2026-10-12.json").write_text(json.dumps(doc))
+        self.set_now(datetime(2026, 10, 15, 4, 0))
+        self.assertEqual({r["t"] for r in self.build()["daily"]}, {1440.0})
+        self.assertIn("2026-10-12 09:00", {k for k in [t.strftime("%Y-%m-%d %H:%M") for t, _ in mv.read_snapshots()]})
+
+
+class DesignFigureTests(MVBase):
+    def setUp(self):
+        super().setUp()
+        for name in ("design_model.json", "bechtel_leed.json"):
+            (self.data / name).write_bytes((ROOT / "data" / name).read_bytes())
+        for d in (10, 11, 12):
+            self.snap(datetime(2026, 10, d, 9, 0))
+
+    def test_the_design_peak_is_the_coincident_one(self):
+        out = self.build()
+        self.assertEqual(out["peak_design_kw"], 568.2)                     # was 854.6, a sum of per-end-use peaks
+        self.assertIsNone(out["peak_baseline_kw"])                         # 947.1 is such a sum as well
+        self.assertEqual((out["peak_design_noncoincident_kw"], out["peak_baseline_noncoincident_kw"]), (854.6, 947.1))
+
+    def test_shares_and_missing_months_are_derived(self):
+        out = self.build()
+        self.assertEqual(out["model_shares"], {"hvac": 0.558, "lighting": 0.153, "plug_it": 0.183, "swh_other": 0.106})
+        self.assertEqual(out["metered_shares"], {"m3": 0.167, "m76": 0.333, "m77": 0.5})
+        self.assertEqual(out["months_not_measured"], [1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12])
+
+    def test_the_comparison_says_it_is_unadjusted_and_can_be_negative(self):
+        self.assertIn("unadjusted", self.build()["avoided_vs_baseline"]["basis"])
+        with mock.patch.dict(KW, {"3": 200.0}):
+            for d in (10, 11, 12):
+                self.snap(datetime(2026, 10, d, 9, 0))
+            self.assertLess(self.build()["avoided_vs_baseline"]["mwh_yr"], 0)
+
+
 class PeakAndWeatherTests(MVBase):
     def test_peak_is_sum_of_meters_in_the_same_minute(self):
         series = {m: [{"t": "2026-10-11 12:15:0%d" % i, "v": v}, {"t": "2026-10-11 12:30:0%d" % i, "v": 1.0}]

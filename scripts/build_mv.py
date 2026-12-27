@@ -14,18 +14,33 @@ counter is interpolated linearly (constant draw between two snapshots) to each
 Pacific midnight, and a day's energy is the difference between its two
 midnights. Only COMPLETE Pacific days are emitted -- the current, still-running
 day never enters the averages. Brackets longer than 3 days, counter resets and
-DST-ambiguous stamps yield no row. Counter deltas are revenue-grade, but the
-within-interval profile is assumed flat, so individual days carry some
-smearing between neighbours; averages over many days are unaffected.
+DST-ambiguous stamps yield no row. The within-interval profile is assumed flat,
+so individual days carry some smearing between neighbours; averages over many
+days are unaffected. Snapshots of 2026-11-04 to 11-07 carry UTC stamps (BMO's
+export ignored the time zone); they are recognised by lying ahead of their own
+`generated_at` and are converted.
+
+Peaks: `peak_design_kw` is the model's COINCIDENT peak (data/design_model.json),
+the only one a measured whole-building peak can be set against. The sums of
+per-end-use peaks are published as *_noncoincident_kw. For the code baseline no
+coincident peak was submitted, so `peak_baseline_kw` is null.
+
+The comparison with the code baseline is a plain difference: not adjusted for
+weather, occupancy or operating hours, and annualized from the days measured so
+far. It is not a verified saving.
 
 Never raises on bad files; a partial archive just yields a shorter series.
 """
 import json
 import glob
 import os
+import sys
 import datetime as dt
 from collections import defaultdict
 from zoneinfo import ZoneInfo
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import energy_rules as rules  # noqa: E402
 
 METERS = ("3", "76", "77")
 DATA_DIR = "data"
@@ -53,25 +68,37 @@ def ambiguous(t):
 
 def load(path):
     try:
-        with open(path) as f:
+        with open(path, encoding="utf-8") as f:
             return json.load(f)
     except Exception:
         return None
 
 
-def read_snapshots():
-    """-> sorted [(naive PT datetime, {meter: kWh})], one per distinct meter timestamp."""
-    seen = {}
+def snapshots():
+    """Each daily archive as (meters, fix): fix(ts) gives the Pacific stamp of a row in that file."""
     for f in sorted(glob.glob(os.path.join(DATA_DIR, "archive", "buildings_*.json"))):
         d = load(f)
         if not isinstance(d, dict):
             continue
+        meters = {m: v for m, v in (d.get("meters") or {}).items() if m in METERS and isinstance(v, dict)}
+        made = parse_ts(str(d.get("generated_at") or "").replace("T", " "))      # naive UTC
+        if made:
+            made = made.replace(tzinfo=dt.timezone.utc).astimezone(PT).replace(tzinfo=None)
+        last = [parse_ts((v.get("latest") or {}).get("timestamp")) for v in meters.values()]
+        utc = made and any(t and t > made + rules.FUTURE for t in last)
+        yield meters, (rules.utc_stamp_to_pt if utc else str)
+
+
+def read_snapshots():
+    """-> sorted [(naive PT datetime, {meter: kWh})], one per distinct meter timestamp."""
+    seen = {}
+    for meters, fix in snapshots():
         row, stamps = {}, []
-        for mid, m in (d.get("meters") or {}).items():
-            latest = (m or {}).get("latest") or {}
+        for mid, m in meters.items():
+            latest = m.get("latest") or {}
             k = latest.get("kwh_delivered")
-            t = parse_ts(latest.get("timestamp"))
-            if mid in METERS and k and t:
+            t = parse_ts(fix(latest.get("timestamp")))
+            if k and t:
                 row[mid] = k
                 stamps.append(t)
         if all(m in row for m in METERS):
@@ -121,13 +148,10 @@ def daily_rows(snaps, today):
 def daily_peaks():
     """Pacific date -> max total kW (sum of the three meters in the same minute)."""
     buckets = defaultdict(dict)
-    for f in sorted(glob.glob(os.path.join(DATA_DIR, "archive", "buildings_*.json"))):
-        d = load(f)
-        if not isinstance(d, dict):
-            continue
-        for mid in METERS:
-            for p in ((d.get("meters") or {}).get(mid, {}) or {}).get("timeseries_kw") or []:
-                t = parse_ts(p.get("t"))
+    for meters, fix in snapshots():
+        for mid in meters:
+            for p in meters[mid].get("timeseries_kw") or []:
+                t = parse_ts(fix(p.get("t")))
                 if t and not ambiguous(t) and isinstance(p.get("v"), (int, float)):
                     buckets[t.strftime("%Y-%m-%d %H:%M")][mid] = p["v"]
     peak = {}
@@ -155,6 +179,22 @@ def daily_temps():
     return out
 
 
+MODEL_GROUPS = (                                   # end uses of data/design_model.json
+    ("hvac", ("Space heating", "Space cooling", "Fans - interior ventilation", "Fans - exhaust", "Pumps", "Heat rejection")),
+    ("lighting", ("Interior lighting", "Exterior lighting")),
+    ("plug_it", ("Receptacle equipment", "IT equipment")),
+    ("swh_other", ("Service water heating", "Elevators and escalators")),
+)
+
+
+def model_shares(model):
+    """Share of the proposed model's annual kWh per group, or None when an end use is not covered."""
+    kwh = {e.get("end_use"): e.get("proposed_kwh") or 0 for e in (model or {}).get("end_uses") or []}
+    if not kwh or set(kwh) - {u for _, uses in MODEL_GROUPS for u in uses}:
+        return None
+    return {g: round(sum(kwh.get(u, 0) for u in uses) / sum(kwh.values()), 3) for g, uses in MODEL_GROUPS}
+
+
 def main():
     snaps = read_snapshots()
     peak, tmean = daily_peaks(), daily_temps()
@@ -176,7 +216,7 @@ def main():
     design_daily = baseline_daily = None
     area = eui_design = None
     try:
-        leed = json.load(open(os.path.join(DATA_DIR, "bechtel_leed.json")))
+        leed = load(os.path.join(DATA_DIR, "bechtel_leed.json"))
         design_daily = round(leed["totals"]["proposed_annual_kwh"] / 365)
         baseline_daily = round(leed["totals"]["baseline_annual_kwh"] / 365)
         area = leed["building"]["conditioned_area_sqft"]
@@ -184,7 +224,11 @@ def main():
     except Exception:
         pass
 
+    model = load(os.path.join(DATA_DIR, "design_model.json")) or {}
+    peaks = model.get("peak") or {}
+
     avg_daily = round(sum(r["t"] for r in daily) / len(daily)) if daily else 0
+    total = sum(r["m3"] + r["m76"] + r["m77"] for r in daily)
     wd = [r["t"] for r in daily if not r["we"]]
     we = [r["t"] for r in daily if r["we"]]
     peak_row = max((r for r in daily if "pk" in r), key=lambda r: r["pk"], default=None)
@@ -204,19 +248,27 @@ def main():
                    "r2": round((sxy * sxy) / (sxx * syy), 3), "n": n}
     baseline_annual = (baseline_daily or 0) * 365
     actual_annual = avg_daily * 365
-    avoided_kwh = max(0, baseline_annual - actual_annual)
+    difference = baseline_annual - actual_annual       # negative when the building uses more than the code model
     out = {
         "peak_measured_kw": peak_row["pk"] if peak_row else None,
         "peak_measured_date": peak_row["d"] if peak_row else None,
-        "peak_design_kw": leed["totals"].get("proposed_peak_kw") if design_daily else None,
-        "peak_baseline_kw": leed["totals"].get("baseline_peak_kw") if design_daily else None,
+        "peak_design_kw": peaks.get("coincident_kw"),
+        "peak_design_when": peaks.get("coincident_when"),
+        "peak_baseline_kw": None,          # only a non-coincident figure exists: not comparable
+        "peak_design_noncoincident_kw": peaks.get("noncoincident_sum_kw"),
+        "peak_baseline_noncoincident_kw": leed["totals"].get("baseline_peak_kw") if design_daily else None,
+        "model_tool": (model.get("simulation") or {}).get("tool"),
+        "model_shares": model_shares(model),
+        "metered_shares": {m: round(sum(r[m] for r in daily) / total, 3) for m in ("m3", "m76", "m77")} if total else None,
+        "months_not_measured": [m for m in range(1, 13) if m not in {int(r["d"][5:7]) for r in daily}] if daily else None,
         "weekday_avg_kwh": round(sum(wd) / len(wd)) if wd else None,
         "weekend_avg_kwh": round(sum(we) / len(we)) if we else None,
         "temp_fit": fit,
         "avoided_vs_baseline": {
-            "mwh_yr": round(avoided_kwh / 1000),
-            "usd_yr": round(avoided_kwh * 0.15),          # PG&E commercial, as elsewhere in the pipeline
-            "tco2_yr": round(avoided_kwh * 0.21 / 1000, 1)  # CARB CA grid factor kg/kWh
+            "basis": "unadjusted: annualized measured average vs the code-minimum model; not a verified saving",
+            "mwh_yr": round(difference / 1000),
+            "usd_yr": round(difference * 0.15),          # flat $/kWh, as elsewhere in the pipeline
+            "tco2_yr": round(difference * 0.21 / 1000, 1)  # flat kg/kWh, as elsewhere in the pipeline
         } if baseline_daily and daily else None,
         "_schema": "mv-grimes/1",
         "_doc": "Counter-based M&V for Grimes: daily kWh from cumulative kwh_delivered deltas vs LEED design figures. Complete Pacific days only.",
@@ -232,7 +284,7 @@ def main():
         "daily": daily,
         "monthly": mrows,
     }
-    with open(os.path.join(DATA_DIR, "mv_grimes.json"), "w") as f:
+    with open(os.path.join(DATA_DIR, "mv_grimes.json"), "w", encoding="utf-8") as f:
         json.dump(out, f)
     print(f"mv_grimes.json: {len(daily)} daily pts, avg {avg_daily} kWh/day, "
           f"annualized {out['annualized_mwh']} MWh vs design "

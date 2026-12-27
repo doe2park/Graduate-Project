@@ -14,7 +14,7 @@ Output:
 
 Adds the "design intent" layer to the digital twin:
 - Per-end-use ASHRAE 90.1-2010 baseline (code minimum)
-- Per-end-use proposed (as-designed, eQuest energy model output)
+- Per-end-use proposed (as-designed, IES VE energy model output)
 - Building metadata (sq ft, LEED ID, certification path)
 - BMO meter → LEED end-use mapping for live performance gap analysis
 
@@ -38,11 +38,13 @@ except ImportError:
 STOP_TERMS = {'Electricity', 'Natural Gas', 'District Cooling',
               'District Heating', 'Energy model subtotal'}
 
-# Meter mapping — informed by UCB Bechtel electrical design (M76 = 480/277V mechanical,
-# M77 = 208/120V plug+lighting, M3 = main service tie).
+# Meter mapping: three parallel feeders (M3 = Roof Electric 480 V, M76 = 480/277 V, M77 = 208/120 V).
+# The end uses of 76 and 77 are an assumption from voltage, not verified.
 METER_MAP = {
-    '_doc': 'Maps BMO meter IDs to LEED end-use categories. M76 = 480/277V mechanical, '
-            'M77 = 208/120V plug+lighting, M3 = main service.',
+    '_doc': 'Maps BMO meter IDs to LEED end-use categories. M3 = Roof Electric, 480 V (rooftop mechanical), '
+            'M76 = 480/277 V, M77 = 208/120 V; three parallel feeders. The end uses listed for 76 and 77 are an '
+            'assumption from voltage, not verified. "_all_" for meter 3 is only the key the legacy map uses for '
+            'the whole building.',
     '76': ['Space heating', 'Space cooling', 'Pumps', 'Heat rejection',
            'Fans - interior ventilation', 'Fans Exhaust'],
     '77': ['Interior lighting', 'Exterior lighting', 'Receptacle equipment',
@@ -128,7 +130,7 @@ def extract(xlsm_path):
                 'Engineering Center (Grimes Hall). Extracted from LEED submittal '
                 'spreadsheet (Performance_Outputs_Summary sheet). baseline = '
                 'ASHRAE 90.1-2010 code minimum; proposed = as-designed energy '
-                'model output (eQuest).',
+                'model output (IES VE).',
         '_source_file': Path(xlsm_path).name,
         'building': {
             'leed_project_id': str(info.get('LEED Project ID #', '')),

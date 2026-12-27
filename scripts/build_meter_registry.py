@@ -34,7 +34,8 @@ NOT_WHOLE = {
     "stanley": ("250", "Main # 1 Demand (kW)", "Device 250 carries Main #1 to #4; meters 48/63/76 are not the mains"),
     "boalt": ("250", "West Elec Meter Demand (kW)", "Device 250 carries a separate West electric meter that is not in this sum"),
 }
-GRIMES_ROLES = {"3": "Roof Electric, 480 V (rooftop mechanical)", "76": "480/277 V (HVAC and lighting)", "77": "208/120 V (receptacles, IT)"}
+GRIMES_ROLES = {"3": "Roof Electric, 480 V (rooftop mechanical)", "76": "480/277 V feeder, end uses not verified",
+                "77": "208/120 V feeder, end uses not verified"}
 
 
 def literal_buildings(path):

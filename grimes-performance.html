@@ -90,7 +90,7 @@ details summary{cursor:pointer;font-size:12.5px;color:var(--ink2)}
   <div class="tiles">
     <div class="tile"><div class="k">Peak demand · 15-min</div><div class="v" id="tPk">— <small>kW</small></div><div class="s" id="tPkS"></div></div>
     <div class="tile"><div class="k">Weekday vs weekend</div><div class="v" id="tWd">—</div><div class="s" id="tWdS"></div></div>
-    <div class="tile"><div class="k">Avoided vs code baseline</div><div class="v" id="tAv">—</div><div class="s" id="tAvS"></div></div>
+    <div class="tile"><div class="k">Difference from code model</div><div class="v" id="tAv">—</div><div class="s" id="tAvS"></div></div>
     <div class="tile"><div class="k">Weather sensitivity</div><div class="v" id="tTc">—</div><div class="s" id="tTcS"></div></div>
   </div>
 
@@ -118,8 +118,8 @@ details summary{cursor:pointer;font-size:12.5px;color:var(--ink2)}
       <div class="nm" title="Integrative process 1/1">Integrative Process</div><div class="lbar" title="Integrative Process: 1 of 1 — Integrative process 1/1"><i style="width:100%;background:#2e7d72"></i></div><div class="pts">1/1</div>
     </div>
     <div class="ea-note"><b>Why this dashboard exists:</b> 26 of the 82 points came from Energy &amp; Atmosphere —
-    including <b>Optimize Energy Performance 17/18</b>, earned on the eQuest model above. The charts on this page
-    are the measured follow-through on that credit: design claimed it, the meters check it, live.</div>
+    including <b>Optimize Energy Performance 17/18</b>, earned with the design model (IES VE). This page sets that
+    model against the meters.</div>
   </section>
 
   <section class="card">
@@ -137,10 +137,11 @@ details summary{cursor:pointer;font-size:12.5px;color:var(--ink2)}
 
   <section class="card">
     <h2>Where the electricity goes — metered vs modeled</h2>
-    <p class="sub">Measured circuit split vs the design model's end-use split. The plug/IT circuit (33%) runs far above the modeled receptacle+IT share (18%) — plug loads are the likely under-modeled category.</p>
+    <p class="sub" id="splitSub">Measured feeder split vs the design model's end-use split</p>
     <div class="chartbox" id="splitBox"></div>
-    <p class="note">The two bars use different category systems — metered circuits cannot be mapped 1:1
-    onto modeled end uses (Meter 76 carries both HVAC and lighting). Shares are of each total.</p>
+    <p class="note">The bars cannot be compared segment by segment: the meters follow voltage, the model follows end
+    use. Which loads hang on feeders 76 and 77 is not verified, and the project files disagree (lighting on 76 in one,
+    on 77 in another). Shares are of each total.</p>
   </section>
 
   <section class="card">
@@ -157,14 +158,13 @@ details summary{cursor:pointer;font-size:12.5px;color:var(--ink2)}
     <details style="margin-top:8px"><summary>Daily table (all days)</summary><div style="overflow-x:auto;margin-top:8px;max-height:420px;overflow-y:auto"><table id="dtable"></table></div></details>
   </section>
 
-  <p class="note"><strong>Caveats.</strong> April–August only — no winter season yet; if space heating
-  (modeled 147 MWh electric) is actually served by campus steam, the electric annualization barely moves —
-  verify the heating source before quoting a full-year figure. Annualization assumes the observed period is
-  representative; the monthly chart bounds the occupancy effect. The measured peak excludes winter, when any electric
-  heating would set the annual maximum — the design-vs-measured peak gap is therefore a lower bound on the discrepancy for the
-  observed season, not a full-year claim. Avoided cost/CO₂ use the pipeline's flat $0.15/kWh and 0.21 kg/kWh factors.</p>
-  <p class="foot">Counters: BMO meters #3 (roof AHU), #76 (480/277 V HVAC + lighting), #77 (208/120 V plug/IT).
-  Design figures: LEED v4 EAp2 submittal, eQuest model, project #1000171106. Scorecard: USGBC, Platinum awarded 2026-07-23 (82/110). <span id="gen"></span></p>
+  <p class="note"><strong>Caveats.</strong> <span id="cavPeriod">Period: see the data below.</span> Annualized = average day × 365,
+  so months not measured count as average months. Nothing here is adjusted for weather, occupancy or operating hours, and the
+  code baseline is a simulated building: the difference from it is not a verified saving. Cost and CO₂ use flat factors
+  ($0.15/kWh, 0.21 kg/kWh). The model is all-electric; the building also has a steam condensate meter, and heat from
+  steam would not be in these kWh.</p>
+  <p class="foot">Counters: BMO meters #3 (roof feeder, 480 V), #76 (480/277 V feeder), #77 (208/120 V feeder); parallel feeders, summed.
+  Design figures: LEED v4 EAp2 submittal, IES VE model, project #1000171106. Scorecard: USGBC, Platinum awarded 2026-07-23 (82/110). <span id="gen"></span></p>
 </div>
 
 <script>
@@ -173,17 +173,19 @@ let DATA = null;
 const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
 const S = () => ({ teal: css('--teal'), indigo: css('--indigo'), amber: css('--amber'),
   ref: css('--ref'), grid: css('--grid'), ink: css('--ink'), ink2: css('--ink2'), mute: css('--mute') });
-const METERS = [ ['m3','Meter 3 · roof AHU','teal'], ['m76','Meter 76 · HVAC/lighting','indigo'], ['m77','Meter 77 · plug/IT','amber'] ];
-const fmt = n => n.toLocaleString('en-US');
+const fmt = n => { const v = Number(n); return n == null || !Number.isFinite(v) ? '—' : v.toLocaleString('en-US'); };
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);   // every feed string that goes into innerHTML
+// round axis top above the data: [top, step]
+const axis = max => { const step = max > 3500 ? 1000 : 500; return [Math.ceil(max * 1.05 / step) * step, step]; };
 
 function dailyChart(){
   const c = S(), W = 900, H = 300, L = 52, R = 14, T = 16, B = 34;
   const d = DATA.daily, n = d.length;
-  const ymax = 4400;
+  const [ymax, step] = axis(Math.max(...d.map(r => r.t), DATA.design_daily, DATA.baseline_daily));
   const x = i => L + (W-L-R) * i/(n-1);
   const y = v => T + (H-T-B) * (1 - v/ymax);
   let g = '';
-  for (let v = 0; v <= 4000; v += 1000)
+  for (let v = 0; v <= ymax; v += step)
     g += `<line x1="${L}" y1="${y(v)}" x2="${W-R}" y2="${y(v)}" stroke="${c.grid}"/>`+
          `<text x="${L-8}" y="${y(v)+4}" text-anchor="end" fill="${c.mute}" font-size="11" font-family="JetBrains Mono,ui-monospace,monospace">${fmt(v)}</text>`;
   // month ticks
@@ -228,7 +230,7 @@ function dailyChart(){
     hot.setAttribute('cx', x(i)); hot.setAttribute('cy', y(row.t));
     cross.setAttribute('x1', x(i)); cross.setAttribute('x2', x(i));
     tt.style.display = 'block';
-    tt.innerHTML = `<b>${row.d}</b><br>total ${fmt(Math.round(row.t))} kWh<br>` +
+    tt.innerHTML = `<b>${esc(row.d)}</b><br>total ${fmt(Math.round(row.t))} kWh<br>` +
       `M3 ${fmt(Math.round(row.m3))} · M76 ${fmt(Math.round(row.m76))} · M77 ${fmt(Math.round(row.m77))}`;
     const bx = box.getBoundingClientRect();
     let tx = e.clientX - bx.left + 14;
@@ -241,11 +243,11 @@ function dailyChart(){
 
 function monthlyChart(){
   const c = S(), W = 900, H = 230, L = 52, R = 14, T = 18, B = 30;
-  const m = DATA.monthly, ymax = 2600;
-  const bw = 64, gap = (W-L-R)/m.length;
+  const m = DATA.monthly, [ymax, step] = axis(Math.max(...m.map(r => r.avg), DATA.design_daily));
+  const gap = (W-L-R)/m.length, bw = Math.min(64, gap * 0.7);
   const y = v => T + (H-T-B) * (1 - v/ymax);
   let g = '';
-  for (let v = 0; v <= 2500; v += 500)
+  for (let v = 0; v <= ymax; v += step)
     g += `<line x1="${L}" y1="${y(v)}" x2="${W-R}" y2="${y(v)}" stroke="${c.grid}"/>`+
          `<text x="${L-8}" y="${y(v)+4}" text-anchor="end" fill="${c.mute}" font-size="11" font-family="JetBrains Mono,ui-monospace,monospace">${fmt(v)}</text>`;
   const ref = `<line x1="${L}" y1="${y(DATA.design_daily)}" x2="${W-R}" y2="${y(DATA.design_daily)}" stroke="${c.ref}" stroke-dasharray="5 4" stroke-width="1.4"/>
@@ -267,7 +269,7 @@ function monthlyChart(){
     const show = e => {
       const r = m[+el.dataset.i]; const bx = mbox.getBoundingClientRect();
       mtt.style.display = 'block';
-      mtt.innerHTML = `<b>${r.m}</b> · ${nDays[r.m]||'?'} days<br>${fmt(r.avg)} kWh/day avg<br>annualized ${Math.round(r.avg*365/1000)} MWh · ${Math.round(r.avg/DATA.design_daily*100)}% of design`;
+      mtt.innerHTML = `<b>${esc(r.m)}</b> · ${nDays[r.m]||'?'} days<br>${fmt(r.avg)} kWh/day avg<br>annualized ${Math.round(r.avg*365/1000)} MWh · ${Math.round(r.avg/DATA.design_daily*100)}% of design`;
       let tx = e.clientX - bx.left + 12; if (tx + 230 > bx.width) tx -= 250;
       mtt.style.left = tx + 'px'; mtt.style.top = (e.clientY - bx.top - 8) + 'px';
     };
@@ -276,19 +278,19 @@ function monthlyChart(){
   });
   const tbl = document.getElementById('mtable');
   tbl.innerHTML = '<tr><th>Month</th><th>kWh/day</th><th>Annualized MWh</th><th>vs design</th></tr>' +
-    m.map(r => `<tr><td>${r.m}</td><td>${fmt(r.avg)}</td><td>${Math.round(r.avg*365/1000)}</td><td>${Math.round(r.avg/DATA.design_daily*100)}%</td></tr>`).join('');
+    m.map(r => `<tr><td>${esc(r.m)}</td><td>${fmt(r.avg)}</td><td>${Math.round(r.avg*365/1000)}</td><td>${Math.round(r.avg/DATA.design_daily*100)}%</td></tr>`).join('');
 }
 
 function splitChart(){
-  const c = S(), W = 900, rowH = 44, L = 150, R = 14, gapY = 26;
+  const c = S(), W = 900, rowH = 44, L = 150, R = 14, gapY = 26, n = DATA.daily.length;
   const sum = k => DATA.daily.reduce((a,r) => a + (r[k]||0), 0);
   const tot = sum('m3') + sum('m76') + sum('m77') || 1;
-  const p3 = Math.round(sum('m3')/tot*100), p76 = Math.round(sum('m76')/tot*100),
-        p77 = 100 - p3 - p76;
-  const rows = [
-    { label: 'Metered circuits', segs: [ [p3,'teal',`Roof AHU ${p3}%`], [p76,'indigo',`HVAC + lighting ${p76}%`], [p77,'amber',`Plug / IT ${p77}%`] ] },
-    { label: 'Modeled end uses', segs: [ [56,'teal','HVAC 56%'], [15,'indigo','Lighting 15%'], [18,'amber','Plug + IT 18%'], [11,'ref','SWH + other 11%'] ] },
-  ];
+  const pct = (k, d) => Math.round(k / d * 100);
+  const metered = [ ['m3','teal','Meter 3 · roof, 480 V'], ['m76','indigo','Meter 76 · 480/277 V'], ['m77','amber','Meter 77 · 208/120 V'] ];
+  const modeled = [ ['hvac','teal','HVAC'], ['lighting','indigo','Lighting'], ['plug_it','amber','Plug + IT'], ['swh_other','ref','Hot water + elevators'] ];
+  const rows = [ { label: 'Metered feeders', kwh: DATA.daily.reduce((a,r)=>a+r.t,0)/n, segs: metered.map(([k,col,lab]) => [pct(sum(k), tot), col, lab]) } ];
+  if (DATA.model_shares) rows.push({ label: 'Modeled end uses', kwh: DATA.design_daily, segs: modeled.map(([k,col,lab]) => [pct(DATA.model_shares[k] || 0, 1), col, lab]) });
+  document.getElementById('splitSub').textContent = `Measured feeder split (${n} days) vs the design model's end-use split`;
   const H = rows.length * (rowH + gapY);
   let out = '';
   rows.forEach((r,ri) => {
@@ -297,8 +299,8 @@ function splitChart(){
     let acc = 0;
     r.segs.forEach(([pct, col, lab]) => {
       const x0 = L + (W-L-R) * acc/100, w = (W-L-R) * pct/100 - 2;
-      const kwhd = Math.round(pct/100 * (ri === 0 ? (DATA.daily.reduce((a,r)=>a+r.t,0)/DATA.daily.length) : DATA.design_daily));
-      out += `<rect class="sg" data-lab="${lab}" data-kwh="${kwhd}" data-row="${ri}" x="${x0}" y="${yy}" width="${Math.max(w,2)}" height="${rowH}" rx="4" fill="${c[col]}"></rect>`;
+      const kwhd = Math.round(pct/100 * r.kwh);
+      out += `<rect class="sg" data-lab="${lab} ${pct}%" data-kwh="${kwhd}" data-row="${ri}" x="${x0}" y="${yy}" width="${Math.max(w,2)}" height="${rowH}" rx="4" fill="${c[col]}"></rect>`;
       if (pct >= 10) out += `<text x="${x0 + w/2}" y="${yy + rowH/2 + 4}" text-anchor="middle" fill="#0a1020" font-size="12" font-family="JetBrains Mono,ui-monospace,monospace">${pct}%</text>`;
       acc += pct;
     });
@@ -306,12 +308,7 @@ function splitChart(){
   const sbox = document.getElementById('splitBox');
   sbox.innerHTML =
     `<svg viewBox="0 0 ${W} ${H+10}" width="100%" role="img" aria-label="Metered vs modeled split">${out}</svg><div class="tt" id="spTT"></div>
-     <div class="legend">
-       <span class="it"><i class="sw" style="background:${c.teal}"></i>HVAC-dominant</span>
-       <span class="it"><i class="sw" style="background:${c.indigo}"></i>Lighting-linked</span>
-       <span class="it"><i class="sw" style="background:${c.amber}"></i>Plug / IT</span>
-       <span class="it"><i class="sw" style="background:${c.ref}"></i>Other (modeled)</span>
-     </div>`;
+${rows.map(r => `<div class="legend"><span class="it">${r.label}:</span>${r.segs.map(([p, col, lab]) => `<span class="it"><i class="sw" style="background:${c[col]}"></i>${lab} ${p}%</span>`).join('')}</div>`).join('')}`;
   const stt = sbox.querySelector('#spTT');
   sbox.querySelectorAll('.sg').forEach(el => {
     const show = e => {
@@ -333,11 +330,11 @@ function scatterChart(){
   const box = document.getElementById('scatBox');
   if (pts.length < 10) { box.innerHTML = '<p class="note">Not enough days with weather data yet.</p>'; return; }
   const xs = pts.map(r => r.tc), tmin = Math.floor(Math.min(...xs)) - 1, tmax = Math.ceil(Math.max(...xs)) + 1;
-  const ymax = 3200;
+  const [ymax, step] = axis(Math.max(...pts.map(r => r.t)));
   const x = t => L + (W-L-R) * (t - tmin)/(tmax - tmin);
   const y = v => T + (H-T-B) * (1 - v/ymax);
   let g = '';
-  for (let v = 0; v <= 3000; v += 1000)
+  for (let v = 0; v <= ymax; v += step)
     g += `<line x1="${L}" y1="${y(v)}" x2="${W-R}" y2="${y(v)}" stroke="${c.grid}"/>`+
          `<text x="${L-8}" y="${y(v)+4}" text-anchor="end" fill="${c.mute}" font-size="11" font-family="JetBrains Mono,ui-monospace,monospace">${fmt(v)}</text>`;
   for (let t = tmin; t <= tmax; t += 2)
@@ -356,7 +353,7 @@ function scatterChart(){
     const showS = e => {
       const r = pts[+el.dataset.i]; const bx = box.getBoundingClientRect();
       tt.style.display = 'block';
-      tt.innerHTML = `<b>${r.d}</b> ${r.we ? '(weekend)' : ''}<br>${fmt(Math.round(r.t))} kWh · ${r.tc}°C`;
+      tt.innerHTML = `<b>${esc(r.d)}</b> ${r.we ? '(weekend)' : ''}<br>${fmt(Math.round(r.t))} kWh · ${esc(r.tc)}°C`;
       let tx = e.clientX - bx.left + 12; if (tx + 170 > bx.width) tx -= 190;
       tt.style.left = tx + 'px'; tt.style.top = (e.clientY - bx.top - 8) + 'px';
     };
@@ -367,7 +364,7 @@ function scatterChart(){
 function dataTable(){
   const t = document.getElementById('dtable');
   t.innerHTML = '<tr><th>Date</th><th>Day</th><th>Total kWh</th><th>M3</th><th>M76</th><th>M77</th><th>Peak kW</th><th>Temp °C</th></tr>' +
-    DATA.daily.map(r => `<tr><td>${r.d}</td><td>${r.we ? 'weekend' : 'weekday'}</td><td>${fmt(Math.round(r.t))}</td><td>${fmt(Math.round(r.m3))}</td><td>${fmt(Math.round(r.m76))}</td><td>${fmt(Math.round(r.m77))}</td><td>${r.pk != null ? r.pk.toFixed(1) : ''}</td><td>${r.tc != null ? r.tc : ''}</td></tr>`).join('');
+    DATA.daily.map(r => `<tr><td>${esc(r.d)}</td><td>${r.we ? 'weekend' : 'weekday'}</td><td>${fmt(Math.round(r.t))}</td><td>${fmt(Math.round(r.m3))}</td><td>${fmt(Math.round(r.m76))}</td><td>${fmt(Math.round(r.m77))}</td><td>${r.pk != null ? Number(r.pk).toFixed(1) : ''}</td><td>${esc(r.tc)}</td></tr>`).join('');
   const csv = 'date,day,total_kwh,m3_kwh,m76_kwh,m77_kwh,peak_kw,temp_c\n' +
     DATA.daily.map(r => [r.d, r.we ? 'weekend' : 'weekday', r.t, r.m3, r.m76, r.m77, r.pk ?? '', r.tc ?? ''].join(',')).join('\n');
   const blob = new Blob([csv], { type: 'text/csv' });
@@ -382,52 +379,60 @@ async function boot(){
     if (!r.ok) throw new Error('HTTP ' + r.status);
     const mv = await r.json();
     if (!mv.daily || !mv.daily.length) throw new Error('no data yet');
-    DATA = { daily: mv.daily, monthly: mv.monthly, fit: mv.temp_fit ? { slope: mv.temp_fit.slope_kwh_per_degc, intercept: mv.temp_fit.intercept, r2: mv.temp_fit.r2 } : null,
+    DATA = { daily: mv.daily, monthly: mv.monthly, model_shares: mv.model_shares || null, fit: mv.temp_fit ? { slope: mv.temp_fit.slope_kwh_per_degc, intercept: mv.temp_fit.intercept, r2: mv.temp_fit.r2 } : null,
              design_daily: mv.design_daily_kwh || 2259, baseline_daily: mv.baseline_daily_kwh || 4113 };
     const ann = mv.annualized_mwh, desAnn = Math.round(DATA.design_daily*365/1000),
           baseAnn = Math.round(DATA.baseline_daily*365/1000);
     const el = id => document.getElementById(id);
     el('headline').textContent = ann <= desAnn
-      ? `Grimes runs ${Math.round((1-ann/desAnn)*100)}% below its own design model`
-      : `Grimes runs ${Math.round((ann/desAnn-1)*100)}% above its design model`;
-    el('tAnn').innerHTML = `${ann} <small>MWh/yr</small>`;
-    el('tAnnS').textContent = `${mv.avg_daily_kwh.toLocaleString()} kWh/day avg`;
+      ? `Grimes · measured ${Math.round((1-ann/desAnn)*100)}% below the design model`
+      : `Grimes · measured ${Math.round((ann/desAnn-1)*100)}% above the design model`;
+    el('tAnn').innerHTML = `${fmt(ann)} <small>MWh/yr</small>`;
+    el('tAnnS').textContent = `average of ${mv.period.days} days × 365 · ${fmt(mv.avg_daily_kwh)} kWh/day`;
     el('tDes').textContent = (ann/desAnn).toFixed(2) + '\u00d7';
     el('tDesS').textContent = `design predicted ${desAnn.toLocaleString()} MWh/yr`;
     el('tBase').textContent = (ann/baseAnn).toFixed(2) + '\u00d7';
     el('tBaseS').textContent = `code minimum ${baseAnn.toLocaleString()} MWh/yr`;
-    if (mv.eui_actual) { el('tEui').innerHTML = `${mv.eui_actual} <small>kWh/ft\u00b2\u00b7yr</small>`;
+    if (mv.eui_actual) { el('tEui').innerHTML = `${fmt(mv.eui_actual)} <small>kWh/ft\u00b2\u00b7yr</small>`;
       el('tEuiS').textContent = `design EUI ${mv.eui_design}`; }
     el('dailySub').textContent = `kWh per day from cumulative counter deltas \u00b7 dashed references: LEED design (${DATA.design_daily.toLocaleString()} kWh/day) and ASHRAE baseline (${DATA.baseline_daily.toLocaleString()} kWh/day)`;
     el('lede').innerHTML = `Measured electricity from the building's three utility meter counters, `+
-      `${mv.period.start} \u2192 ${mv.period.end} (${mv.period.days} days), compared against the LEED v4 EAp2 `+
-      `energy model — the design-stage prediction this building was certified on. <b>Recomputed when new meter data arrives.</b>`;
+      `${esc(mv.period.start)} \u2192 ${esc(mv.period.end)} (${fmt(mv.period.days)} days), compared against the LEED v4 EAp2 `+
+      `energy model, the design-stage prediction this building was certified on. Not adjusted for weather or occupancy. <b>Recomputed when new meter data arrives.</b>`;
     if (mv.peak_measured_kw) {
       el('tPk').innerHTML = `${Math.round(mv.peak_measured_kw)} <small>kW</small>`;
-      el('tPkS').textContent = `design model ${Math.round(mv.peak_design_kw || 0)} kW · code baseline ${Math.round(mv.peak_baseline_kw || 0)} kW (${mv.peak_measured_date})`;
+      el('tPkS').textContent = `highest measured, ${mv.peak_measured_date}` +
+        (mv.peak_design_kw ? ` · design model ${Math.round(mv.peak_design_kw)} kW (${mv.peak_design_when ? 'coincident, ' + mv.peak_design_when : 'coincident'})` : '');
     }
     if (mv.weekday_avg_kwh && mv.weekend_avg_kwh) {
       const occ = Math.round((1 - mv.weekend_avg_kwh / mv.weekday_avg_kwh) * 100);
-      el('tWd').innerHTML = `${mv.weekday_avg_kwh.toLocaleString()} <small>/ ${mv.weekend_avg_kwh.toLocaleString()} kWh</small>`;
-      el('tWdS').textContent = `occupancy-driven share \u2248 ${occ}% of a weekday`;
+      el('tWd').innerHTML = `${fmt(mv.weekday_avg_kwh)} <small>/ ${fmt(mv.weekend_avg_kwh)} kWh</small>`;
+      el('tWdS').textContent = `a weekend day uses ${Math.abs(occ)}% ${occ < 0 ? 'more' : 'less'} than a weekday`;
     }
     if (mv.avoided_vs_baseline) {
       const a = mv.avoided_vs_baseline;
-      el('tAv').innerHTML = `$${Math.round(a.usd_yr/1000)}k <small>/yr</small>`;
-      el('tAvS').textContent = `${a.mwh_yr} MWh \u00b7 ${a.tco2_yr} t CO₂ per year vs ASHRAE 90.1 baseline`;
+      const less = a.mwh_yr >= 0, abs = v => Math.abs(Number(v));
+      el('tAv').innerHTML = `${fmt(abs(a.mwh_yr))} <small>MWh/yr ${less ? 'less' : 'more'}</small>`;
+      el('tAvS').textContent = `than the simulated ASHRAE 90.1 building · unadjusted · at flat factors $${Math.round(abs(a.usd_yr)/1000)}k and ${abs(a.tco2_yr)} t CO₂ per year`;
     }
     if (mv.temp_fit) {
       const f = mv.temp_fit;
       el('tTc').innerHTML = `r\u00b2 ${f.r2.toFixed(2)}`;
       el('tTcS').textContent = f.r2 < 0.1
-        ? `no usable temperature signal (${f.slope_kwh_per_degc} kWh/\u00b0C) — load is occupancy-driven in this season`
+        ? `no usable linear temperature signal (${f.slope_kwh_per_degc} kWh/\u00b0C, n = ${f.n} days)`
         : `${f.slope_kwh_per_degc} kWh per \u00b0C, n = ${f.n} days`;
     }
+    // an older mv_grimes.json has no list of months: derive it from the rows
+    const have = new Set(mv.daily.map(r => +String(r.d).slice(5, 7)));
+    const missing = Array.from({ length: 12 }, (_, i) => i + 1).filter(m => !have.has(m)).map(m => MO[String(m).padStart(2, '0')]);
+    el('cavPeriod').textContent = `Measured ${mv.period.start} to ${mv.period.end}, ${mv.period.days} complete days` +
+      (missing.length ? `; no data for ${missing.join(', ')}.` : '; every calendar month is covered at least in part.') +
+      (mv.peak_design_when && missing.length ? ` The model's own peak falls on ${mv.peak_design_when}; a colder month could still set a higher measured peak.` : '');
     el('gen').textContent = 'Series generated ' + (mv.generated_at || '');
     renderAll();
   } catch (e) {
     document.getElementById('lede').innerHTML =
-      'Live M&V series not available yet (' + e.message + ') — the pipeline generates data/mv_grimes.json on its next pipeline run.';
+      'M&amp;V series not available (' + esc(e.message) + ').';
   }
 }
 boot();
