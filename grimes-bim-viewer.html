@@ -393,6 +393,8 @@ body.capture #clickHint{display:none!important}
 
 <script src="twin/twin-resolver.js"></script>
 <script src="twin/element-cards.js"></script>
+<script src="twin/meter-series.js?v=1"></script>
+<script src="twin/context-loss.js?v=1"></script>
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link rel="preconnect" href="https://www.gstatic.com" crossorigin><link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js" crossorigin>
 <script type="importmap">
 { "imports": {
@@ -424,6 +426,7 @@ const EXPOSURE_ORBIT = 1.15, EXPOSURE_WALK = 1.45; // interiors read dark otherw
 renderer.toneMappingExposure = EXPOSURE_ORBIT;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 pane.appendChild(renderer.domElement);
+ContextLoss.watch(renderer.domElement, {host: pane});
 // Sky/ground hemisphere + warm key + cool fill — replaces the old flat
 // ambient-only rig that made every shell face read the same tone.
 scene.add(new THREE.HemisphereLight(0xbfd8ff, 0x46403a, 0.9));
@@ -985,7 +988,7 @@ async function fetchCalibFile(force) {
 }
 window.reloadCalib = () => fetchCalibFile(true);
 fetchCalibFile(true);
-setInterval(() => { if (document.body.classList.contains('compare-on')) fetchCalibFile(false); }, 10000);
+setInterval(() => { if (!document.hidden && document.body.classList.contains('compare-on')) fetchCalibFile(false); }, 10000);
 
 // tm helpers (identical logic to grimes-xr)
 function findTm(o, depth = 0) {
@@ -1084,7 +1087,7 @@ function applyCupix(tm, force) {
 window.addEventListener('message', (e) => {
   let host = '';
   try { host = new URL(e.origin || 'http://x/').hostname; } catch {}
-  if (!/cupix\.works$/i.test(host)) return;
+  if (!/(^|\.)cupix\.works$/i.test(host)) return;
   msgCount++;
   document.getElementById('msgCount').textContent = msgCount + ' msgs';
   let msg = null;
@@ -1462,12 +1465,6 @@ function elementLevel(info) {
 // var (not const): module-scoped in the page, but visible as properties to the vm-sandbox tests.
 var {bmoTimestamp, meterReading, PT_CLOCK, readingAgeText, NO_READING_TEXT, readingDisplay, aggregateReadings, fmtKw, modelledShare,
   GAZE_DWELL_MS, GAZE_GRACE_MS, GAZE_TIER_CLASS, elementFeedEntry, elementFeedTier, gazeDwell, gazeCardHtml} = globalThis.ElementCards;
-function alignedMeterSeries(meters) {
-  const maps = meters.map(m => new Map((m?.timeseries_kw || []).filter(p => Number.isFinite(p.v)).map(p => [p.t,p.v])));
-  if (!maps.length) return [];
-  return [...maps[0]].filter(([t]) => maps.every(m => m.has(t)))
-    .map(([t]) => ({t,v:maps.reduce((sum,m)=>sum+m.get(t),0)})).sort((a,b)=>Date.parse(a.t)-Date.parse(b.t));
-}
 // Reading from a TwinResolver value ({value, ts}) through the same meterReading rules.
 const valueReading = v => meterReading({latest: {kw: v?.value, t: v?.ts}});
 // Domestic water / steam condensate / irrigation come from one meter-250 'latest' record.
@@ -2017,7 +2014,7 @@ async function pickEquipment(mesh, instanceId, explicitId = null) {
         + `<div class="pt mut"><span>${d.live ? 'LIVE · ' + esc(PT_CLOCK.format(r.at)) + ' PT' : esc(d.note)}</span></div>`;
     }).join('') + (agg.have && !agg.complete ? `<div class="pt mut"><span>${agg.have} of ${agg.n} meters reporting</span></div>` : '') + apportionRow(info,meters)
       + (ids.includes('76') ? '<div class="pt mut"><span>Meter 76 is not apportioned: mixed lighting / plant loads, without defensible element weights.</span></div>' : '');
-    drawSpark(document.getElementById('twinSpark'), alignedMeterSeries(ids.map(id=>meters[id])));
+    drawSpark(document.getElementById('twinSpark'), MeterSeries.alignedMeterSeries(ids.map(id=>meters[id])));
   } catch (e) {
     if (epoch !== elementPickEpoch) return;
     console.warn('[element feed]', e);
@@ -2297,7 +2294,7 @@ async function pickSystem(mesh) {
     } else {
       ptsEl.innerHTML = chans + elec;
     }
-    drawSpark(document.getElementById('twinSpark'), alignedMeterSeries(res.points.map(p => ({timeseries_kw: (vals[p.ref] || {}).series})))); // 24h feed, timestamp-aligned, in details
+    drawSpark(document.getElementById('twinSpark'), MeterSeries.alignedMeterSeries(res.points.map(p => ({timeseries_kw: (vals[p.ref] || {}).series})))); // 24h feed, timestamp-aligned, in details
   } catch (e) {
     if (epoch === elementPickEpoch) ptsEl.innerHTML = '<div class="pt mut"><span>Live data is not reachable from this view.</span></div>';
   }

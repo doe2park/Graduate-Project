@@ -424,7 +424,7 @@ body[data-pane="bim"] #twinPanel{top:calc(8px + var(--tb-h) + 6px)}
   <div class="hint">Calibration auto-loads from <b>data/cupix_calib.json</b> (same registration grimes-xr uses: yaw −135°, swap+flip, camMat). Local tweaks persist in this browser.</div>
 </div>
 
-<div id="scanQuickActions"><button id="scanObjects" type="button">Objects</button><button type="button" onclick="document.getElementById('layersBtn').click()">Layers</button><button id="showAllLayersQuick">Show all layers</button><button id="fitBimQuick" hidden>Fit BIM</button><button id="bimNavigate" aria-label="Walk or look around the BIM" title="Walk or look around the BIM">Walk</button><button id="bimFollow">Follow scan</button><label><input id="scanVisibleToggle" type="checkbox" checked>3D scan</label></div><details id="interiorTools" aria-label="View settings"><summary>View settings</summary><div class="interior-modes"><button id="interiorRoom" aria-pressed="true">Room view</button><button id="interiorServices" aria-pressed="false">Reveal MEP</button><button id="electricalFocus">Show electrical</button><details><summary>Interior ▾</summary><div class="interior-options"><label><input type="checkbox" data-interior="furniture" checked>Furniture &amp; casework</label><label><input type="checkbox" data-interior="enclosure" checked>Walls &amp; doors</label><label><input type="checkbox" data-interior="floors" checked>Floors &amp; stairs</label><label><input type="checkbox" data-interior="ceilings" checked>Ceilings</label><small>All requested source interior categories recovered. Original design layout; installed furniture and finishes may differ. Source design geometry, not surveyed as-built; the interior follows the element floor (Levels 1–3, one floor at a time).</small></div></details></div><div id="interiorStatus" role="status">Loading Level 1 interior…</div></details><section id="scanTools"><b>Level 1 · Scan + BIM</b><div id="scanStatus">Loading 3D scan…</div><button id="scanWalkStart">First-person in scan</button><button id="scanShow">Hide scan</button><button id="scanFit">Fit scan</button><button id="scanOnly">Scan only</button><label>Scan opacity <input id="scanAlpha" type="range" min="0" max="1" step="0.05" value="0.65"></label><div>Click a BIM device to inspect its element information. Location correspondence is not verified.</div><details><summary>Alignment · not registered</summary><div>Current inherited transform fails wall alignment. Landmark registration is required.</div><label>X <input id="scanX" type="number" step="0.1" value="16.9"></label><label>Height <input id="scanY" type="number" step="0.1" value="1.524"></label><label>Z <input id="scanZ" type="number" step="0.1" value="10.8"></label><label>Yaw <input id="scanYaw" type="number" step="0.5" value="-135"></label><div>Pick matching fixed landmarks on scan and BIM (at least 3 pairs).</div><button id="scanPoint">Pick scan point</button><button id="bimPoint">Pick BIM point</button><button id="solveScan">Align pairs</button><button id="clearScanPairs">Clear pairs</button><div id="pairStatus">0 pairs</div><button id="scanReset">Reset alignment</button><button id="scanSave">Export alignment</button></details></section><script src="twin/twin-resolver.js"></script><script src="twin/element-cards.js"></script><script src="twin/as-built.js"></script><script src="twin/overlay-visibility.js"></script>
+<div id="scanQuickActions"><button id="scanObjects" type="button">Objects</button><button type="button" onclick="document.getElementById('layersBtn').click()">Layers</button><button id="showAllLayersQuick">Show all layers</button><button id="fitBimQuick" hidden>Fit BIM</button><button id="bimNavigate" aria-label="Walk or look around the BIM" title="Walk or look around the BIM">Walk</button><button id="bimFollow">Follow scan</button><label><input id="scanVisibleToggle" type="checkbox" checked>3D scan</label></div><details id="interiorTools" aria-label="View settings"><summary>View settings</summary><div class="interior-modes"><button id="interiorRoom" aria-pressed="true">Room view</button><button id="interiorServices" aria-pressed="false">Reveal MEP</button><button id="electricalFocus">Show electrical</button><details><summary>Interior ▾</summary><div class="interior-options"><label><input type="checkbox" data-interior="furniture" checked>Furniture &amp; casework</label><label><input type="checkbox" data-interior="enclosure" checked>Walls &amp; doors</label><label><input type="checkbox" data-interior="floors" checked>Floors &amp; stairs</label><label><input type="checkbox" data-interior="ceilings" checked>Ceilings</label><small>All requested source interior categories recovered. Original design layout; installed furniture and finishes may differ. Source design geometry, not surveyed as-built; the interior follows the element floor (Levels 1–3, one floor at a time).</small></div></details></div><div id="interiorStatus" role="status">Loading Level 1 interior…</div></details><section id="scanTools"><b>Level 1 · Scan + BIM</b><div id="scanStatus">Loading 3D scan…</div><button id="scanWalkStart">First-person in scan</button><button id="scanShow">Hide scan</button><button id="scanFit">Fit scan</button><button id="scanOnly">Scan only</button><label>Scan opacity <input id="scanAlpha" type="range" min="0" max="1" step="0.05" value="0.65"></label><div>Click a BIM device to inspect its element information. Location correspondence is not verified.</div><details><summary>Alignment · not registered</summary><div>Current inherited transform fails wall alignment. Landmark registration is required.</div><label>X <input id="scanX" type="number" step="0.1" value="16.9"></label><label>Height <input id="scanY" type="number" step="0.1" value="1.524"></label><label>Z <input id="scanZ" type="number" step="0.1" value="10.8"></label><label>Yaw <input id="scanYaw" type="number" step="0.5" value="-135"></label><div>Pick matching fixed landmarks on scan and BIM (at least 3 pairs).</div><button id="scanPoint">Pick scan point</button><button id="bimPoint">Pick BIM point</button><button id="solveScan">Align pairs</button><button id="clearScanPairs">Clear pairs</button><div id="pairStatus">0 pairs</div><button id="scanReset">Reset alignment</button><button id="scanSave">Export alignment</button></details></section><script src="twin/twin-resolver.js"></script><script src="twin/element-cards.js"></script><script src="twin/meter-series.js?v=1"></script><script src="twin/as-built.js"></script><script src="twin/overlay-visibility.js"></script>
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link rel="preconnect" href="https://www.gstatic.com" crossorigin><link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js" crossorigin>
 <script src="twin/scan-assets.js"></script>
 <script type="importmap">
@@ -884,7 +884,7 @@ async function fetchCalibFile(force) {
 }
 window.reloadCalib = () => fetchCalibFile(true);
 fetchCalibFile(true);
-setInterval(() => { if (document.body.classList.contains('compare-on')) fetchCalibFile(false); }, 10000);
+setInterval(() => { if (!document.hidden && document.body.classList.contains('compare-on')) fetchCalibFile(false); }, 10000);
 
 // tm helpers (identical logic to grimes-xr)
 function findTm(o, depth = 0) {
@@ -983,7 +983,7 @@ function applyCupix(tm, force) {
 window.addEventListener('message', (e) => {
   let host = '';
   try { host = new URL(e.origin || 'http://x/').hostname; } catch {}
-  if (!/cupix\.works$/i.test(host)) return;
+  if (!/(^|\.)cupix\.works$/i.test(host)) return;
   msgCount++;
   document.getElementById('msgCount').textContent = msgCount + ' msgs';
   let msg = null;
@@ -1138,12 +1138,6 @@ function elementLevel(info) {
 }
 /* Reading/feed-tier/card helpers: twin/element-cards.js (shared with grimes-bim-viewer.html and scan-compare.html). */
 var {bmoTimestamp, meterReading, elementFeedTier} = globalThis.ElementCards;
-function alignedMeterSeries(meters) {
-  const maps = meters.map(m => new Map((m?.timeseries_kw || []).filter(p => Number.isFinite(p.v)).map(p => [p.t,p.v])));
-  if (!maps.length) return [];
-  return [...maps[0]].filter(([t]) => maps.every(m => m.has(t)))
-    .map(([t]) => ({t,v:maps.reduce((sum,m)=>sum+m.get(t),0)})).sort((a,b)=>Date.parse(a.t)-Date.parse(b.t));
-}
 function volumeM3(raw) {
   const m = String(raw ?? '').trim().match(/^([0-9]+(?:\.[0-9]+)?)\s*(ft\^?3|ft³|m\^?3|m³)$/i);
   if (!m) return null;
@@ -1641,7 +1635,7 @@ async function pickEquipment(mesh, instanceId, explicitId = null) {
         + `<div class="pt mut"><span>${esc(r.state)} · ${Number.isFinite(r.at) ? esc(new Date(r.at).toISOString()) : 'timestamp unavailable'}</span></div>`;
     }).join('') + apportionRow(info,meters)
       + (ids.includes('76') ? '<div class="pt mut"><span>Meter 76 is not apportioned: mixed lighting / plant loads, without defensible element weights.</span></div>' : '');
-    drawSpark(document.getElementById('twinSpark'), alignedMeterSeries(ids.map(id=>meters[id])));
+    drawSpark(document.getElementById('twinSpark'), MeterSeries.alignedMeterSeries(ids.map(id=>meters[id])));
   } catch (e) {
     if (epoch !== elementPickEpoch) return;
     badgeEl.textContent = 'OFFLINE'; badgeEl.className = 'badge na';
