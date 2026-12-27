@@ -11,8 +11,7 @@ TEMP_KNOTS (deg C). Fit by ridge-regularized least squares (numpy).
 Data:
   - hourly kW series: data/energy_baseline_cache.json (built by
     build_baseline.py; hours since the cache `epoch`, naive Pacific time)
-  - level corrections: reused from data/energy_baseline.json so both
-    baselines see the same corrected series
+    build_baseline.py decides which hours and buildings are valid
   - hourly outdoor temp for Berkeley (37.873, -122.259): open-meteo
     archive + forecast APIs, cached in data/weather_cache.json so each
     15-min run only fetches what's missing. DESIGNED TO RUN ON THE
@@ -21,10 +20,15 @@ Data:
     exits 0 without writing output (frontends fall back to the median
     baseline in energy_baseline.json).
 
-Output: data/towt_baseline.json — per building: use_towt quality flag
-(ASHRAE G14-style: CV-RMSE <= 30 %, >= 14 days, >= 80 % temp coverage),
-CV-RMSE / NMBE, robust sigma, temp coefficients, current z, recent24
-(same shape as energy_baseline.json's so frontends can swap sources).
+Output: data/towt_baseline.json — per building: use_towt quality flag, errors,
+robust sigma, temp coefficients, current z, recent24 (same shape as
+energy_baseline.json's so frontends can swap sources).
+
+use_towt is decided out of sample: the model is fitted without the last 14
+ordinary days and must predict them within ASHRAE Guideline 14's hourly limits
+(CV(RMSE) <= 30 %, |NMBE| <= 10 %). The in-sample NMBE of a least-squares fit
+with hour-of-week indicators is zero by construction; `cvrmse` and `nmbe` stay
+published as in-sample figures. UC holidays and the year-end closure are left out.
 
 Env overrides (testing): TOWT_WEATHER_CACHE, TOWT_OUT, TOWT_SKIP_FETCH=1.
 Usage: python scripts/towt_baseline.py
@@ -35,6 +39,10 @@ import os
 import sys
 from datetime import datetime, timedelta
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import build_baseline as bl  # noqa: E402
+import energy_rules as rules  # noqa: E402
+
 try:
     import numpy as np
 except ImportError:
@@ -44,14 +52,12 @@ except ImportError:
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA = os.path.join(ROOT, 'data')
 CACHE_PATH = os.path.join(DATA, 'energy_baseline_cache.json')
-EB_PATH = os.path.join(DATA, 'energy_baseline.json')
 WEATHER_CACHE = os.environ.get('TOWT_WEATHER_CACHE', os.path.join(DATA, 'weather_cache.json'))
 OUT_PATH = os.environ.get('TOWT_OUT', os.path.join(DATA, 'towt_baseline.json'))
 SKIP_FETCH = os.environ.get('TOWT_SKIP_FETCH') == '1'
 
 EPOCH = datetime(2026, 1, 1)           # legacy default; main() adopts the energy cache's own `epoch`
-LEVEL_CUTOFF = datetime(2026, 7, 14)   # multi-meter summation fix (same as build_baseline)
-CACHE_VERSION = 2                      # v1 caches hold phase-shifted sparkline values: not usable
+CACHE_VERSION = bl.CACHE_VERSION       # older caches hold single samples labelled as hourly means
 
 
 def epoch_from(cache):
@@ -66,7 +72,7 @@ TEMP_KNOTS = [10.0, 14.0, 18.0, 22.0, 26.0]
 RIDGE = 1e-3
 Z_THRESH = 3.0
 MIN_HOURS = 336                        # >= 14 days
-MAX_CVRMSE = 0.30                      # ASHRAE Guideline 14, hourly
+MAX_CVRMSE, MAX_NMBE = bl.MAX_CVRMSE, bl.MAX_NMBE      # ASHRAE Guideline 14, hourly
 MIN_TEMP_COVER = 0.80
 
 
@@ -146,20 +152,9 @@ def temp_components(t):
     return out
 
 
-def corrected_series(raw, corr):
-    cut = hour_index(LEVEL_CUTOFF)
-    if not corr:
-        return raw
-    mode, ratio = corr.get('mode'), corr.get('ratio', 1.0)
-    if mode == 'scaled':
-        return {k: (round(v * ratio, 2) if k < cut else v) for k, v in raw.items()}
-    if mode == 'pre-cutoff-excluded':
-        return {k: v for k, v in raw.items() if k >= cut}
-    return raw
-
-
 def fit_building(series, temps):
-    """-> result dict or None."""
+    """-> result dict or None. Holidays are left out."""
+    series = {i: kw for i, kw in series.items() if not rules.special_day(index_dt(i))}
     pts = [(i, kw, float(temps[str(i)])) for i, kw in sorted(series.items()) if str(i) in temps]
     if len(pts) < MIN_HOURS or len(pts) < MIN_TEMP_COVER * len(series):
         return None
@@ -203,6 +198,24 @@ def fit_building(series, temps):
     }
 
 
+def validate(series, temps):
+    """Fit without the last TEST_DAYS ordinary days, predict them -> out-of-sample errors (None = too little data)."""
+    out = {'cvrmse_oos': None, 'nmbe_oos': None, 'n_train_h': None, 'n_test_h': None, 'test_from': None}
+    bl.EPOCH = EPOCH
+    split = bl.split_hours(series)
+    fit = fit_building(split[0], temps) if split else None
+    keys = [i for i in sorted(split[1]) if str(i) in temps] if fit else []
+    if len(keys) >= bl.MIN_TEST_H:
+        cv, nmbe = bl.errors([split[1][i] for i in keys], [fit['predict'](index_dt(i), float(temps[str(i)])) for i in keys])
+        out.update(cvrmse_oos=round(cv, 3), nmbe_oos=round(nmbe, 4), n_train_h=fit['n_hours'], n_test_h=len(keys),
+                   test_from=str(split[2]))
+    return out
+
+
+def passes(val):
+    return val['cvrmse_oos'] is not None and val['cvrmse_oos'] <= MAX_CVRMSE and abs(val['nmbe_oos']) <= MAX_NMBE
+
+
 def nearest_temp(temps, idx, radius=2):
     for d in range(radius + 1):
         for i in (idx - d, idx + d):
@@ -214,7 +227,6 @@ def nearest_temp(temps, idx, radius=2):
 def main():
     global EPOCH
     cache = load_json(CACHE_PATH)
-    eb = load_json(EB_PATH) or {}
     if not cache or not cache.get('series'):
         print('towt: no series cache — run build_baseline.py first')
         return
@@ -222,7 +234,6 @@ def main():
         print('towt: series cache is not v%d (rebuild pending) — skipping' % CACHE_VERSION)
         return
     EPOCH = epoch_from(cache)
-    corrections = eb.get('level_corrections', {})
 
     wc = load_json(WEATHER_CACHE) or {}
     temps = wc.get('hours', {})
@@ -247,16 +258,16 @@ def main():
     cur_snap = load_json(os.path.join(DATA, 'campus_energy.json')) or {}
     out_b = {}
     for bid, raw in sorted(cache['series'].items()):
-        series = corrected_series({int(k): v for k, v in raw.items()}, corrections.get(bid))
+        series = {int(k): v for k, v in raw.items()}
         fit = fit_building(series, temps)
         if not fit:
             continue
-        use = fit['cvrmse'] <= MAX_CVRMSE and fit['n_hours'] >= MIN_HOURS
+        val = validate(series, temps)
 
         cur_b = (cur_snap.get('buildings') or {}).get(bid) or {}
         current = {'kw': None, 'base': None, 'z': None, 'anomaly': False, 'ts': None}
         kw, ts_s = cur_b.get('kw'), cur_b.get('timestamp')
-        if isinstance(kw, (int, float)) and kw > 0 and ts_s:
+        if isinstance(kw, (int, float)) and kw > 0 and ts_s and not cur_b.get('partial') and not cur_b.get('suspect'):
             try:
                 ts = datetime.strptime(str(ts_s)[:19], '%Y-%m-%d %H:%M:%S')
                 t = nearest_temp(temps, hour_index(ts))
@@ -264,7 +275,7 @@ def main():
                     base = fit['predict'](ts, t)
                     z = (kw - base) / fit['sigma']
                     current = {'kw': round(kw, 1), 'base': round(base, 1), 'z': round(z, 2),
-                               'anomaly': abs(z) > Z_THRESH, 'ts': ts.strftime('%Y-%m-%d %H:%M')}
+                               'anomaly': abs(z) > Z_THRESH and not rules.special_day(ts), 'ts': ts.strftime('%Y-%m-%d %H:%M')}
             except ValueError:
                 pass
 
@@ -281,7 +292,8 @@ def main():
                            'temp': t})
 
         out_b[bid] = {
-            'use_towt': bool(use),
+            'use_towt': passes(val),
+            'validation': val,
             'n_hours': fit['n_hours'],
             'cvrmse': fit['cvrmse'],
             'nmbe': fit['nmbe'],
@@ -296,8 +308,9 @@ def main():
         '_schema': 'towt-baseline/1',
         '_doc': 'TOWT-style weather-normalized baseline: 168 time-of-week indicators + '
                 'piecewise-linear outdoor-temp terms (knots degC), ridge least squares. '
-                'use_towt = CV-RMSE<=%.2f & n>=%d h. Frontends fall back to '
-                'energy_baseline.json (median) when absent or use_towt=false.' % (MAX_CVRMSE, MIN_HOURS),
+                'cvrmse/nmbe are in-sample. use_towt = out-of-sample (last %d ordinary days held out) '
+                'CV-RMSE<=%.2f and |NMBE|<=%.2f. Frontends fall back to energy_baseline.json (median) '
+                'when absent or use_towt=false.' % (bl.TEST_DAYS, MAX_CVRMSE, MAX_NMBE),
         'generated_at': pacific_now().strftime('%Y-%m-%d %H:%M:%S'),
         'z_threshold': Z_THRESH,
         'buildings': out_b,
