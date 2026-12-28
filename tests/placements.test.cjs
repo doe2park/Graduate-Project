@@ -69,7 +69,7 @@ test('a broken definition is refused', () => {
 
 test('viewers ask the definition and carry no capture transform of their own', () => {
   for (const [name, src, calls] of [['scan-compare', compare, 1], ['scan-xr', xr, 2], ['workbench', bench, 1]]) {
-    assert.match(src, /<script src="twin\/placements\.js\?v=1"><\/script>/, name);
+    assert.ok(src.includes(`<script src="twin/placements.js?v=${name === 'scan-xr' ? 2 : 1}"></script>`), name);   // v=2 has modelFrame
     assert.equal(src.split('Placements.registration(').length - 1, calls, name);
     assert.doesNotMatch(src, /(fetchJson|scanAssetURL)\((cfg|capture)\.(registration|baseline)\)/, name);
   }
@@ -90,6 +90,18 @@ test('every copy of the model export offset is the recorded one', () => {
     const s = read(f); assert.match(s, want, f);
     for (const m of s.matchAll(named)) assert.match(m[2], want, f + ' ' + m[1]);
   }
+  /* a page or shared script that carries the numbers without being listed would not be compared */
+  const files = fs.readdirSync(ROOT).filter(f => f.endsWith('.html')).concat(fs.readdirSync(path.join(ROOT, 'twin')).filter(f => /\.m?js$/.test(f)).map(f => 'twin/' + f));
+  for (const f of files) if (!doc.modelFrame.copies.includes(f)) assert.doesNotMatch(read(f), want, f + ' carries the offset but is not listed');
+});
+
+test('the model frame is read with the same one read, and a broken one is refused', async () => {
+  const a = page({[P.PATH]: doc});
+  assert.deepEqual(clone(await a.api.modelFrame(a.get)), {rotationYDegrees: 180, translation: doc.modelFrame.translation, scale: 1});
+  (await a.api.modelFrame(a.get)).translation[0] = 0; assert.equal((await a.api.modelFrame(a.get)).translation[0], doc.modelFrame.translation[0], 'a caller cannot change it');
+  await a.api.registration('alignment-analysis/accepted-registration.json', a.get); assert.deepEqual(a.asked, [P.PATH]);
+  await assert.rejects(page({}).api.modelFrame(p => Promise.reject(new Error(p + ' 404'))), /placements\.json 404/);
+  for (const f of [d => { delete d.modelFrame; }, d => { d.modelFrame.translation = [1, 2]; }, d => { d.modelFrame.scale = .98; }]) { const d = clone(doc); f(d); assert.throws(() => P.validate(d), /model frame/); }
 });
 
 test('the BIM to campus link is the surveyed one the campus viewer reads', () => {

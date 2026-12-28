@@ -426,7 +426,7 @@ body[data-pane="bim"] #twinPanel{top:calc(8px + var(--tb-h) + 6px)}
 
 <div id="scanQuickActions"><button id="scanObjects" type="button">Objects</button><button type="button" onclick="document.getElementById('layersBtn').click()">Layers</button><button id="showAllLayersQuick">Show all layers</button><button id="fitBimQuick" hidden>Fit BIM</button><button id="bimNavigate" aria-label="Walk or look around the BIM" title="Walk or look around the BIM">Walk</button><button id="bimFollow">Follow scan</button><label><input id="scanVisibleToggle" type="checkbox" checked>3D scan</label></div><details id="interiorTools" aria-label="View settings"><summary>View settings</summary><div class="interior-modes"><button id="interiorRoom" aria-pressed="true">Room view</button><button id="interiorServices" aria-pressed="false">Reveal MEP</button><button id="electricalFocus">Show electrical</button><details><summary>Interior ▾</summary><div class="interior-options"><label><input type="checkbox" data-interior="furniture" checked>Furniture &amp; casework</label><label><input type="checkbox" data-interior="enclosure" checked>Walls &amp; doors</label><label><input type="checkbox" data-interior="floors" checked>Floors &amp; stairs</label><label><input type="checkbox" data-interior="ceilings" checked>Ceilings</label><small>All requested source interior categories recovered. Original design layout; installed furniture and finishes may differ. Source design geometry, not surveyed as-built; the interior follows the element floor (Levels 1–3, one floor at a time).</small></div></details></div><div id="interiorStatus" role="status">Loading Level 1 interior…</div></details><section id="scanTools"><b>Level 1 · Scan + BIM</b><div id="scanStatus">Loading 3D scan…</div><button id="scanWalkStart">First-person in scan</button><button id="scanShow">Hide scan</button><button id="scanFit">Fit scan</button><button id="scanOnly">Scan only</button><label>Scan opacity <input id="scanAlpha" type="range" min="0" max="1" step="0.05" value="0.65"></label><div>Click a BIM device to inspect its element information. Location correspondence is not verified.</div><details><summary>Alignment · not registered</summary><div>Current inherited transform fails wall alignment. Landmark registration is required.</div><label>X <input id="scanX" type="number" step="0.1" value="16.9"></label><label>Height <input id="scanY" type="number" step="0.1" value="1.524"></label><label>Z <input id="scanZ" type="number" step="0.1" value="10.8"></label><label>Yaw <input id="scanYaw" type="number" step="0.5" value="-135"></label><div>Pick matching fixed landmarks on scan and BIM (at least 3 pairs).</div><button id="scanPoint">Pick scan point</button><button id="bimPoint">Pick BIM point</button><button id="solveScan">Align pairs</button><button id="clearScanPairs">Clear pairs</button><div id="pairStatus">0 pairs</div><button id="scanReset">Reset alignment</button><button id="scanSave">Export alignment</button></details></section><script src="twin/twin-resolver.js"></script><script src="twin/element-cards.js"></script><script src="twin/meter-series.js?v=1"></script><script src="twin/as-built.js"></script><script src="twin/overlay-visibility.js"></script>
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link rel="preconnect" href="https://www.gstatic.com" crossorigin><link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js" crossorigin>
-<script src="twin/scan-assets.js"></script>
+<script src="twin/scan-assets.js"></script><script src="twin/placements.js?v=2"></script><script src="twin/bim-model.js?v=1"></script>
 <script type="importmap">
 { "imports": {
   "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js",
@@ -531,11 +531,7 @@ const NAME_TO_SYS = Object.fromEntries(SYSTEMS.map((s, i) => [s.name, i]));
 const NORM = s => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '');
 const NAME_TO_SYS_N = Object.fromEntries(SYSTEMS.map((s, i) => [NORM(s.name), i]));
 
-const draco = new DRACOLoader();
-draco.setWorkerLimit(mobileQuality ? 1 : 4);
-draco.setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.7/');
-draco.preload();   // fetch and compile the decoder now, not when the first compressed mesh arrives
-const loader = new GLTFLoader(); loader.setDRACOLoader(draco);
+const {loader, draco} = BimModel.createLoader({GLTFLoader, DRACOLoader}, mobileQuality ? 1 : 4);
 /* In the Overlay somebody walks while the layers arrive: their parts are unpacked a few ms per frame, more while the camera rests. */
 let _movedAt = -Infinity;
 spreadLoading(loader, draco, createFrameQueue({ active: () => overlayOn, budget: () => performance.now() - _movedAt < 600 ? 6 : 24 }));
@@ -1131,15 +1127,7 @@ document.getElementById('clickHint').addEventListener('click', e => e.currentTar
    Default options there equal the former copy: batches by material/level/type, structural emissive tint, no spatial cells. */
 /* ELEMENT DATA HELPERS */
 let elementPickEpoch = 0;
-function elementLevel(info) {
-  if (info.levelKey && info.levelKey !== 'UNKNOWN') return info.levelKey;
-  const name = String(info.level || '').toUpperCase();
-  if (/MEZZ/.test(name)) return 'MEZZ';
-  if (/LOWER|B1/.test(name)) return 'LOWER';
-  if (/ROOF/.test(name)) return 'ROOF';
-  const m = name.match(/^LEVEL 0?([1-4])$/);
-  return m ? 'L' + m[1] : null;
-}
+const elementLevel = BimModel.elementLevel;
 /* Reading/feed-tier/card helpers: twin/element-cards.js (shared with grimes-bim-viewer.html and scan-compare.html). */
 var {bmoTimestamp, meterReading, elementFeedTier} = globalThis.ElementCards;
 function volumeM3(raw) {
@@ -1263,24 +1251,11 @@ window.clearPick = () => {
    Revit element's dbId) + a <layer>.elements.json identity file enriched by
    scripts/classify_elements.py (type / system / level provenance / feeds).
    All layers share the master frame, so one registration serves all. */
-// DERIVED (2026-08-03): the APS master frame is rotated 180° about Y relative
-// to the viewer frame (asymmetric-anchor proof; bbox min/max matching alone
-// cannot detect a 180° rotation since sizes are preserved). Placement is
-// rotY(π) + this translation (conduit-set match under H180).
-const EQUIP_OFFSET = { x: -35.28, y: -97.16, z: 28.60 };
-const LAYERS = {   // all cut from the 2026-09-01 targeted SVF re-export (every element keeps its dbId) — see scripts/extract_layer.py
-  equipment:  { glb: 'buildings/grimes/grimes-equipment.glb',  json: 'buildings/grimes/elements.json',            label: '⚡ Equipment',   mb: 1.5 },
-  fixtures:   { glb: 'buildings/grimes/grimes-fixtures.glb',   json: 'buildings/grimes/fixtures.elements.json',   label: '⏻ Receptacles', mb: 6.2 },
-  lighting:   { glb: 'buildings/grimes/grimes-lighting.glb',   json: 'buildings/grimes/lighting.elements.json',   label: '💡 Lighting',    mb: 2.3 },
-  lifesafety: { glb: 'buildings/grimes/grimes-lifesafety.glb', json: 'buildings/grimes/lifesafety.elements.json', label: '🧯 Life safety', mb: 0.5 },
-  structural: { glb: 'buildings/grimes/grimes-structural.glb', json: 'buildings/grimes/structural.elements.json', label: '🏗 Structure',   mb: 12.9 },
-  conduit:    { glb: 'buildings/grimes/grimes-conduit.glb',    json: 'buildings/grimes/conduit.elements.json',    label: '🔌 Conduit',     mb: 11.0 },
-  // MEP fabrication tiers (CAD entities, no Revit category) — scripts/extract_mep_layer.py
-  duct:       { glb: 'buildings/grimes/grimes-duct-restored.glb',       json: 'buildings/grimes/duct-restored.elements.json',       label: '🌀 Ductwork',    mb: 24.5 },
-  hydronic:   { glb: 'buildings/grimes/grimes-hydronic.glb',   json: 'buildings/grimes/hydronic.elements.json',   label: '♨ Mech piping', mb: 20.4 },
-  plumbing:   { glb: 'buildings/grimes/grimes-plumbing.glb',   json: 'buildings/grimes/plumbing.elements.json',   label: '🚰 Plumbing',    mb: 20.9 },
-  fire:       { glb: 'buildings/grimes/grimes-fire.glb', partsManifest: 'buildings/grimes/grimes-fire.chunks.json',       json: 'buildings/grimes/fire.elements.json',       label: '🧨 Fire piping', mb: 85.9 },
-};
+// Files, sizes and placement: twin/bim-model.js (shared with scan-xr.html); the numbers are in buildings/grimes/placements.json.
+const LAYERS = BimModel.layers({equipment: '⚡ Equipment', fixtures: '⏻ Receptacles', lighting: '💡 Lighting', lifesafety: '🧯 Life safety', structural: '🏗 Structure',
+  conduit: '🔌 Conduit', duct: '🌀 Ductwork', hydronic: '♨ Mech piping', plumbing: '🚰 Plumbing', fire: '🧨 Fire piping'});
+const modelFrame = async () => Placements.modelFrame(fetchJson);
+if (splitPane !== 'scan') modelFrame().catch(() => {});   // read early; a layer that needs it reports the failure
 let bulkScanLayers=false;
 const layerState = {};           // key -> { group, meshes, loading }
 let equipMeshes = [], equipMeta = {}, equipPicked = null;   // union across loaded layers
@@ -1311,15 +1286,13 @@ window.toggleLayer = (key, {bulk=false}={}) => {
     st.quality = quality.counts; st.hidden = quality.hidden;
     for (const [id, info] of Object.entries(meta)) { info.layer = key; equipMeta[id] = info; }
     st.survival = metaJson.survival || null; st.meta = meta;   // per-layer identity map (ids can repeat across layers)
-    const partPaths = L.partsManifest ? (await cachedJson(L.partsManifest)).chunks.map(c => 'buildings/grimes/' + c.file) : [L.glb];
+    const partPaths = L.partsManifest ? (await cachedJson(L.partsManifest)).chunks.map(c => BimModel.partPath(c.file)) : [L.glb];
+    const frame = await modelFrame();
     const tier = await assembleElementParts(partPaths,
       path => new Promise((resolve,reject) => loader.load(path, resolve,
         p => { if (p.total) btn.textContent = `⏳ ${(p.loaded / 1000000).toFixed(1)} MB…`; }, reject)),
       async gltf => {
-        const sourceGroup = gltf.scene;
-        sourceGroup.rotation.y = Math.PI;
-        sourceGroup.position.set(EQUIP_OFFSET.x, EQUIP_OFFSET.y, EQUIP_OFFSET.z);
-        sourceGroup.updateMatrixWorld(true);
+        const sourceGroup = BimModel.place(gltf.scene, frame);
         const identityBinding = bindElementSourceIds(gltf);
         dropHiddenObjects(sourceGroup, st.hidden, meta);
         const built = await buildElementRenderTier(THREE, sourceGroup, meta, key);
@@ -2462,10 +2435,10 @@ async function loadInterior(){
    document.getElementById('bimLoadProgress').textContent=key==='furniture'?'Room visible · loading furniture…':`Loading ${key}…`;
    let gltf;
    try{
-    const [metadata,loaded]=await Promise.all([cachedJson(entry.json),loader.loadAsync(entry.glb)]);
+    const [metadata,loaded,frame]=await Promise.all([cachedJson(entry.json),loader.loadAsync(entry.glb),modelFrame()]);
     gltf=loaded;const meta=metadata.elements;
     if(!live())return;
-    gltf.scene.rotation.y=Math.PI;gltf.scene.position.set(EQUIP_OFFSET.x,EQUIP_OFFSET.y,EQUIP_OFFSET.z);gltf.scene.updateMatrixWorld(true);
+    BimModel.place(gltf.scene,frame);
     bindElementSourceIds(gltf);
     const built=await buildElementRenderTier(THREE,gltf.scene,meta,'interior-'+key);
     const group=new THREE.Group();group.name='interior:'+key;
@@ -2547,9 +2520,9 @@ async function loadWallOccluder(){
   const manifest=await cachedJson('interior/manifest.json'),spec=interiorSpec(manifest,level),entry=spec.groups.enclosure;
   if(run!==ovOcc.run)return;
   if(spec.level!==level)throw Error(`no ${level} walls in interior/manifest.json`);
-  const [metadata,loaded]=await Promise.all([cachedJson(entry.json),loader.loadAsync(entry.glb)]);gltf=loaded;const meta=metadata.elements||{};
+  const [metadata,loaded,frame]=await Promise.all([cachedJson(entry.json),loader.loadAsync(entry.glb),modelFrame()]);gltf=loaded;const meta=metadata.elements||{};
   if(run!==ovOcc.run)return;   // element floor changed during the download
-  gltf.scene.rotation.y=Math.PI;gltf.scene.position.set(EQUIP_OFFSET.x,EQUIP_OFFSET.y,EQUIP_OFFSET.z);gltf.scene.updateMatrixWorld(true);
+  BimModel.place(gltf.scene,frame);
   bindElementSourceIds(gltf);
   const parts=[],ids=new Set(),v=new THREE.Vector3();let total=0;
   const idOf=o=>{for(let p=o;p;p=p.parent){const id=p.userData.elementId??p.name;if(id&&Object.prototype.hasOwnProperty.call(meta,id))return id;}return null;};
@@ -2806,7 +2779,7 @@ function ovSubmitted(){
   meshes++;if(m.isInstancedMesh){instances+=m.count;elements+=m.count;}else elements+=m.userData.ranges?.length||m.userData.ids.length;}
  return {meshes,instances,elements};
 }
-const OVERLAY_LAYER_KEYS=['equipment','lighting','conduit','duct','hydronic','plumbing','lifesafety','fire'];
+const OVERLAY_LAYER_KEYS=BimModel.OVERLAY_LAYERS;
 const overlayAtLoad=splitPane==='bim'&&new URLSearchParams(location.search).get('overlay')==='1';
 const normalBackground=scene.background;let overlayOn=false,overlayRun=0;
 window.overlayInspection=()=>({on:overlayOn,background:scene.background,layers:Object.fromEntries(Object.keys(LAYERS).map(k=>[k,{loaded:!!layerState[k]?.group,visible:!!layerState[k]?.group?.visible}])),interior:{...interiorVisible}});
@@ -2855,12 +2828,7 @@ if(splitPane==='scan'&&parent!==window){const c=renderer.domElement;
    AS-BUILT: the parent owns the adjustment document; this pane applies it at render time only through
    twin/as-built.js (instanced: per-instance matrix; merged: the element's own vertex range, snapshotted and
    restored bit-exactly). GLBs, node names and the triangle-range -> element map are never changed. */
-let lensData={feeds:null,meters:{},ready:false,at:0},lensDataP=null;
-function loadLensData(){
- if(lensData.ready&&Date.now()-lensData.at<60000)return Promise.resolve(lensData);
- return lensDataP=lensDataP||Promise.all([cachedJson('buildings/grimes/element-feeds.json').catch(()=>null),cachedJson('https://raw.githubusercontent.com/doe2park/Graduate-Project/data/data/building_data.json').catch(()=>null)])
-  .then(([feeds,bd])=>{lensData={feeds,meters:bd?.meters||{},ready:true,at:Date.now()};lensDataP=null;return lensData;});
-}
+const loadLensData=BimModel.cardData(cachedJson);
 const _lensPtr=new THREE.Vector2();
 function elementInfo(layer,id){return layerState[layer]?.meta?.[id]||null;}
 let lensPickCache={sig:'',hit:null};
@@ -3086,10 +3054,10 @@ if(splitPane==='bim'&&['demo','live'].includes(new URLSearchParams(location.sear
     get only their anchored elements, from the chunk named by the sensor config, as a render-only group outside layerState */
  const sdSkipped=key=>key==='fire'&&mobileQuality;
  const sdLoadSubset=async(key,ids,parts)=>{
-  const L=LAYERS[key],all=(await cachedJson(L.json)).elements||{},meta={};
+  const L=LAYERS[key],frame=await modelFrame(),all=(await cachedJson(L.json)).elements||{},meta={};
   for(const id of ids)if(all[id]){meta[id]={...all[id],layer:key};meta[id].levelKey=elementLevel(meta[id])||'UNKNOWN';}
-  const tier=await assembleElementParts(parts.map(f=>'buildings/grimes/'+f),path=>new Promise((res,rej)=>loader.load(path,res,undefined,rej)),async gltf=>{
-   const g=gltf.scene;g.rotation.y=Math.PI;g.position.set(EQUIP_OFFSET.x,EQUIP_OFFSET.y,EQUIP_OFFSET.z);g.updateMatrixWorld(true);bindElementSourceIds(gltf);
+  const tier=await assembleElementParts(parts.map(BimModel.partPath),path=>new Promise((res,rej)=>loader.load(path,res,undefined,rej)),async gltf=>{
+   const g=BimModel.place(gltf.scene,frame);bindElementSourceIds(gltf);
    const drop=[];g.traverse(o=>{if(!(o.isMesh||o.isLine))return;for(let p=o;p;p=p.parent){const id=p.userData.elementId??p.name;if(id&&meta[id])return;}drop.push(o);});
    for(const o of drop)o.parent?.remove(o);
    return await buildElementRenderTier(THREE,g,meta,key);},releaseElementSource);

@@ -27,8 +27,8 @@ test('BIM pane implements transparent overlay without loading architecture',()=>
  assert.match(bim,/grimes-overlay/);assert.match(bim,/alpha:\s*true/);assert.match(bim,/setClearColor\(0,\s*0\)/);
  assert.match(bim,/OVERLAY_LAYER_KEYS/)});
 test('scan-bim overlay layer list matches the compare page list',()=>{
- const a=src.match(/OVERLAY_LAYERS\s*=\s*(\[[^\]]*\])/)[1],b=bim.match(/OVERLAY_LAYER_KEYS\s*=\s*(\[[^\]]*\])/)[1];
- assert.deepEqual(JSON.parse(a.replace(/'/g,'"')),JSON.parse(b.replace(/'/g,'"')))});
+ const a=src.match(/OVERLAY_LAYERS\s*=\s*(\[[^\]]*\])/)[1],b=require('../twin/bim-model.js').OVERLAY_LAYERS;
+ assert.match(bim,/OVERLAY_LAYER_KEYS=BimModel\.OVERLAY_LAYERS;/);assert.deepEqual(JSON.parse(a.replace(/'/g,'"')),b)});
 test('compact toolbars keep aria labels, keyboard ids and a single ⋯ menu per pane',()=>{
  for(const [name,s] of [['photo',photo],['bim',bim]]){assert.match(s,/aria-haspopup.{1,4}menu/,name);assert.match(s,/⋯|&#8943;|\\u22EF/,name)}
  for(const id of ['previous','next','station','photoWalk'])assert.match(photo,new RegExp('id="'+id+'"'));

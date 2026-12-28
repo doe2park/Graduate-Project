@@ -81,7 +81,7 @@ body.mr #capture,body.mr #prev,body.mr #station,body.mr #next,body.mr #hires,bod
  .b input[type=range]{height:40px}
 }
 </style>
-<script src="twin/scan-assets.js"></script><script src="twin/hosted-captures.js?v=1"></script><script src="registration-core.js"></script><script src="twin/placements.js?v=1"></script><script src="twin/element-cards.js"></script><script src="twin/context-loss.js?v=1"></script><script src="twin/xr-core.js?v=11"></script><script src="twin/overlay-visibility.js?v=2"></script><script src="twin/mr-align.js?v=4"></script><script src="twin/sensor-xr.js?v=5"></script><script src="twin/xr-ask.js?v=16"></script>
+<script src="twin/scan-assets.js"></script><script src="twin/hosted-captures.js?v=1"></script><script src="registration-core.js"></script><script src="twin/placements.js?v=2"></script><script src="twin/bim-model.js?v=1"></script><script src="twin/element-cards.js"></script><script src="twin/context-loss.js?v=1"></script><script src="twin/xr-core.js?v=11"></script><script src="twin/overlay-visibility.js?v=2"></script><script src="twin/mr-align.js?v=4"></script><script src="twin/sensor-xr.js?v=5"></script><script src="twin/xr-ask.js?v=16"></script>
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link rel="preconnect" href="https://www.gstatic.com" crossorigin><link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js" crossorigin>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/","@mkkellogg/gaussian-splats-3d":"https://cdn.jsdelivr.net/npm/@mkkellogg/gaussian-splats-3d@0.4.7/build/gaussian-splats-3d.module.js"}}</script>
 </head><body>
@@ -152,20 +152,9 @@ const XR_CORE_API=11,MR_ALIGN_API=4,CORE_OK=X?.API===XR_CORE_API&&MR?.API===MR_A
 const T0=performance.now(),q=new URLSearchParams(location.search);
 const MODE_AR=q.get('mode')==='ar';   // mixed-reality passthrough mode (immersive-ar, manual alignment); default = the 360° photo VR overlay
 const MR_DEFAULT_LAYERS=['fire','duct','plumbing'];   // Quest 2 budget: fire piping, ducts, plumbing on; the rest toggle from the MR panel
-/* ── Configuration ── service layers = scan-bim OVERLAY_LAYER_KEYS (same GLBs + sidecars). Only Level 1 is kept by default. */
-const LAYERS={
- equipment:{glb:'buildings/grimes/grimes-equipment.glb',json:'buildings/grimes/elements.json',label:'Equipment',mb:1.5},
- lighting:{glb:'buildings/grimes/grimes-lighting.glb',json:'buildings/grimes/lighting.elements.json',label:'Lighting',mb:2.3},
- conduit:{glb:'buildings/grimes/grimes-conduit.glb',json:'buildings/grimes/conduit.elements.json',label:'Conduit',mb:11.0},
- duct:{glb:'buildings/grimes/grimes-duct-restored.glb',json:'buildings/grimes/duct-restored.elements.json',label:'Ductwork',mb:24.5},
- hydronic:{glb:'buildings/grimes/grimes-hydronic.glb',json:'buildings/grimes/hydronic.elements.json',label:'Mech piping',mb:20.4},
- plumbing:{glb:'buildings/grimes/grimes-plumbing.glb',json:'buildings/grimes/plumbing.elements.json',label:'Plumbing',mb:20.9},
- lifesafety:{glb:'buildings/grimes/grimes-lifesafety.glb',json:'buildings/grimes/lifesafety.elements.json',label:'Life safety',mb:.5},
- fire:{partsManifest:'buildings/grimes/grimes-fire.chunks.json',json:'buildings/grimes/fire.elements.json',label:'Fire piping',mb:41.8},
-};
-const OVERLAY_LAYER_KEYS=['equipment','lighting','conduit','duct','hydronic','plumbing','lifesafety','fire'];
-// Placement of every element layer into the BIM viewer world (scan-bim.html toggleLayer: rotY(pi) + EQUIP_OFFSET).
-const EQUIP_OFFSET={x:-35.28,y:-97.16,z:28.60};
+/* ── Configuration ── service layers = scan-bim OVERLAY_LAYER_KEYS (same files: twin/bim-model.js). Only Level 1 is kept by default. */
+const LAYERS=BimModel.layers({equipment:'Equipment',lighting:'Lighting',conduit:'Conduit',duct:'Ductwork',hydronic:'Mech piping',plumbing:'Plumbing',lifesafety:'Life safety',fire:'Fire piping'});
+const OVERLAY_LAYER_KEYS=BimModel.OVERLAY_LAYERS;
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 /* XR image quality: Quest 3/3S default to scale 1.0 + foveation 0.2, Quest 2/unknown keep 0.85 + 0.7; ?xrscale= (0.5-1.5) and ?foveation= override. */
 const XQ=CORE_OK?X.xrQuality(navigator.userAgent,q):{device:'unknown',xrScale:.85,foveation:.7,scaleSource:'fallback',foveationSource:'fallback'};
@@ -266,9 +255,8 @@ function applyShaderState(){
  $('styleLens').setAttribute('aria-pressed',String(state.mode==='lens'));$('styleAll').setAttribute('aria-pressed',String(state.mode==='all'));$('opacity').value=Math.round(o*100);$('cone').value=state.coneDeg;
  if(state.menu)drawMenu();if(MODE_AR&&mr?.panel)mrDrawPanel();invalidate();
 }
-/* ── Loaders ── DRACOLoader decodes in Web Workers (WorkerPool); same pinned decoder as scan-bim. */
-const draco=new DRACOLoader();draco.setWorkerLimit(2);draco.setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.7/');draco.preload();   /* decoder ready before the first layer arrives */
-const gltfLoader=new GLTFLoader();gltfLoader.setDRACOLoader(draco);
+/* ── Loaders ── DRACOLoader decodes in Web Workers (WorkerPool); loader and pinned decoder: twin/bim-model.js, shared with scan-bim. */
+const gltfLoader=BimModel.createLoader({GLTFLoader,DRACOLoader},2).loader;
 const texLoader=new THREE.TextureLoader();
 /* Station photos (2026-11-19): fetch + createImageBitmap, not an <img>. On the Quest 3 the first headset run entered VR while the photo was
    still loading and stayed black with the BIM ~40 m away (the rig was never put on a station): image decoding must not depend on the hidden
@@ -397,7 +385,7 @@ function stepFade(now){if(!fadeAnim)return false;const a=fadeAnim,f=a.ms?Math.mi
  fader.material.opacity=1-v;fader.visible=gauss.scene==='gaussian'&&v<.999;if(f>=1){fadeAnim=null;a.resolve();}return true;}
 /* ── Service layers ── sequential, smallest first; Level-1 fragments only; radius visibility per station. */
 const layerState={};
-function elementLevel(info){if(info.levelKey&&info.levelKey!=='UNKNOWN')return info.levelKey;const n=String(info.level||'').toUpperCase();if(/MEZZ/.test(n))return'MEZZ';if(/LOWER|B1/.test(n))return'LOWER';if(/ROOF/.test(n))return'ROOF';const m=n.match(/^LEVEL 0?([1-4])$/);return m?'L'+m[1]:null;}
+const elementLevel=BimModel.elementLevel;
 /* Load-time plumbing (2026-11-10). Bytes are fetched apart from parsing so that (1) the next file downloads while the
    current one decodes, (2) every sidecar is requested up front, and (3) other floors are pruned from the scene graph
    before GLTFLoader Draco-decodes them (pruneGlbToLevels). The files on the server are never changed. */
@@ -415,6 +403,7 @@ function glbTake(path,onProgress){const p=glbAhead.get(path);glbAhead.delete(pat
    exports are cut before decode, and an element is shown on the storey that holds its geometry. ?flagged=1 shows the export as is. */
 let qualityAhead=null;
 function elementQuality(){return qualityAhead||(qualityAhead=fetchJson(ELEMENT_QUALITY_PATH).catch(e=>{console.warn('Element quality overlay unavailable; using the model as exported.',e);return null;}));}
+const modelFrame=async()=>Placements.modelFrame(fetchJson);modelFrame().catch(()=>{});   // read early; a layer that needs it reports the failure
 function sidecar(key){if(!sidecarAhead.has(key)){const p=fetchJson(LAYERS[key].json);p.catch(()=>sidecarAhead.delete(key));sidecarAhead.set(key,p);}return sidecarAhead.get(key);}
 async function loadLayer(key,{onBytes}={}){
  const L=LAYERS[key],old=layerState[key];if(old&&!old.error)return old.pending;
@@ -425,10 +414,10 @@ async function loadLayer(key,{onBytes}={}){
   try{
    const metaJson=await sidecar(key),meta=metaJson.elements||{};
    for(const [id,info] of Object.entries(meta)){info.layer=key;info.levelKey=elementLevel(info)||'UNKNOWN';}
-   const quality=applyElementQuality(meta,await elementQuality(),key,{keepHidden:showFlagged(location.search)}),pruneMeta=metaForPruning(meta,quality.hidden);
+   const quality=applyElementQuality(meta,await elementQuality(),key,{keepHidden:showFlagged(location.search)}),pruneMeta=metaForPruning(meta,quality.hidden),frame=await modelFrame();
    st.meta=meta;st.quality=quality.counts;
    let paths=[L.glb],expect=[L.mb*1e6];   // expect = known raw (uncompressed) size: the progress event's total is the gzip Content-Length, never trusted
-   if(L.partsManifest){const man=await fetchJson(L.partsManifest);const parts=man.chunks.filter(c=>P.levels.has(c.levelKey));paths=parts.map(c=>'buildings/grimes/'+c.file);expect=parts.map(c=>c.bytes);st.bytes=parts.reduce((a,c)=>a+c.bytes,0);}
+   if(L.partsManifest){const man=await fetchJson(L.partsManifest);const parts=man.chunks.filter(c=>P.levels.has(c.levelKey));paths=parts.map(c=>BimModel.partPath(c.file));expect=parts.map(c=>c.bytes);st.bytes=parts.reduce((a,c)=>a+c.bytes,0);}
    for(const [pi,path] of paths.entries()){
     status(L.label+' · loading…',true);
     const bytes=await glbTake(path,n=>status(X.loadProgressText(L.label+(paths.length>1?' '+(pi+1)+'/'+paths.length:''),n,expect[pi]),true));
@@ -437,7 +426,7 @@ async function loadLayer(key,{onBytes}={}){
     status(L.label+' · decoding…',true);
     const gltf=await gltfLoader.parseAsync(cut.buffer,'');
     try{
-     const root=gltf.scene;root.rotation.y=Math.PI;root.position.set(EQUIP_OFFSET.x,EQUIP_OFFSET.y,EQUIP_OFFSET.z);root.updateMatrixWorld(true);
+     const root=BimModel.place(gltf.scene,frame);
      const bind=bindElementSourceIds(gltf);status(L.label+' · building Level '+[...P.levels].join('+')+' batches…',true);
      const r=await buildSpatialTier(THREE,root,meta,key,{levels:P.levels,cellSize:P.cell,instanceReuse:P.instanceReuse,materialFor});
      for(const m of r.meshes)st.group.add(m);st.meshes.push(...r.meshes);
@@ -467,8 +456,7 @@ const SX=globalThis.SensorXR,SXOK=SX?.API===5,SXP=SXOK?SX.parseParams(location.s
 const SENS={on:SXP.enabled,live:!!SXP.live,gw:null,hist:{},scene:SXP.scene,libs:null,cfg:null,all:[],feed:null,recs:new Map(),states:{},obs:{},center:null,ready:false,loading:false,epoch:0,picked:null,error:null,lastFeed:0,feeding:false,lastInv:0,pinTex:new Map(),ringTex:null,group:new THREE.Group()};
 SENS.group.name='sensors (simulated, illustrative)';SENS.group.visible=false;bimRoot.add(SENS.group);
 function pickables(){const out=[];for(const st of Object.values(layerState))if(st.group.visible)for(const m of st.meshes)if(m.visible)out.push(m);return out;}
-let cardData=null,cardDataP=null;
-function loadCardData(){if(cardData&&Date.now()-cardData.at<60000)return Promise.resolve(cardData);return cardDataP=cardDataP||Promise.all([fetchJson('buildings/grimes/element-feeds.json').catch(()=>null),fetchJson('https://raw.githubusercontent.com/doe2park/Graduate-Project/data/data/building_data.json').catch(()=>null)]).then(([feeds,bd])=>{cardData={feeds,meters:bd?.meters||{},at:Date.now()};cardDataP=null;return cardData;});}
+const loadCardData=BimModel.cardData(fetchJson);
 loadCardData();
 const CARD_WH=[.6,.375],card=makeSurface(1024,640,...CARD_WH,60),marker=new THREE.Mesh(new THREE.SphereGeometry(.018,12,8),new THREE.MeshBasicMaterial({color:0xfbbf24,depthTest:false,depthWrite:false,transparent:true}));
 marker.renderOrder=59;marker.visible=false;scene.add(card.mesh,marker);

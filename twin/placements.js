@@ -1,5 +1,6 @@
 /* twin/placements.js — reads buildings/grimes/placements.json, the one definition of where each capture is placed on the BIM
-   (2026-12-28). Used by scan-compare.html, scan-xr.html and registration-workbench.html; scripts use scripts/placements.py.
+   (2026-12-28). Used by scan-compare.html, scan-xr.html, scan-bim.html (model frame only) and
+   registration-workbench.html; scripts use scripts/placements.py.
    Pages keep naming a capture's registration file (it is recorded in drafts and evidence). registration(path, fetchJson)
    returns the placement the definition holds for that file; a file it does not list (the owner's local captures, workbench
    candidates) is read as before. When the definition cannot be read the call fails: the published copies are not used
@@ -37,6 +38,8 @@ function validate(doc) {
       paths.add(f.path);
     }
   }
+  const m = doc.modelFrame;
+  if (!m || !Number.isFinite(m.rotationYDegrees) || !finite3(m.translation) || m.scale !== 1) throw new Error('The model frame needs a finite yaw, a translation and scale 1');
   return doc;
 }
 /* Registration object ({rotationYDegrees, translation, scale, status, captureDate, source}) for a listed file, else null. */
@@ -47,9 +50,17 @@ function forFile(doc, path) {
   return {rotationYDegrees: h.rotationYDegrees, translation: h.translation.slice(), scale: 1, status: e.status, captureDate: e.capture, source: e.source};
 }
 let loaded = null;   /* one read per page; a failed read is tried again */
-async function registration(path, fetchJson) {
+function definition(fetchJson) {
   if (!loaded) { loaded = Promise.resolve(fetchJson(PATH)).then(validate); loaded.catch(() => { loaded = null; }); }
-  return forFile(await loaded, path) || fetchJson(path);
+  return loaded;
 }
-return {SCHEMA, PATH, CAPTURE_STATUSES, validate, forFile, registration};
+async function registration(path, fetchJson) {
+  return forFile(await definition(fetchJson), path) || fetchJson(path);
+}
+/* Where the GLB layers of buildings/grimes (APS export) stand in the BIM viewer frame: {rotationYDegrees, translation, scale: 1}. */
+async function modelFrame(fetchJson) {
+  const m = (await definition(fetchJson)).modelFrame;
+  return {rotationYDegrees: m.rotationYDegrees, translation: m.translation.slice(), scale: 1};
+}
+return {SCHEMA, PATH, CAPTURE_STATUSES, validate, forFile, registration, modelFrame};
 });

@@ -9,7 +9,7 @@ function block(src, start, end) { const a = src.indexOf(start); assert.ok(a >= 0
 function pageContext(src) {
   const ctx = {console, Date, Number, Intl, Map, Set, Math, document: {getElementById: () => ({style: {}, classList: {add() {}, remove() {}}})}};
   ctx.window = ctx; vm.createContext(ctx);
-  vm.runInContext(SHARED, ctx);
+  vm.runInContext(SHARED, ctx); vm.runInContext(read('twin/bim-model.js'), ctx);
   vm.runInContext(block(src, '/* ELEMENT DATA HELPERS */', '/* END ELEMENT DATA HELPERS */'), ctx);
   return ctx;
 }
