@@ -12,9 +12,9 @@ export const BASIS = {
   design: 'design model',
   derived: 'computed from the model',
   manual: 'manual, not surveyed',
-  photo: 'seen in a photo',
+  photo: 'checked in a photo',
   site: 'checked on site',
-  document: 'from a document',
+  document: 'checked in a document',
   linked: 'sensor link recorded',
   none: 'no evidence',
 };
@@ -60,7 +60,8 @@ function observationIndex(doc) {
     if (!map.has(key)) map.set(key, []);
     map.get(key).push(entry);
   }
-  for (const list of map.values()) list.sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : 0);
+  /* Newest first; of two checks on one day the later line in the file wins, so a correction is appended. */
+  for (const list of map.values()) list.reverse().sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : 0);
   indexed.set(doc, map);
   return map;
 }

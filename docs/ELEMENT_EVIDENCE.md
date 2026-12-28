@@ -33,7 +33,7 @@ Add an entry to `observations` in `buildings/grimes/element-observations.json`:
 - `stationIndex` counts from 0, as in `as-built-adjustments.json`; the panel shows station 57 for 56.
 - No names of people: the repository is public.
 
-The newest check is shown; older ones are counted. An incomplete entry is ignored by the page and fails `tests/element-evidence.test.mjs`.
+The newest check is shown; older ones are counted. Of two checks on the same day the one further down the file wins, so append corrections at the end. An incomplete entry is ignored by the page and fails `tests/element-evidence.test.mjs`.
 The example above is not a real check.
 
 Not covered yet: the headset page, the BIM Explorer and Ask the Twin do not show these lines.

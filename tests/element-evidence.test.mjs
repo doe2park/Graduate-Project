@@ -23,6 +23,12 @@ test('a check counts only for its own element and layer, newest first', () => {
   assert.equal(observationsFor(d, 'duct', '8').length, 0);
 });
 
+test('a correction appended on the same day wins, and a missing element is not called seen', () => {
+  const photo = {captureDate: '2026-11-29', stationIndex: 0};
+  const rows = by(elementEvidence({id: '7', layer: 'duct', info: {}, observations: doc([entry(), entry({method: 'photo', photo, finding: 'absent'})])}));
+  assert.match(rows.exists.note, /^not there/); assert.equal(BASIS[rows.exists.basis], 'checked in a photo');
+});
+
 test('a photo check confirms presence, never the position', () => {
   const d = doc([entry({method: 'photo', photo: {captureDate: '2026-11-29', stationIndex: 56}})]);
   const rows = by(elementEvidence({id: '7', layer: 'duct', info: {}, observations: d}));

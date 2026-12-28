@@ -1215,7 +1215,7 @@ async function showElementEvidence(epoch, layer, id, info) {
   if (epoch !== elementPickEpoch || !box) return;
   const rows = elementEvidence({id, layer, info, observations, adjustment: asBuiltApplied(layer, id), feed: ElementCards.elementFeedEntry(id, {layer}, feeds)});
   const unread = {exists: !observations, operation: !feeds};
-  box.innerHTML = dsec('How we know this') + rows.map(({aspect, basis, note}) => drow(aspect, unread[aspect] ? 'record not loaded'
+  box.innerHTML = asBuiltPanelRows(layer, id) + dsec('How we know this') + rows.map(({aspect, basis, note}) => drow(aspect, unread[aspect] ? 'record not loaded'
     : esc(BASIS[basis]) + (note ? ' <span class="mut">(' + esc(note) + ')</span>' : ''))).join('');
 }
 const elementQualityOverlay = () => cachedJson(ELEMENT_QUALITY_PATH).catch(error => { console.warn('Element quality overlay unavailable; drawing the model as exported.', error); return null; });
@@ -1605,7 +1605,6 @@ async function pickEquipment(mesh, instanceId, explicitId = null) {
     + dsec('Source')
     + drow('geometry', 'APS SVF → element GLB (dbId-named nodes)')
     + drow('identity file', esc(LAYERS[info.layer]?.json || 'unavailable'))
-    + asBuiltPanelRows(mesh.userData.layer || info.layer, id)
     + '<div id="evidenceRows"></div>';
   showElementEvidence(epoch, mesh.userData.layer || info.layer, id, info);
   asBuiltNotifyPick(mesh.userData.layer || info.layer, id);
@@ -2956,6 +2955,7 @@ function applyAsBuilt(){
  const res=AsBuilt.syncAdjuster(asBuilt.adjuster,asBuiltMeshes(),asBuilt.adjustments,asBuilt.mode);
  rebuildAsBuiltOutlines();
  document.body.dataset.asBuilt=asBuilt.mode;
+ if(equipPicked)showElementEvidence(elementPickEpoch,equipPicked.im.userData.layer||equipMeta[equipPicked.id]?.layer,equipPicked.id,equipMeta[equipPicked.id]);
  window.parent.postMessage({type:'grimes-asbuilt-applied',mode:asBuilt.mode,applied:res.applied,pending:res.pending,pivots:res.pivots},location.origin);
 }
 function asBuiltLayerLoaded(){if(asBuilt.adjustments.length||asBuilt.selected)applyAsBuilt();}
