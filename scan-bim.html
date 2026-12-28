@@ -437,6 +437,7 @@ body[data-pane="bim"] #twinPanel{top:calc(8px + var(--tb-h) + 6px)}
 <script type="module">
 import * as THREE from 'three';
 import {applyElementQuality,dropHiddenObjects,qualityText,hiddenSummary,showFlagged,ELEMENT_QUALITY_PATH} from './twin/element-quality.mjs?v=1';
+import {elementEvidence,BASIS,OBSERVATIONS_PATH} from './twin/element-evidence.mjs?v=1';
 import {bindElementSourceIds,buildElementRenderTier,resolveElementHit,highlightElementRender,findElementSelection,releaseElementSource,setElementRenderVisible} from './viewer-src/bim-explorer/render-tier.mjs?v=1';
 const splitPane=new URLSearchParams(location.search).get('pane');
 let photoNavigationMode=false,photoStepAt=0;
@@ -1205,6 +1206,18 @@ const cachedJson = u => {
 /* Known content defects of the element model (scripts/build_element_quality.py). Non-part source objects are not
    drawn and storey labels follow the geometry; ?flagged=1 draws everything as exported. Source files are unchanged. */
 const SHOW_FLAGGED = showFlagged(location.search);
+/* "How we know this": one line per aspect with its basis (docs/ELEMENT_EVIDENCE.md). A file that cannot be read is
+   said so, because "no sensor" and "the list did not load" are different statements. */
+async function showElementEvidence(epoch, layer, id, info) {
+  const read = path => cachedJson(path).catch(error => { console.warn('Evidence file unavailable:', path, error); return null; });
+  const [observations, feeds] = await Promise.all([read(OBSERVATIONS_PATH), read('buildings/grimes/element-feeds.json')]);
+  const box = document.getElementById('evidenceRows');
+  if (epoch !== elementPickEpoch || !box) return;
+  const rows = elementEvidence({id, layer, info, observations, adjustment: asBuiltApplied(layer, id), feed: ElementCards.elementFeedEntry(id, {layer}, feeds)});
+  const unread = {exists: !observations, operation: !feeds};
+  box.innerHTML = dsec('How we know this') + rows.map(({aspect, basis, note}) => drow(aspect, unread[aspect] ? 'record not loaded'
+    : esc(BASIS[basis]) + (note ? ' <span class="mut">(' + esc(note) + ')</span>' : ''))).join('');
+}
 const elementQualityOverlay = () => cachedJson(ELEMENT_QUALITY_PATH).catch(error => { console.warn('Element quality overlay unavailable; drawing the model as exported.', error); return null; });
 window.calculateElementCarbon = event => {
   event.preventDefault();
@@ -1592,7 +1605,9 @@ async function pickEquipment(mesh, instanceId, explicitId = null) {
     + dsec('Source')
     + drow('geometry', 'APS SVF → element GLB (dbId-named nodes)')
     + drow('identity file', esc(LAYERS[info.layer]?.json || 'unavailable'))
-    + asBuiltPanelRows(mesh.userData.layer || info.layer, id);
+    + asBuiltPanelRows(mesh.userData.layer || info.layer, id)
+    + '<div id="evidenceRows"></div>';
+  showElementEvidence(epoch, mesh.userData.layer || info.layer, id, info);
   asBuiltNotifyPick(mesh.userData.layer || info.layer, id);
   const bigEl = document.getElementById('twinBigKw'), badgeEl = document.getElementById('twinBadge');
   const srcEl = document.getElementById('twinSrc');
