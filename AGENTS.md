@@ -43,6 +43,11 @@ over this section.
 - **Review before handing over.** Read your own diff once as a reviewer (in
   Claude Code: `/code-review low`; `node v2.mjs review staged` where that
   runner exists).
+- **Leave the work where the next device can pick it up.** The owner also gives
+  instructions from a phone (Claude Duet, cloud sessions). Before ending a
+  task, push verified work to `codex/campus-twin-v2` and write in
+  `PROJECT_STATUS.md` what is done, what is still running and where its result
+  will appear (owner request, 2026-12-28).
 - **What a cloud session cannot see.** Only pushed commits. Not the uncommitted
   files on the owner's PC or Mac, `capture-local/`, `scan-assets/`,
   `work/`, or anything that needs a GPU, a headset or a signed-in browser.
