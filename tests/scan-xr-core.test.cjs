@@ -320,9 +320,7 @@ test('scan-xr.html wiring: shared scripts, pinned three, overlay layer set, no e
   assert.ok(html.includes(`XR_CORE_API=${X.API},`), 'page expects the current xr-core API');
   assert.match(html, /if\(xr\)xrFrameSafe\(\);/, 'XR per-frame work runs guarded (an exception must not stop the XR loop)');
   assert.ok(html.includes('three@0.169.0/build/three.module.js') && !/three@0\.1[^6]/.test(html));
-  const bim = read('scan-bim.html'), keys = bim.match(/const OVERLAY_LAYER_KEYS=(\[[^\]]*\])/)[1];
-  assert.ok(html.includes('const OVERLAY_LAYER_KEYS=' + keys), 'same service layers as the web overlay');
-  assert.ok(html.includes("const EQUIP_OFFSET={x:-35.28,y:-97.16,z:28.60}") && /EQUIP_OFFSET = \{ x: -35\.28, y: -97\.16, z: 28\.60 \}/.test(bim), 'same layer placement as scan-bim');
+  for (const s of [html, read('scan-bim.html')]) assert.ok(s.includes('const OVERLAY_LAYER_KEYS=BimModel.OVERLAY_LAYERS;'), 'same service layers as the web overlay (files and placement: tests/bim-model.test.cjs)');
   assert.ok(html.includes("renderer.shadowMap.enabled=false") && html.includes('setFramebufferScaleFactor') && html.includes('setFoveation'));
   assert.ok(!/accepted-registration\.json['"]?\s*,\s*\{\s*method:\s*['"]PUT/.test(html) && !/localStorage\.setItem/.test(html));
   // 2026-10-22 controls: two flashlight cones in the shader, laser + reticle, haptics, point-and-go, hover-only clicks

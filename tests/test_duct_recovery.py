@@ -29,7 +29,9 @@ class RecoveredDuct(unittest.TestCase):
         self.assertGreater(p['recoveredBoundsViewerM'][0][1],9)
         self.assertLess(p['recoveredBoundsViewerM'][1][1],14.5)
     def test_all_viewers_and_catalog_use_restored_source(self):
-        for page in ['scan-xr.html','scan-bim.html','grimes-bim-viewer.html']:
+        for page in ['scan-xr.html','scan-bim.html']:
+            self.assertIn('<script src="twin/bim-model.js?v=1"></script>',(ROOT/page).read_text())
+        for page in ['twin/bim-model.js','grimes-bim-viewer.html']:
             text=(ROOT/page).read_text()
             self.assertTrue("glb:'buildings/grimes/grimes-duct-restored.glb'" in text.replace(' ',''),page)
             self.assertIn('duct-restored.elements.json',text)
