@@ -33,6 +33,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
+import placements  # noqa: E402
 import raw360_core as core  # noqa: E402
 
 LABEL = 'provisional, not surveyed'
@@ -149,7 +150,7 @@ def level1_stations(packages=LEVEL1_ANCHOR_PACKAGES, root=ROOT):
         pdir = Path(root) / pdir; regf = Path(root) / regf
         if not (pdir / 'manifest.json').exists() or not regf.exists():
             continue
-        m = load(pdir / 'manifest.json'); reg = load(regf)
+        m = load(pdir / 'manifest.json'); reg = placements.registration(regf)
         for s in m['stations']:
             img = pdir / s['file']
             if not img.exists():

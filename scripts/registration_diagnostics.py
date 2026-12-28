@@ -13,11 +13,13 @@ surveyed orientation accuracy.
 
     python3 scripts/registration_diagnostics.py --capture 2026-09-17 --stations 0 40 80 --out DIR
 """
-import argparse, json, math, struct
+import argparse, json, math, struct, sys
 from pathlib import Path
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'scripts'))
+import placements  # noqa: E402
 CAPTURES = {
     '2026-05-06': {'manifest': 'scan-assets/panoramas/manifest.json',
                    'mesh': ['scan-assets/mobile/level1-scan-2026-05-06.glb', 'scan-assets/mobile/level1-scan-2026-05-06-part2.glb'],
@@ -352,7 +354,7 @@ def main():
     args = ap.parse_args()
     cfg = CAPTURES[args.capture]; W = args.width; H = W//2
     manifest_path = ROOT/cfg['manifest']; manifest = json.loads(manifest_path.read_text())
-    registration = json.loads((args.registration or ROOT/cfg['registration']).read_text())
+    registration = json.loads(args.registration.read_text()) if args.registration else placements.registration(cfg['registration'])
     if args.mode == 'walls':
         if not args.bim_soup:
             ap.error('--mode walls needs --bim-soup')

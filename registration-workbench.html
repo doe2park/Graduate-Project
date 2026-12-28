@@ -17,7 +17,7 @@ body[data-mode="heading"] .landmark-only,body[data-mode="landmarks"] .heading-on
 @media(max-width:1000px){main{grid-template-columns:1fr 1fr;grid-template-rows:1fr auto}aside{grid-column:1/-1;max-height:45vh}}
 </style>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/"}}</script>
-<script src="twin/scan-assets.js"></script><script src="registration-core.js?v=1"></script></head><body data-mode="landmarks">
+<script src="twin/scan-assets.js"></script><script src="registration-core.js?v=1"></script><script src="twin/placements.js?v=1"></script></head><body data-mode="landmarks">
 <header><h1>Registration workbench</h1>
 <label>Capture <select id="capture"><option value="2026-09-17">Sep 17, 2026</option><option value="2026-05-06">May 6, 2026</option></select></label>
 <span role="group" aria-label="Mode"><button id="modeLandmarks" aria-pressed="true">1 · Landmark pairs</button> <button id="modeHeading" aria-pressed="false">2 · Photo heading</button></span>
@@ -82,7 +82,7 @@ const draco=new DRACOLoader().setDecoderPath('https://www.gstatic.com/draco/vers
 let baseline=null,manifest=null;const scanMeshes=[],bimMeshes=[],scanRoot=new THREE.Group(),bimRoot=new THREE.Group();scanRoot.rotation.x=-Math.PI/2;L.scene.add(scanRoot);
 bimRoot.rotation.y=Math.PI;bimRoot.position.fromArray(EQUIP_OFFSET);R.scene.add(bimRoot);
 async function loadAll(){
- [baseline,manifest]=await Promise.all([fetch(scanAssetURL(cfg.baseline)).then(r=>r.json()),fetch(scanAssetURL(cfg.manifest)).then(r=>r.json())]);
+ [baseline,manifest]=await Promise.all([Placements.registration(cfg.baseline,u=>fetch(scanAssetURL(u)).then(r=>{if(!r.ok)throw Error(u+' '+r.status);return r.json();})),fetch(scanAssetURL(cfg.manifest)).then(r=>r.json())]);
  for(const [i,s] of manifest.stations.entries()){const o=document.createElement('option');o.value=i;o.textContent=(i+1)+' · '+s.id;$('station').appendChild(o);}
  for(const [i,p] of cfg.mesh.entries()){status(`Loading scan mesh ${i+1}/${cfg.mesh.length}…`);const g=await loader.loadAsync(scanAssetURL(p));g.scene.traverse(o=>{if(o.isMesh){const m=o.material;o.material=new THREE.MeshBasicMaterial({map:m.map,side:THREE.DoubleSide});m.dispose();scanMeshes.push(o);}});scanRoot.add(g.scene);}
  scanRoot.updateMatrixWorld(true);const sb=new THREE.Box3().setFromObject(scanRoot),sc=sb.getCenter(new THREE.Vector3());L.controls.target.copy(sc);L.camera.position.copy(sc).add(new THREE.Vector3(0,45,25));L.controls.update();L.dirty=true;

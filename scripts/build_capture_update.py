@@ -117,7 +117,9 @@ def build(a):
         'navigation': f'Consecutive exported frames from one source video; distance <={MAX_STEP:g}m and height difference <={MAX_RISE:g}m. Sparse gaps are not linked. Interpolation is a visual blend, not measured parallax.',
         'routeGaps': gaps, 'stations': stations}, indent=1) + '\n')
 
-    may = json.loads((ROOT / 'alignment-analysis/accepted-registration.json').read_text())
+    sys.path.insert(0, str(ROOT / 'scripts'))
+    import placements
+    may = placements.registration('alignment-analysis/accepted-registration.json')
     (stage / 'registration.json').write_text(json.dumps({
         'rotationYDegrees': may['rotationYDegrees'], 'translation': may['translation'], 'scale': 1,
         'status': 'project-frame-provisional', 'captureDate': date,

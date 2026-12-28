@@ -14,7 +14,7 @@ test('compare page loads the shared core, validates against the selected capture
  assert.match(src,/<script src="registration-core\.js[^"]*"><\/script>/);
  assert.match(src,/validateRegistration\(c,capture\.date\)/);assert.match(src,/Candidate rejected/);
  assert.match(src,/if\(date!==capture\.date\)u\.searchParams\.delete\('registration'\)/);
- assert.match(src,/'project-frame-provisional':'geometry-registered'/,'default status gate unchanged')});
+ assert.match(src,/capture\.provisional\?\['project-frame-provisional'\]:\['geometry-registered','surveyed'\]\)\.includes\(c\.status\)/,'a provisional capture is never shown as registered, nor the other way round')});
 test('photo pane applies bounded per-station heading offsets about +Y and exposes them for inspection',()=>{
  assert.match(photo,/grimes-heading-offsets/);assert.match(photo,/Math\.abs\(v\)<=180/);assert.match(photo,/setFromAxisAngle\(new THREE\.Vector3\(0,1,0\),d\*Math\.PI\/180\)\.multiply\(q\)/);assert.match(photo,/headingOffset:/)});
 test('the shipped September ICP candidate validates for September only',SCANS,()=>{

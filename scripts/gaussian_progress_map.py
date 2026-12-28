@@ -17,6 +17,7 @@ import argparse
 import json
 import math
 import re
+import sys
 from pathlib import Path
 
 import matplotlib
@@ -26,6 +27,8 @@ import numpy as np
 from matplotlib.collections import LineCollection
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'scripts'))
+import placements  # noqa: E402
 ZONES = ROOT / 'scripts/gaussian_zones.json'
 PRESETS = ROOT / 'scripts/gaussian_presets.json'
 SOUP = ROOT / 'work/floorplans/arch-struct.f32'
@@ -58,7 +61,7 @@ def finished_run(capture, zone):
 
 
 def registration(path):
-    reg = json.loads(Path(path).read_text())
+    reg = placements.registration(path)
     a = math.radians(reg['rotationYDegrees']); c, s = math.cos(a), math.sin(a); t = reg['translation']
     return lambda p: (c * p[0] + s * p[2] + t[0], -s * p[0] + c * p[2] + t[2])
 
@@ -88,7 +91,7 @@ def draw(capture, entry, preset, out_dir, bim_reg, highlight=None):
     placed = None
     if bim_reg.get(capture):
         placed = registration(ROOT / bim_reg[capture]); note = f'BIM plan · provisional placement with {bim_reg[capture]} (not surveyed)'
-    elif reg_file and reg_file.exists() and json.loads(reg_file.read_text()).get('status') == 'geometry-registered':
+    elif reg_file and reg_file.exists() and placements.registration(reg_file).get('status') in ('geometry-registered', 'surveyed'):
         placed = registration(reg_file); note = 'BIM plan · registered (internal residual, not surveyed)'
     else:
         note = 'capture frame · not yet registered to BIM'

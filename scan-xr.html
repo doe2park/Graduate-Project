@@ -81,7 +81,7 @@ body.mr #capture,body.mr #prev,body.mr #station,body.mr #next,body.mr #hires,bod
  .b input[type=range]{height:40px}
 }
 </style>
-<script src="twin/scan-assets.js"></script><script src="twin/hosted-captures.js?v=1"></script><script src="registration-core.js"></script><script src="twin/element-cards.js"></script><script src="twin/context-loss.js?v=1"></script><script src="twin/xr-core.js?v=11"></script><script src="twin/overlay-visibility.js?v=2"></script><script src="twin/mr-align.js?v=4"></script><script src="twin/sensor-xr.js?v=5"></script><script src="twin/xr-ask.js?v=16"></script>
+<script src="twin/scan-assets.js"></script><script src="twin/hosted-captures.js?v=1"></script><script src="registration-core.js"></script><script src="twin/placements.js?v=1"></script><script src="twin/element-cards.js"></script><script src="twin/context-loss.js?v=1"></script><script src="twin/xr-core.js?v=11"></script><script src="twin/overlay-visibility.js?v=2"></script><script src="twin/mr-align.js?v=4"></script><script src="twin/sensor-xr.js?v=5"></script><script src="twin/xr-ask.js?v=16"></script>
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link rel="preconnect" href="https://www.gstatic.com" crossorigin><link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js" crossorigin>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/","@mkkellogg/gaussian-splats-3d":"https://cdn.jsdelivr.net/npm/@mkkellogg/gaussian-splats-3d@0.4.7/build/gaussian-splats-3d.module.js"}}</script>
 </head><body>
@@ -334,7 +334,7 @@ const photoURL=s=>new URL(photoDir(capture)+s.file,manifestURL).href;
 function updateAlign(){const a=$('align');a.textContent=(gauss.scene==='gaussian'&&gauss.fallback?X.gaussianOutsideNote()+' · ':gauss.scene==='gaussian'&&gauss.label?gauss.label+' · ':'')+'Grimes L1 · '+capture.label+' · '+capture.alignmentText+' · Design (BIM) positions';a.classList.toggle('prov',capture.provisional);updateSceneUI();}
 async function loadCapture(date){
  const epoch=++captureEpoch,cfg=captureCfg(date);status('Loading '+cfg.label+' capture…',true);
- const [m,r]=await Promise.all([fetchJson(cfg.photo),fetchJson(cfg.registration)]);
+ const [m,r]=await Promise.all([fetchJson(cfg.photo),Placements.registration(cfg.registration,fetchJson)]);
  if(cfg.local&&m.stations?.length){const s0=m.stations.find(s=>s.id===m.defaultStation)||m.stations[0];cfg.mobile=await fetch(new URL('mobile/'+s0.file,new URL(cfg.photo,location.href)),{method:'HEAD',cache:'no-store'}).then(x=>x.ok,()=>false);}
  if(epoch!==captureEpoch)return;
  if(!X.validRegistration(r))throw new Error('Registration unavailable for '+cfg.label);
@@ -1190,7 +1190,7 @@ let bdGradient=null;function bdGradientTex(){if(!bdGradient){const c=document.cr
 function mrBackdropNote(){const n=$('mrBackdropNote');if(!n)return;const on=BD.state==='photo'||BD.state==='fallback';n.hidden=!on;BD_LABEL='Desktop preview: '+bdName()+' photo as background · in Quest the real room shows instead';n.textContent=BD.state==='fallback'?'Desktop preview: '+bdName()+' photo not available, plain background · in Quest the real room shows instead':BD_LABEL;}
 function mrBackdropOff(){BD.epoch++;BD.busy=false;BD.state='off';sphere.visible=false;scene.background=null;bdGrid.visible=false;mrBackdropNote();invalidate();}
 function mrBackdropFallback(why){BD.state='fallback';BD.busy=false;BD.error=why;sphere.visible=false;scene.background=bdGradientTex();bdGrid.position.set(rig.position.x,rig.position.y-1.6,rig.position.z);bdGrid.visible=true;mrBackdropNote();invalidate();}
-async function mrBackdropManifest(){const cfg=captureCfg(BD.date),[m,r]=await Promise.all([fetchJson(cfg.photo),fetchJson(cfg.registration)]);
+async function mrBackdropManifest(){const cfg=captureCfg(BD.date),[m,r]=await Promise.all([fetchJson(cfg.photo),Placements.registration(cfg.registration,fetchJson)]);
  if(!X.validRegistration(r))throw new Error('registration unavailable');if(!m.stations?.length)throw new Error('no stations');
  if(cfg.local&&m.stations?.length)cfg.mobile=await fetch(new URL('mobile/'+m.stations[0].file,new URL(cfg.photo,location.href)),{method:'HEAD',cache:'no-store'}).then(x=>x.ok,()=>false);
  BD.cfg=cfg;BD.reg=r;BD.tf=X.bimRootTransform(r);BD.stations=m.stations;BD.url=new URL(scanAssetURL(cfg.photo),location.href);}

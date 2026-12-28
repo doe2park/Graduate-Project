@@ -1,0 +1,105 @@
+{
+  "schema": "grimes-placements/1",
+  "about": "The one definition of where each capture and the BIM frame are placed. Viewers take the numbers from here through twin/placements.js, scripts through scripts/placements.py. The registration files named below are published copies or evidence: they are checked against this file, not read for placement. How to change a placement: docs/PLACEMENTS.md.",
+  "updated": "2026-12-28",
+  "convention": "p_bim = R_y(rotationYDegrees) p_capture + translation, scale 1; metres, Y up; R_y as registration-core.js apply()",
+  "statuses": {
+    "surveyed": "fitted to points measured on site",
+    "geometry-registered": "fitted to the design model surfaces; residuals are internal, not surveyed",
+    "project-frame-provisional": "borrowed or assumed; not checked by a survey",
+    "appearance-only": "used to draw pictures only; nothing may be measured from it",
+    "display-only": "a starting position on the screen; not a registration"
+  },
+  "captures": [
+    {
+      "id": "2026-05-06", "capture": "2026-05-06", "layers": ["photo", "mesh", "gaussian"], "floors": ["L1"],
+      "status": "geometry-registered",
+      "rotationYDegrees": 0.08168900948820965,
+      "translation": [-35.23265480091985, 0.6271199075628591, -25.106843949799668],
+      "scale": 1,
+      "source": "trimmed ICP of the scan mesh to the design architecture, docs/SCAN_BIM_REGISTRATION.md (median residual 0.129 m)",
+      "files": [{"path": "alignment-analysis/accepted-registration.json", "sha256": "76546a9be50f369490137b3cb99dd0cfe7370e6e13d92a2ea90c9793327a72ab"}]
+    },
+    {
+      "id": "2026-09-17", "capture": "2026-09-17", "layers": ["photo", "mesh"], "floors": ["L1"],
+      "status": "project-frame-provisional",
+      "sameAs": "2026-05-06",
+      "source": "same Cupix project frame as May 6; its transform is borrowed",
+      "files": [{"path": "scan-assets/captures/2026-09-17/registration.json", "sha256": "07e09a8a85bc3cd2436a3c96381376cb404c1377a0bd66c5bf0769512135d5b9"}]
+    },
+    {
+      "id": "2026-10-18", "capture": "2026-10-18", "layers": ["photo", "gaussian"], "floors": ["L1", "L2", "L3"],
+      "status": "project-frame-provisional",
+      "sameAs": "2026-05-06",
+      "source": "same Cupix project frame as May 6; its transform is borrowed. Level 2 and 3 stations were first brought into the Level 1 frame (scripts/multifloor_link.py)",
+      "files": [{"path": "scan-assets/captures/2026-10-18/registration.json", "sha256": "5f051718069ae9840f52f4ae7361172c9dbb76be31b7739d1c685296ca65a7aa"}]
+    },
+    {
+      "id": "2026-11-29", "capture": "2026-11-29", "layers": ["photo", "gaussian"], "floors": ["L1", "HALL", "L2", "L3", "B1"],
+      "status": "project-frame-provisional",
+      "rotationYDegrees": 0,
+      "translation": [0, 0, 0],
+      "scale": 1,
+      "source": "stations are written in the BIM viewer frame already (scripts/raw360_bim.py place), so the transform is the identity; the placement itself is not surveyed",
+      "files": [
+        {"path": "/grimes-photos-1129-a/L1/registration.json", "floor": "L1", "sha256": "18bd759ce0f54851f3c0aa193827e090057fb97d9f20bf944315e1bd36789291"},
+        {"path": "/grimes-photos-1129-c/HALL/registration.json", "floor": "HALL", "sha256": "c8521cd413e8b921acef7df3eb786bd7c68516071ef97645643134f9f2f5c2a7"},
+        {"path": "/grimes-photos-1129-b/L2/registration.json", "floor": "L2", "sha256": "18bd759ce0f54851f3c0aa193827e090057fb97d9f20bf944315e1bd36789291"},
+        {"path": "/grimes-photos-1129-c/L3/registration.json", "floor": "L3", "sha256": "18bd759ce0f54851f3c0aa193827e090057fb97d9f20bf944315e1bd36789291"},
+        {"path": "/grimes-photos-1129-b/B1/registration.json", "floor": "B1", "sha256": "18bd759ce0f54851f3c0aa193827e090057fb97d9f20bf944315e1bd36789291"}
+      ]
+    }
+  ],
+  "knownOffsets": [
+    {
+      "id": "2026-11-29-photo-to-gaussian",
+      "status": "appearance-only",
+      "what": "The photos and the Gaussian of the Nov 29 walk come from the same frames but were placed separately. Not corrected: without a survey nobody can say which one is right.",
+      "table": "twin/photo-stations-2026-11-29.json",
+      "madeBy": "scripts/pair_photo_stations.py",
+      "measured": "Gaussian camera minus photo station over the stations of each published photo manifest that are in the table",
+      "floors": {
+        "L1": {"stations": 642, "horizontalMedianM": 0.007, "verticalMedianM": 0.035, "planScale": 0.9992},
+        "HALL": {"stations": 257, "horizontalMedianM": 0.004, "verticalMedianM": 0, "planScale": 0.9999},
+        "L2": {"stations": 503, "horizontalMedianM": 0.165, "verticalMedianM": -0.062, "planScale": 0.9857},
+        "L3": {"stations": 392, "horizontalMedianM": 0.164, "verticalMedianM": -0.128, "planScale": 0.9839},
+        "B1": {"stations": 142, "horizontalMedianM": 0.214, "verticalMedianM": 0.378, "planScale": 0.9832}
+      },
+      "leanDegrees": {"aboutX": -0.659, "aboutZ": -0.309, "appliesTo": "second walk (all stations except the lecture hall)"}
+    }
+  ],
+  "displayOffsets": [
+    {
+      "id": "scan-bim-standalone-mesh",
+      "status": "display-only",
+      "x": 16.9, "y": 1.524, "z": 10.8, "yaw": -135,
+      "definedIn": "scan-bim.html scanConfig",
+      "what": "scan-bim.html opened on its own shows the May 6 mesh here until the visitor aligns it, labelled Not registered. It disagrees with the May 6 registration on purpose; the paired view in scan-compare.html does not use it."
+    }
+  ],
+  "modelFrame": {
+    "id": "aps-export-to-bim",
+    "status": "design coordinates",
+    "rotationYDegrees": 180,
+    "translation": [-35.28, -97.16, 28.6],
+    "scale": 1,
+    "what": "GLB layers of buildings/grimes (APS export, metres, Y up) to the BIM viewer frame. The viewers and scripts still carry their own copy as EQUIP_OFFSET; tests/placements.test.cjs fails when one differs.",
+    "copies": [
+      "grimes-bim-viewer.html", "scan-bim.html", "scan-xr.html", "registration-workbench.html", "plan-models/viewer.js",
+      "interior/manifest.json", "bim-explorer-assets/regional/manifest.json", "bim-explorer-assets/source-catalog.json",
+      "scripts/ask_twin/decode_layer_mesh.mjs", "scripts/ask_twin/index.py", "scripts/decode_bim_soup.mjs",
+      "scripts/derive_mr_landmarks.mjs", "scripts/prepare_interior_levels.py"
+    ]
+  },
+  "campus": {
+    "id": "bim-to-campus-map",
+    "status": "surveyed",
+    "definedIn": "plan-models/grimes/context.json",
+    "fields": ["origin.lat", "origin.lon", "rotationDeg", "survey"],
+    "source": "rigid fit of four wall-top corners measured with RTK on 2026-12-04 (rms 2 cm); the corners were matched from photos, not confirmed on site. Heights: BIM y is read as NAVD88 metres.",
+    "notPlacements": [
+      {"path": "buildings/grimes/manifest.json", "field": "location", "metresFromOrigin": 79.5, "what": "a map pin and trueNorthDeg 0 from before the survey; no page reads them"},
+      {"path": "plan-models/buildings.json", "field": "grimes lat/lon", "metresFromOrigin": 46.1, "what": "a map pin shown as text and used to choose the nearest building"}
+    ]
+  }
+}

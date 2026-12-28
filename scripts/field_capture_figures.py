@@ -12,6 +12,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 import multifloor_review as mr  # noqa: E402
+import placements  # noqa: E402
 
 START = [('scan-assets/captures/2026-10-18/panoramas', 'scan-assets/captures/2026-10-18/registration.json', ('pano_107294634', 'pano_107294636', 'pano_107294638')),
          ('scan-assets/panoramas', 'alignment-analysis/accepted-registration.json', ('83697689', '83697690'))]
@@ -30,7 +31,7 @@ def main():
     out = Path(a.out); out.mkdir(parents=True, exist_ok=True); tris = rd.load_soup(a.bim_soup)
     start = []
     for pdir, regf, ids in START:
-        m = json.loads((ROOT / pdir / 'manifest.json').read_text()); reg = json.loads((ROOT / regf).read_text())
+        m = json.loads((ROOT / pdir / 'manifest.json').read_text()); reg = placements.registration(regf)
         start += [mr.apply(reg, s['position'])[0] for s in m['stations'] if s['id'] in ids]
     start = np.array(start); sc = start.mean(0)
     segs = {f: mr.plan_segments(tris, mr.SLAB[f] + 1.2) for f in ('L1', 'L2', 'L3')}
