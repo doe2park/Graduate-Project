@@ -25,6 +25,16 @@
 
 ## 작업 기록
 
+### 2026-12-28 · PC Claude · 배치 기준과 요소별 근거를 한곳으로
+
+- 범위: 소유자 요청으로 기반 구조 세 층 중 두 층을 V2에 넣었다. main과 공개 사이트는 바꾸지 않았다.
+- **1층, 배치 기준**: 촬영본(사진, Gaussian)이 BIM 어디에 놓이는지를 `buildings/grimes/placements.json` 한 파일에서 읽는다. 항목마다 상태와 출처가 있다. 화면 위치는 바뀌지 않았다(사진 지점 2,408개, Gaussian 셀 105개, 차이 0 m). 공개된 registration 파일은 고치지 않고 `python scripts/placements.py --fetch`로 대조한다. 규칙: `docs/PLACEMENTS.md`.
+- 11월 29일 사진과 Gaussian의 차이를 다시 쟀다(2·3층 약 16.5 cm, 지하 21.4 cm, 기울기 약 0.7°). 보정하지 않고 기록만 했다. 실측 후 결정한다.
+- **3층, 요소별 근거**: BIM 화면에서 요소를 누르면 존재, 형상, 위치, 층, 운영 자료를 각각 무엇으로 아는지 한 줄씩 보여 준다. 실제로 확인한 기록은 `buildings/grimes/element-observations.json`에 적는다. 지금은 비어 있어 모든 요소가 "설계 모델, 현장 확인 없음"이다. 규칙: `docs/ELEMENT_EVIDENCE.md`.
+- 검증: Node 테스트 719개 중 698 통과, 실패 0, 건너뜀 21. 브라우저에서 요소 3개의 근거 줄, 위치 조정 시 즉시 갱신, 헤드셋 페이지와 정합 작업 화면의 표시를 확인했다. 코드 리뷰에서 나온 3건을 고쳤다.
+- 확인하지 않은 범위: 실제 헤드셋, 휴대폰. 헤드셋 페이지, BIM Explorer, 챗봇 답변에는 근거 줄이 아직 없다.
+- 남은 일: 2층(공용 BIM 모듈, `scan-bim.html`과 `scan-xr.html`부터). `buildings/grimes/manifest.json`의 위치(79.5 m 차이, 북쪽 각도 0°)와 `plan-models/buildings.json`의 위치(46.1 m 차이)는 기준과 다르지만 고치지 않고 기록했다.
+
 ### 2026-12-28 · PC Claude · main 반영
 
 - 범위: 소유자 요청으로 V2를 main에 그대로 옮겼다(강제 push 없음, 충돌 없음). 반영 전 main은 `c245029f`다. 되돌릴 때는 main에서 `git restore --source=c245029f --staged --worktree :/`를 실행하고 새 커밋을 만든다(임시 작업 폴더에서 확인함. 병합 커밋이 있어 `git revert` 범위 지정은 멈춘다).
