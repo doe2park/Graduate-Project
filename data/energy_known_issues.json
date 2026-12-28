@@ -1,0 +1,15 @@
+{
+ "_doc": "Problems scripts/check_energy_health.py reports without failing. since = first seen in the stored data (null: never read). After review_by the check fails again. Remove an entry when its problem is gone.",
+ "issues": [
+  {"key": "lost_meter:cory:58+63", "since": "2026-12-27", "note": "meters 58 and 63 do not answer, meter 29 reads 0; excluded from campus sums", "review_by": "2027-03-31"},
+  {"key": "lost_meter:stanley:63+76", "since": "2026-12-27", "note": "meters 63 and 76 do not answer; the mains are on device 250 anyway", "review_by": "2027-03-31"},
+  {"key": "lost_meter:latimer:76", "since": "2026-12-27", "note": "meter 76 does not answer, meter 77 reads a constant 6 kW; excluded from campus sums", "review_by": "2027-03-31"},
+  {"key": "lost_meter:birge:29+30", "since": "2026-12-27", "note": "meters 29 and 30 do not answer, meter 76 reads 0; excluded from campus sums", "review_by": "2027-03-31"},
+  {"key": "flat:wurster", "since": "2026-12-27", "note": "meter 3 is a submeter that has read a constant 1.9 kW; the main is on device 250", "review_by": "2027-03-31"},
+  {"key": "silent:soda", "since": null, "note": "no whole-building meter: Soda is read as two separate channels", "review_by": "2027-03-31"},
+  {"key": "silent:lksc", "since": "2026-10-24", "note": "last stored reading 2026-10-24 03:15", "review_by": "2027-03-31"},
+  {"key": "silent:barrows", "since": "2026-10-24", "note": "last stored reading 2026-10-24 03:15", "review_by": "2027-03-31"},
+  {"key": "silent:moffitt", "since": "2026-10-23", "note": "last stored reading 2026-10-23 17:15", "review_by": "2027-03-31"},
+  {"key": "silent:uhall", "since": null, "note": "no reading stored since the archive began on 2026-10-15", "review_by": "2027-03-31"}
+ ]
+}
