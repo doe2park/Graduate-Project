@@ -29,9 +29,8 @@ npm ci --ignore-scripts --prefix tools
 THREE_MODULE="$PWD/tools/node_modules/three/build/three.module.js" node --test tests/*.test.mjs tests/*.test.cjs
 ```
 
-On a fresh LF clone the expected result is 1 failure and 18 skipped (the test
-that needs `scan-assets/`). Compare with that baseline and name every other
-failing test. Do not expect zero.
+On a fresh LF clone the expected result is 0 failures and 19 skipped (checked
+28 December 2026). Name every failing test and every change in the skipped count.
 
 Where `v2.mjs` exists in the checkout, `node v2.mjs` runs the whitespace check
 and the four suites above in one command.
