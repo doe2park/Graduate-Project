@@ -1198,7 +1198,7 @@ const SHOW_FLAGGED = showFlagged(location.search);
    said so, because "no sensor" and "the list did not load" are different statements. */
 async function showElementEvidence(epoch, layer, id, info) {
   const read = path => cachedJson(path).catch(error => { console.warn('Evidence file unavailable:', path, error); return null; });
-  const [observations, feeds] = await Promise.all([read(OBSERVATIONS_PATH), read('buildings/grimes/element-feeds.json')]);
+  const [observations, feeds] = await Promise.all([read(OBSERVATIONS_PATH), read(BimModel.FEEDS_PATH)]);
   const box = document.getElementById('evidenceRows');
   if (epoch !== elementPickEpoch || !box) return;
   const rows = elementEvidence({id, layer, info, observations, adjustment: asBuiltApplied(layer, id), feed: ElementCards.elementFeedEntry(id, {layer}, feeds)});
