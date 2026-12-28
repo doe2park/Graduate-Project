@@ -6,7 +6,8 @@
 Checks: collector and readings not stale; every expected meter reporting (data/meter_registry.json);
 no flat line; the collector still reads the logger and meters the registry describes; export clock.
 Exit 1 = at least one new problem. Problems listed in data/energy_known_issues.json are printed but
-do not fail, until their review_by date; an entry whose problem is gone is reported for removal.
+do not fail, until their review_by date; an entry whose problem is gone is reported for removal, unless it is
+marked "intermittent".
 Reads files only, writes nothing."""
 import argparse
 import json
@@ -101,7 +102,7 @@ def check(data, registry, config, now):
             out.append(("silent:" + bid, bid, "last reading %s Pacific, others go on" % at))
         reporting = [m for m in str(r.get("meter") or "").split("+") if m]
         s = rules.scope(registry, bid, mac, meters, reporting)
-        if s["meters_missing"]:
+        if s["meters_missing"] and r.get("partial_runs") != 1:      # missing in one run only: usually back in the next
             out.append(("lost_meter:%s:%s" % (bid, "+".join(s["meters_missing"])), bid,
                         "meter %s not reporting, only %s" % (", ".join(s["meters_missing"]), ", ".join(reporting) or "?")))
         extra = sorted(set(reporting) - set(s["meters_expected"]))
@@ -130,8 +131,8 @@ def judge(problems, known, today):
         else:
             muted.append("%s (%s) — %s" % (text, key, i.get("note")))
     seen = {p[0] for p in problems}
-    for key in issues:
-        if key not in seen:
+    for key, i in issues.items():
+        if key not in seen and not i.get("intermittent"):
             notes.append("%s no longer occurs: remove it from data/energy_known_issues.json" % key)
     return new, muted, notes
 

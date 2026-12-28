@@ -62,6 +62,12 @@ class Health(unittest.TestCase):
         self.feed["buildings"]["a"]["meter"] = "76"
         self.assertEqual(self.keys(), ["lost_meter:a:3"])
 
+    def test_a_meter_missing_in_one_run_only_is_not_reported(self):
+        a = self.feed["buildings"]["a"]
+        for runs, want in ((1, []), (2, ["lost_meter:a:3"]), (0, ["lost_meter:a:3"])):
+            a.update(meter="76", partial_runs=runs)
+            self.assertEqual(self.keys(), want, runs)
+
     def test_silent_building(self):
         self.feed["buildings"]["a"]["timestamp"] = "2026-12-09 10:00:00"
         self.assertEqual(self.keys(), ["silent:a"])
@@ -94,6 +100,9 @@ class Health(unittest.TestCase):
         self.assertEqual((len(new), len(muted), notes), (1, 1, []))
         self.assertEqual(len(m.judge(p, known, "2027-01-01")[0]), 2)
         self.assertIn("no longer occurs", m.judge(p[1:], known, "2026-12-10")[2][0])
+        known["issues"][0]["intermittent"] = True
+        self.assertEqual(m.judge(p[1:], known, "2026-12-10")[2], [])
+        self.assertEqual(len(m.judge(p, known, "2027-01-01")[0]), 2)
 
     def test_the_collector_and_the_published_registry_agree(self):
         import bmo_fetch_campus as c
