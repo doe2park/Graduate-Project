@@ -48,6 +48,15 @@ over this section.
   task, push verified work to `codex/campus-twin-v2` and write in
   `PROJECT_STATUS.md` what is done, what is still running and where its result
   will appear (owner request, 2026-12-28).
+- **Same state on every device, in every turn** (owner request, 2026-12-31).
+  Start by fetching `codex/campus-twin-v2` and working from its newest commit; a
+  cloud session's own `claude/...` branch does not reach the other devices.
+  After a turn that changed files, once the change is verified: commit, fetch,
+  merge if the branch moved, `git push origin HEAD:codex/campus-twin-v2`, and
+  confirm that GitHub shows your commit. End the reply with one Korean line:
+  saved with the short commit id, or not saved and why. Never force push. If the
+  same lines conflict and the right version is unclear, or the push is refused,
+  stop and say so. Main, the public site and `data` still need the owner's word.
 - **What a cloud session cannot see.** Only pushed commits. Not the uncommitted
   files on the owner's PC or Mac, `capture-local/`, `scan-assets/`,
   `work/`, or anything that needs a GPU, a headset or a signed-in browser.
