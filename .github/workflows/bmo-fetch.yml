@@ -50,15 +50,27 @@ jobs:
         run: pip install requests==2.34.2 python-dotenv==1.2.4
 
       - name: Fetch BMO data
-        # Exits non-zero WITHOUT writing building_data.json on outage / empty data;
-        # the commit step below is then skipped and the last good file stays published.
+        # Exit 2 or 3 = BMO is down or returned nothing: no file is written, the run stays green and the later
+        # steps are skipped, so a short outage sends no mail. bmo-health.yml turns red when the feed is over 6 h old.
+        # Any other error (login refused, wrong clock, crash) still fails the run.
         id: fetch
         env:
           BMO_USERNAME: ${{ secrets.BMO_USERNAME }}
           BMO_PASSWORD: ${{ secrets.BMO_PASSWORD }}
-        run: python bmo_fetch.py --hours 24
+        run: |
+          code=0
+          python bmo_fetch.py --hours 24 || code=$?
+          case "$code" in
+            0) echo "got_data=yes" >> "$GITHUB_OUTPUT" ;;
+            2|3)
+              echo "got_data=no" >> "$GITHUB_OUTPUT"
+              echo "::warning title=BMO unavailable::nothing committed; pages keep showing the last good readings"
+              echo "- :warning: BMO unavailable (exit $code): nothing committed, previous data stays published" >> "$GITHUB_STEP_SUMMARY" ;;
+            *) exit "$code" ;;
+          esac
 
       - name: Commit & push to data branch
+        if: steps.fetch.outputs.got_data == 'yes'
         run: |
           rsync -a data/building_data.json _data/data/building_data.json
           cd _data

@@ -47,40 +47,55 @@ jobs:
         run: pip install requests==2.34.2 python-dotenv==1.2.4 numpy==2.5.4
 
       - name: Fetch campus energy data
-        # Exits non-zero WITHOUT writing when BMO is down / returns nothing / answers with future stamps; every later
-        # step (including the data commit) is then skipped and the old files stay published.
+        # Exit 2 or 3 = BMO is down or returned nothing: no file is written, the run stays green and the later
+        # steps are skipped, so a short outage sends no mail. bmo-health.yml turns red when the feed is over 6 h old.
+        # Any other error (login refused, wrong clock, crash) still fails the run.
         id: fetch
         env:
           BMO_USERNAME: ${{ secrets.BMO_USERNAME }}
           BMO_PASSWORD: ${{ secrets.BMO_PASSWORD }}
-        run: python bmo_fetch_campus.py
+        run: |
+          code=0
+          python bmo_fetch_campus.py || code=$?
+          case "$code" in
+            0) echo "got_data=yes" >> "$GITHUB_OUTPUT" ;;
+            2|3)
+              echo "got_data=no" >> "$GITHUB_OUTPUT"
+              echo "::warning title=BMO unavailable::nothing committed; pages keep showing the last good readings"
+              echo "- :warning: BMO unavailable (exit $code): nothing committed, previous data stays published" >> "$GITHUB_STEP_SUMMARY" ;;
+            *) exit "$code" ;;
+          esac
 
       # Post-processing is best-effort: a failure must be VISIBLE (warning + step
       # summary, see "Post-processing report") but must not block committing readings.
       - name: Generate weekly report
         id: weekly
+        if: steps.fetch.outputs.got_data == 'yes'
         continue-on-error: true
         run: python generate_weekly_report.py
 
       - name: Build energy baseline / anomaly stats
         # Hours are recomputed from data/history on every run; an older cache version is dropped.
         id: baseline
+        if: steps.fetch.outputs.got_data == 'yes'
         continue-on-error: true
         run: python scripts/build_baseline.py
 
       - name: TOWT weather-normalized baseline
         id: towt
+        if: steps.fetch.outputs.got_data == 'yes'
         continue-on-error: true
         run: python scripts/towt_baseline.py
 
       - name: Grimes M&V series (design vs actual)
         # Counter-based measurement & verification for the performance page.
         id: mv
+        if: steps.fetch.outputs.got_data == 'yes'
         continue-on-error: true
         run: python scripts/build_mv.py
 
       - name: Post-processing report
-        if: always() && steps.fetch.outcome == 'success'
+        if: always() && steps.fetch.outputs.got_data == 'yes'
         env:
           RESULTS: >-
             weekly-report=${{ steps.weekly.outcome }}
@@ -101,7 +116,7 @@ jobs:
 
       - name: Validate JSON outputs
         # A step that crashed mid-write must not publish a truncated file.
-        if: always() && steps.fetch.outcome == 'success'
+        if: always() && steps.fetch.outputs.got_data == 'yes'
         run: |
           for f in weekly_report energy_baseline energy_baseline_cache towt_baseline mv_grimes campus_energy campus_energy_history; do
             p="data/${f}.json"
@@ -114,6 +129,7 @@ jobs:
           done
 
       - name: Archive daily snapshot
+        if: steps.fetch.outputs.got_data == 'yes'
         run: |
           TODAY=$(date +'%Y-%m-%d')
           mkdir -p data/archive
@@ -126,6 +142,7 @@ jobs:
           echo "Archived: ${TODAY}"
 
       - name: Commit and push to data branch
+        if: steps.fetch.outputs.got_data == 'yes'
         run: |
           rsync -a data/ _data/data/
           cd _data
